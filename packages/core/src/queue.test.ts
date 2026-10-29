@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Track, TrackId } from "./domain.ts";
-import {
-  PLAY_HISTORY_MAX_AGE_MS,
-  PLAY_HISTORY_MAX_ENTRIES,
-  playHistoryWeight,
-  recencyWeight,
-  recordPlay,
-} from "./fewer-repeats.ts";
+import { playHistoryWeight, recencyWeight } from "./fewer-repeats.ts";
 import {
   currentTrack,
   emptyQueue,
@@ -416,6 +410,16 @@ describe("fewer repeats", () => {
     expect(zSum / RUNS).toBeGreaterThan(otherSum / RUNS + 2);
   });
 
+  it("weights the songs a tuning chip puts up next while shuffle is on", () => {
+    const shuffleOn = { ...emptyQueue, shuffle: true };
+    const start = queueReducer(shuffleOn, { type: "setQueue", tracks: [track("a")] });
+    const means = meanPositions((rng) =>
+      queueReducer(start, { type: "replaceUpcoming", tracks: ten.slice(1), rng, weight }),
+    );
+    expect(means.get("a")).toBe(0);
+    expect(means.get("b")!).toBeGreaterThan(8);
+  });
+
   it("splices with equal weights into a uniformly random slot", () => {
     const shuffleOn = { ...emptyQueue, shuffle: true };
     const counts = [0, 0, 0, 0, 0];
@@ -428,24 +432,15 @@ describe("fewer repeats", () => {
         rng,
         weight: () => 1,
       });
-      const after = queueReducer(before, { type: "extend", tracks: [track("z")], rng, weight: () => 1 });
+      const after = queueReducer(before, {
+        type: "extend",
+        tracks: [track("z")],
+        rng,
+        weight: () => 1,
+      });
       counts[titles(after).indexOf("z")]! += 1;
     }
     expect(counts[0]).toBe(0);
     for (const count of counts.slice(1)) expect(count / RUNS).toBeCloseTo(0.25, 1);
-  });
-
-  it("keeps the play history bounded", () => {
-    expect(recordPlay({ "local:old": NOW - PLAY_HISTORY_MAX_AGE_MS }, "local:a", NOW)).toEqual({
-      "local:a": NOW,
-    });
-    const full = Object.fromEntries(
-      Array.from({ length: PLAY_HISTORY_MAX_ENTRIES }, (_, i) => [`local:${i}`, NOW - 1000 - i]),
-    );
-    const bounded = recordPlay(full, "local:a", NOW);
-    expect(Object.keys(bounded)).toHaveLength(PLAY_HISTORY_MAX_ENTRIES);
-    expect(bounded["local:a"]).toBe(NOW);
-    // The oldest goes to make room.
-    expect(bounded[`local:${PLAY_HISTORY_MAX_ENTRIES - 1}`]).toBeUndefined();
   });
 });

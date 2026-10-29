@@ -556,6 +556,16 @@ pub async fn history_recap(
     with_history(&history, move |history| history.recap(&range)).await
 }
 
+/// When each song last counted as a listen, for shuffle's fewer repeats.
+#[tauri::command]
+#[specta::specta]
+pub async fn history_last_played(
+    history: State<'_, History>,
+    since: i64,
+) -> Result<std::collections::HashMap<String, i64>, String> {
+    with_history(&history, move |history| history.last_played(since)).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn history_chart(

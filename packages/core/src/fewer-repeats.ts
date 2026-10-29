@@ -3,14 +3,14 @@ import type { Track } from "./domain.ts";
 /**
  * "Fewer repeats": shuffle still picks a random order, but songs played
  * recently tend to land later in it. The queue reducer takes the weighting
- * on its actions, so it stays pure; this file holds the weighting and the
- * play history it is read from.
+ * on its actions, so it stays pure; this file holds the weighting. The play
+ * times come from the listening history on this device.
  */
 
 /** How strongly a track should come early. Higher comes earlier. */
 export type TrackWeight = (track: Track) => number;
 
-/** When each track last played, in ms since the epoch, keyed by track id. */
+/** When each track last counted as a listen, in ms since the epoch, keyed by track id. */
 export type PlayHistory = Readonly<Record<string, number>>;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,10 +18,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const RECOVERY_MS = 7 * DAY_MS;
 /** The weight of a track that played a moment ago. Never 0, so it can still come early. */
 const JUST_PLAYED = 0.05;
-/** Older plays weigh within a hair of never played, so they are not kept. */
-export const PLAY_HISTORY_MAX_AGE_MS = 60 * DAY_MS;
-/** A bound on the file whatever the listening. */
-export const PLAY_HISTORY_MAX_ENTRIES = 5000;
+/** Plays older than this weigh the same as never played, to within 0.0003. */
+export const PLAY_HISTORY_WINDOW_MS = 60 * DAY_MS;
 
 /**
  * 1 for a track never played, rising from 0.05 just after a play: about 0.65
@@ -36,15 +34,6 @@ export function recencyWeight(lastPlayedMs: number | undefined, nowMs: number): 
 /** A weighting for the queue from the play history, as of `nowMs`. */
 export function playHistoryWeight(history: PlayHistory, nowMs: number): TrackWeight {
   return (track) => recencyWeight(history[track.id], nowMs);
-}
-
-/** `history` with `trackId` played at `nowMs`, and old or excess entries dropped. */
-export function recordPlay(history: PlayHistory, trackId: string, nowMs: number): PlayHistory {
-  const entries = Object.entries({ ...history, [trackId]: nowMs })
-    .filter(([, at]) => nowMs - at < PLAY_HISTORY_MAX_AGE_MS)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, PLAY_HISTORY_MAX_ENTRIES);
-  return Object.fromEntries(entries);
 }
 
 /**

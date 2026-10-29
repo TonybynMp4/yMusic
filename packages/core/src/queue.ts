@@ -78,7 +78,7 @@ export type QueueAction =
    * tuning chip above a radio's queue does. Tracks already played or playing
    * are left out, so they don't come round again.
    */
-  | { type: "replaceUpcoming"; tracks: readonly Track[]; rng?: () => number }
+  | { type: "replaceUpcoming"; tracks: readonly Track[]; rng?: () => number; weight?: TrackWeight }
   | { type: "setRepeat"; repeat: RepeatMode }
   | { type: "setShuffle"; shuffle: boolean; rng?: () => number; weight?: TrackWeight };
 
@@ -246,6 +246,7 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
         type: "extend",
         tracks,
         ...(action.rng ? { rng: action.rng } : {}),
+        ...(action.weight ? { weight: action.weight } : {}),
       });
     }
 

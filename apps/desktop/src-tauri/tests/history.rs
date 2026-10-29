@@ -302,6 +302,32 @@ fn the_range_and_time_zone_are_respected() {
 }
 
 #[test]
+fn last_played_is_the_latest_counted_listen_of_each_song() {
+    let history = History::open_in_memory().unwrap();
+    let one = song("yt:1", "One", ("Band", None), None);
+    let two = song("local:2", "Two", ("Band", None), None);
+    let skimmed = song("yt:3", "Three", ("Band", None), None);
+    history.record(&listen(&one, DAY, 120_000)).unwrap();
+    history.record(&listen(&one, 3 * DAY, 120_000)).unwrap();
+    history.record(&listen(&two, 2 * DAY, 120_000)).unwrap();
+    // A skim adds time but is not a listen, so it does not hold the song back.
+    history.record(&listen(&skimmed, 4 * DAY, 5_000)).unwrap();
+    // A later skim of a song does not move its last listen.
+    history.record(&listen(&one, 5 * DAY, 5_000)).unwrap();
+
+    let last = history.last_played(0).unwrap();
+    assert_eq!(last.len(), 2);
+    assert_eq!(last["yt:1"], 3 * DAY);
+    assert_eq!(last["local:2"], 2 * DAY);
+    // Only listens since the cutoff.
+    let recent = history.last_played(3 * DAY).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent["yt:1"], 3 * DAY);
+    history.clear(6 * DAY).unwrap();
+    assert!(history.last_played(0).unwrap().is_empty());
+}
+
+#[test]
 fn the_history_survives_a_restart_and_clears() {
     let tmp = scratch();
     // Not there yet: opening the history makes it.

@@ -416,6 +416,16 @@ describe("fewer repeats", () => {
     expect(zSum / RUNS).toBeGreaterThan(otherSum / RUNS + 2);
   });
 
+  it("weights the songs a tuning chip puts up next while shuffle is on", () => {
+    const shuffleOn = { ...emptyQueue, shuffle: true };
+    const start = queueReducer(shuffleOn, { type: "setQueue", tracks: [track("a")] });
+    const means = meanPositions((rng) =>
+      queueReducer(start, { type: "replaceUpcoming", tracks: ten.slice(1), rng, weight }),
+    );
+    expect(means.get("a")).toBe(0);
+    expect(means.get("b")!).toBeGreaterThan(8);
+  });
+
   it("splices with equal weights into a uniformly random slot", () => {
     const shuffleOn = { ...emptyQueue, shuffle: true };
     const counts = [0, 0, 0, 0, 0];
@@ -428,7 +438,12 @@ describe("fewer repeats", () => {
         rng,
         weight: () => 1,
       });
-      const after = queueReducer(before, { type: "extend", tracks: [track("z")], rng, weight: () => 1 });
+      const after = queueReducer(before, {
+        type: "extend",
+        tracks: [track("z")],
+        rng,
+        weight: () => 1,
+      });
       counts[titles(after).indexOf("z")]! += 1;
     }
     expect(counts[0]).toBe(0);

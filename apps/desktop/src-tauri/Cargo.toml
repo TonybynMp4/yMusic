@@ -63,7 +63,7 @@ libc = "0.2.189"
 aes = "0.9"
 cbc = "0.2"
 pbkdf2 = "0.13"
-secret-service = { version = "5", default-features = false, features = ["crypto-rust"] }
+secret-service = { version = "6", default-features = false, features = ["crypto-rust"] }
 sha1 = "0.11"
 gtk = "0.18"
 webkit2gtk = "2.0"

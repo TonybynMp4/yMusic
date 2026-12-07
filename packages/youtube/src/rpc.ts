@@ -60,6 +60,9 @@ export interface EngineWorkerApi {
   librarySongs: YouTubeEngine["librarySongs"];
   libraryArtistSongs: YouTubeEngine["libraryArtistSongs"];
   mix: YouTubeEngine["mix"];
+  radioArtist: YouTubeEngine["radioArtist"];
+  radioChips: YouTubeEngine["radioChips"];
+  radioCover: YouTubeEngine["radioCover"];
   setSaved: YouTubeEngine["setSaved"];
   setSubscribed: YouTubeEngine["setSubscribed"];
   playlistTargets: YouTubeEngine["playlistTargets"];

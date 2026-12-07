@@ -29,7 +29,11 @@ function normalize(text: string): string {
 
 /** The names in a tag that credits several artists, normalized. */
 function splitArtists(tag: string): string[] {
-  return normalize(tag)
-    .split(/\s*(?:[,;/&]|\bfeat\.?|\bft\.|\bfeaturing\b)\s*/)
-    .filter(Boolean);
+  return (
+    normalize(tag)
+      // "feat", "feat.", "featuring", "ft" and "ft." only as whole words, so
+      // "Feather" stays whole. Brackets go too: "A (feat. B)".
+      .split(/\s*(?:[,;/&()[\]]|\b(?:feat(?:uring)?|ft)(?:\.|(?=\s)))\s*/)
+      .filter(Boolean)
+  );
 }

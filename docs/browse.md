@@ -15,7 +15,7 @@ Pages live in the app's TanStack Query client (`query.ts`), one query per page u
 An artist page shows "In your library" after Top songs: the account's songs by the artist, then the local files tagged with the artist's name (`useArtistLibrary.ts`). It is hidden when both are empty, and shows five rows until Show all. Play queues the whole section.
 
 - _The account's songs_ come from the library-only artist page YouTube Music opens from its Artists chip (`MPLAUC…`), in YouTube's order. Signed out, only local files show. The query sits under the library page's keys, so saving or removing anything, liking or unliking a song, and Refresh drop it with the library's lists.
-- _Local files_ match on the artist or album artist tag, ignoring case and accents (`artistLibrary.ts`). A tag that credits several artists ("A, B", "A & B", "A feat. B") counts for each of them and for the whole, so "Simon & Garfunkel" still matches its own page. They are ordered by album, disc and track. Nothing links a local file to a YouTube song yet, so one song can show from both.
+- _Local files_ match on the artist or album artist tag, ignoring case and accents (`artistLibrary.ts`). A tag that credits several artists ("A, B", "A & B", "A feat. B") counts for each of them and for the whole, so "Simon & Garfunkel" still matches its own page. A slash splits too, as ID3 joins several artists with one, so "AC/DC" also shows on a page named "AC". They are ordered by album, disc and track. Nothing links a local file to a YouTube song yet, so one song can show from both.
 - The section waits for the account's songs before showing any rows, so they do not push the local ones down under the pointer.
 
 ## Long playlists

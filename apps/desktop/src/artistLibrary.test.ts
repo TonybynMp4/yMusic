@@ -42,9 +42,26 @@ describe("localByArtist", () => {
       song("b", "Pharrell Williams, Jay-Z"),
       song("c", "Simon & Garfunkel"),
       song("d", "Pharrell Williams ft. Someone"),
+      song("e", "Daft Punk featuring Pharrell Williams"),
+      song("f", "Daft Punk (feat. Pharrell Williams)"),
+      song("g", "Daft Punk ft Pharrell Williams"),
     ];
-    expect(titles(localByArtist(local, "Pharrell Williams"))).toEqual(["a", "b", "d"]);
+    expect(titles(localByArtist(local, "Pharrell Williams"))).toEqual([
+      "a",
+      "b",
+      "d",
+      "e",
+      "f",
+      "g",
+    ]);
     expect(titles(localByArtist(local, "Simon & Garfunkel"))).toEqual(["c"]);
+  });
+
+  it("does not split words that start like a credit", () => {
+    const local = [song("a", "Feather"), song("b", "Craft Beats")];
+    expect(localByArtist(local, "her")).toEqual([]);
+    expect(localByArtist(local, "Cra")).toEqual([]);
+    expect(titles(localByArtist(local, "Feather"))).toEqual(["a"]);
   });
 
   it("matches the album artist", () => {

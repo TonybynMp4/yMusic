@@ -38,9 +38,17 @@ async function call(method, path, body) {
   return value;
 }
 
+/** A WebDriver id, checked before it goes into a URL path. */
+function webdriverId(value) {
+  if (typeof value !== "string" || !/^[\w-]+$/.test(value))
+    throw new Error(`not a WebDriver id: ${value}`);
+  return value;
+}
+
 function session() {
   if (!existsSync(STATE)) throw new Error("no session: run `drive.mjs start` first");
-  return JSON.parse(readFileSync(STATE, "utf8"));
+  const state = JSON.parse(readFileSync(STATE, "utf8"));
+  return { id: webdriverId(state.id), driver: state.driver };
 }
 
 async function run(script) {
@@ -58,7 +66,7 @@ async function element(css) {
     using: "css selector",
     value: css,
   });
-  return Object.values(found)[0];
+  return webdriverId(Object.values(found)[0]);
 }
 
 async function waitForDriver() {

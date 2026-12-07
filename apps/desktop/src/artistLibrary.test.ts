@@ -18,6 +18,7 @@ function song(
     durationMs: null,
     thumbnails: [],
     isExplicit: false,
+    availability: "available",
     year: null,
     path: `/music/${title}.flac`,
     albumArtist: null,

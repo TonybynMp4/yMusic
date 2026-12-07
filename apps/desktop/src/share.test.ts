@@ -1,7 +1,7 @@
 import type { VideoId } from "@ymusic/core";
 import { describe, expect, it } from "vitest";
 
-import { shareTargets, shareUrl, type Shared } from "./share.ts";
+import { shareFailure, shareTargets, shareUrl, type Shared } from "./share.ts";
 
 describe("shareUrl", () => {
   it.each<[string, Shared, string | null]>([
@@ -45,5 +45,17 @@ describe("shareTargets", () => {
     expect(x?.url).toBe(
       "https://x.com/intent/tweet?url=https%3A%2F%2Fmusic.youtube.com%2Fchannel%2FUCabc",
     );
+  });
+});
+
+describe("shareFailure", () => {
+  it.each<[string, unknown, boolean, ReturnType<typeof shareFailure>]>([
+    ["Linux", "This feature is not supported on this platform", true, "dialog"],
+    ["the browser in development", new TypeError("no __TAURI_INTERNALS__"), false, "dialog"],
+    ["closing the sheet on Windows", "Windows API error: Share cancelled", true, "cancelled"],
+    ["another Windows error", "Windows API error: access denied", true, "failed"],
+    ["a missing window", "Window not found", true, "failed"],
+  ])("on %s", (_, error, inTauri, outcome) => {
+    expect(shareFailure(error, inTauri)).toBe(outcome);
   });
 });

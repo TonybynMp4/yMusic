@@ -1,7 +1,9 @@
+import { shareText } from "@choochmeque/tauri-plugin-sharekit-api";
 import {
   IconAdjustmentsHorizontal,
   IconArrowsShuffle,
   IconBroadcast,
+  IconCrop,
   IconDisc,
   IconDotsVertical,
   IconFolderOpen,
@@ -10,25 +12,24 @@ import {
   IconLibraryPlus,
   IconPencil,
   IconPhoto,
-  IconCrop,
   IconPhotoEdit,
   IconPlayerTrackNext,
   IconPlaylist,
   IconPlaylistAdd,
   IconPlaylistX,
   IconPlus,
+  IconShare3,
   IconThumbDown,
   IconThumbDownFilled,
   IconThumbUp,
   IconThumbUpFilled,
   IconTrash,
-  IconShare3,
   IconUser,
   IconUserMinus,
   IconUserPlus,
 } from "@tabler/icons-react";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
-import { libraryOpenFolder, libraryReveal } from "@ymusic/ipc";
+import { isTauri, libraryOpenFolder, libraryReveal } from "@ymusic/ipc";
 import {
   isPlayable,
   sourceOf,
@@ -93,9 +94,8 @@ import {
   type Picked,
 } from "./cover.ts";
 import { CoverCropper } from "./CoverCropper.tsx";
-import { shareText } from "@choochmeque/tauri-plugin-sharekit-api";
 import { engine } from "./engine.ts";
-import { shareUrl, type Shared } from "./share.ts";
+import { shareFailure, shareUrl, type Shared } from "./share.ts";
 import { ShareDialog, type Sharing } from "./ShareDialog.tsx";
 import { errorMessage } from "./errors.ts";
 import { queryClient } from "./query.ts";
@@ -211,7 +211,11 @@ export function InteractionsProvider({
     // Windows and macOS have a share sheet; Linux, and the browser in
     // development, refuse, and get the dialog instead.
     share: (shared) => {
-      shareText(shared.url).catch(() => setSharing(shared));
+      shareText(shared.url).catch((error: unknown) => {
+        const outcome = shareFailure(error, isTauri);
+        if (outcome === "dialog") setSharing(shared);
+        else if (outcome === "failed") value.notify(errorMessage(error));
+      });
     },
     createRadio: setRadioSeeds,
   };
@@ -780,6 +784,10 @@ function CollectionItems({ route }: { route: Route }) {
           videoIds={async () => videoIdsOf((await tracksOf(await settledPage(route))).tracks)}
         />
       )}
+      <ShareItem
+        shared={route}
+        title={page ? (page.kind === "artist" ? page.page.name : page.page.title) : null}
+      />
       {x.signedIn && page?.kind === "playlist" && page.page.editable && (
         <>
           <DropdownMenuSeparator />
@@ -799,10 +807,6 @@ function CollectionItems({ route }: { route: Route }) {
           <GoToArtist artists={page.page.artists} />
         </>
       )}
-      <ShareItem
-        shared={route}
-        title={page ? (page.kind === "artist" ? page.page.name : page.page.title) : null}
-      />
     </>
   );
 }

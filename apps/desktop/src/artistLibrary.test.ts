@@ -65,6 +65,12 @@ describe("localByArtist", () => {
     expect(titles(localByArtist(local, "Feather"))).toEqual(["a"]);
   });
 
+  it("finds credits only at a word's edge, whatever the alphabet", () => {
+    const local = [song("a", "Søft Cell"), song("b", "Мир ft. Muse")];
+    expect(localByArtist(local, "Cell")).toEqual([]);
+    expect(titles(localByArtist(local, "Muse"))).toEqual(["b"]);
+  });
+
   it("matches the album artist", () => {
     const local = [song("a", "Someone Else", { albumArtist: "Various; Muse" })];
     expect(titles(localByArtist(local, "Muse"))).toEqual(["a"]);
@@ -78,6 +84,17 @@ describe("localByArtist", () => {
       song("a2", "Muse", { album: "A", trackNumber: 2 }),
     ];
     expect(titles(localByArtist(local, "Muse"))).toEqual(["a2", "a10", "b1", "b2"]);
+  });
+
+  it("keeps albums of one name apart, and puts songs with no album last", () => {
+    const local = [
+      song("loose", "Muse"),
+      song("x2", "Muse", { album: "Live", albumArtist: "X", trackNumber: 2 }),
+      song("m1", "Muse", { album: "Live", albumArtist: "Muse", trackNumber: 1 }),
+      song("x1", "Muse", { album: "Live", albumArtist: "X", trackNumber: 1 }),
+      song("m2", "Muse", { album: "Live", albumArtist: "Muse", trackNumber: 2 }),
+    ];
+    expect(titles(localByArtist(local, "Muse"))).toEqual(["m1", "m2", "x1", "x2", "loose"]);
   });
 
   it("matches nothing for a blank name", () => {

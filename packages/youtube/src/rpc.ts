@@ -58,6 +58,7 @@ export interface EngineWorkerApi {
   libraryPlaylists: YouTubeEngine["libraryPlaylists"];
   libraryCards: YouTubeEngine["libraryCards"];
   librarySongs: YouTubeEngine["librarySongs"];
+  libraryArtistSongs: YouTubeEngine["libraryArtistSongs"];
   mix: YouTubeEngine["mix"];
   radioArtist: YouTubeEngine["radioArtist"];
   radioChips: YouTubeEngine["radioChips"];

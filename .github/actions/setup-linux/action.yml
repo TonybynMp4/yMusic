@@ -12,20 +12,23 @@ runs:
     # them so the cache below can skip the downloads next time.
     - shell: bash
       run: rm -f /etc/apt/apt.conf.d/docker-clean
+    # rustup's installer needs curl and its certificates, and the Node that
+    # pnpm installs needs libatomic, so those go in first. So does zstd: the
+    # caches compress with it when it is installed and fall back to gzip,
+    # which extracts much slower. A cache saved with one only restores with
+    # the same one, so it has to be here before the first restore below. The
+    # rest installs in the background while the toolchains and caches below
+    # set up; the last step waits for it.
+    - name: Install curl, libatomic and zstd
+      shell: bash
+      run: |
+        apt-get update
+        apt-get install -y --no-install-recommends ca-certificates curl libatomic1 zstd
     - uses: actions/cache@v6
       with:
         path: /var/cache/apt/archives/*.deb
         key: apt-debian13-${{ hashFiles('.github/actions/setup-linux/action.yml') }}
         restore-keys: apt-debian13-
-    # rustup's installer needs curl and its certificates, and the Node that
-    # pnpm installs needs libatomic, so those go in first. The rest installs
-    # in the background while the toolchains and caches below set up; the
-    # last step waits for it.
-    - name: Install curl and libatomic
-      shell: bash
-      run: |
-        apt-get update
-        apt-get install -y --no-install-recommends ca-certificates curl libatomic1
     - name: Start installing build dependencies
       shell: bash
       run: |
@@ -65,6 +68,9 @@ runs:
     - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       with:
         workspaces: apps/desktop/src-tauri
+        # v1 starts over from the cache that kept every old dependency build;
+        # see the prune step in ci.yml.
+        prefix-key: v1-rust
         # Keep the compiled dependencies even when a later step fails, so the
         # rerun doesn't start cold.
         cache-on-failure: true

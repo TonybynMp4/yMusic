@@ -20,7 +20,7 @@ export interface ArtistLibrary {
  * Under the library page's keys, so `forgetSaved` drops it along with the
  * lists a save or a like changes.
  */
-export function artistLibraryKey(account: string, id: string) {
+function artistLibraryKey(account: string, id: string) {
   return ["saved", account, "artist", id] as const;
 }
 

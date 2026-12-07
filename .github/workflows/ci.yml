@@ -160,7 +160,12 @@ jobs:
             echo "$job: $result (needed: $needed)"
             case $result in
               success) ;;
-              skipped) [[ $needed == true ]] && { echo "::error::$job was skipped but needed"; status=1; } ;;
+              skipped)
+                if [[ $needed == true ]]; then
+                  echo "::error::$job was skipped but needed"
+                  status=1
+                fi
+                ;;
               *) echo "::error::$job ended as $result"; status=1 ;;
             esac
           }

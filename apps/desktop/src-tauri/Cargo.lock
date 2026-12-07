@@ -5157,7 +5157,9 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
+ "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -6314,7 +6316,7 @@ dependencies = [
  "webkit2gtk",
  "window-vibrancy",
  "windows-registry 0.101.0",
- "zbus 5.19.0",
+ "zbus 6.3.0",
 ]
 
 [[package]]
@@ -6392,6 +6394,8 @@ dependencies = [
  "serde",
  "serde_repr",
  "socket2",
+ "tokio",
+ "tracing",
  "uds_windows",
  "uuid",
  "windows-sys 0.61.2",
@@ -6554,6 +6558,7 @@ dependencies = [
  "futures-core",
  "futures-io",
  "rustix",
+ "socket2",
  "tracing",
  "windows-sys 0.61.2",
 ]

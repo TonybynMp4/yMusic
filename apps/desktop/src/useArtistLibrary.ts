@@ -12,7 +12,10 @@ import { engine } from "./engine.ts";
  */
 export interface ArtistLibrary {
   tracks: Track[];
-  /** The account's songs are still loading; local files show meanwhile. */
+  /**
+   * The account's songs are still loading. `tracks` holds the local files
+   * meanwhile, but the section holds them back until the account's are in.
+   */
   loading: boolean;
 }
 
@@ -27,7 +30,9 @@ function artistLibraryKey(account: string, id: string) {
 /**
  * `account` null (signed out) leaves only the local files. A failed load of
  * the account's songs is logged and leaves the local files too: the section
- * is a bonus on the page, not worth an error of its own.
+ * is a bonus on the page, not worth an error of its own. The failure stays a
+ * failure in the cache rather than an empty list, so the next look at the
+ * artist asks again.
  */
 export function useArtistLibrary(
   account: string | null,
@@ -40,7 +45,7 @@ export function useArtistLibrary(
     queryFn: () =>
       engine.libraryArtistSongs(id).catch((error: unknown) => {
         console.error(`could not load the library's songs by ${id}`, error);
-        return [];
+        throw error;
       }),
     enabled: account !== null,
   });

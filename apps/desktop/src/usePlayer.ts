@@ -590,10 +590,11 @@ export function usePlayer(
   const shufflePlay = useCallback(
     async (tracks: Track[], from?: PlayFrom): Promise<ShuffleStart> => {
       const local = () => {
-        if (tracks.length === 0) return;
+        const playable = tracks.filter(isPlayable);
+        if (playable.length === 0) return;
         // Shuffle first, so the queue is laid down shuffled from a random start.
         dispatch({ type: "setShuffle", shuffle: true });
-        playTrack(tracks, tracks[Math.floor(Math.random() * tracks.length)]!.id, from);
+        playTrack(tracks, playable[Math.floor(Math.random() * playable.length)]!.id, from);
       };
       const playlistId =
         from?.kind === "playlist" ? from.id : from?.kind === "list" ? from.playlistId : null;
@@ -608,17 +609,19 @@ export function usePlayer(
         return null;
       });
       if (replaced.current !== started) return "overtaken";
-      if (first === null || first.tracks.length === 0) {
+      // Songs YouTube Music greys out stay out of the queue, as for Play.
+      const opening = first?.tracks.filter(isPlayable) ?? [];
+      if (first === null || opening.length === 0) {
         local();
         return "fallback";
       }
 
       dispatch({ type: "setShuffle", shuffle: false });
-      send({ type: "setQueue", tracks: first.tracks, startIndex: 0 });
+      send({ type: "setQueue", tracks: opening, startIndex: 0 });
       if (from?.kind === "playlist" || from?.kind === "list") {
         setPlayingFrom({ title: from.title, device: null });
       }
-      const ids = new Set(first.tracks.map((t) => t.id));
+      const ids = new Set(opening.map((t) => t.id));
       source.current = { playlistId, ids };
       let stopped = false;
       unfollow.current = () => {
@@ -628,8 +631,9 @@ export function usePlayer(
       void followShuffle(first, {
         more: (token) => youtube.shuffleMore(token),
         onPage: (page) => {
-          for (const t of page) ids.add(t.id);
-          dispatch({ type: "extend", tracks: page });
+          const playable = page.filter(isPlayable);
+          for (const t of playable) ids.add(t.id);
+          if (playable.length > 0) dispatch({ type: "extend", tracks: playable });
         },
         stopped: () => stopped,
       }).then(() => {

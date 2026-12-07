@@ -200,7 +200,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
       return;
     }
     if ((await player.shufflePlay(tracks, from)) === "fallback") {
-      notice.show("Could not reach YouTube Music's shuffle, so this was shuffled here");
+      notify("Could not reach YouTube Music's shuffle, so this was shuffled here");
     }
   };
   /** Rates a song, from the player bar or a song's menu, and says what happened. */

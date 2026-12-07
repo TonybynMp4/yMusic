@@ -54,7 +54,7 @@ export type RadioSeed =
   | { kind: "song"; videoId: VideoId; title: string; thumbnails: Thumbnail[] };
 
 /** What the builder opens with: seeds picked, and for a radio being edited, its tuning. */
-export interface RadioDraft {
+interface RadioDraft {
   seeds: RadioSeed[];
   tuning?: Tuning;
 }

@@ -18,7 +18,9 @@ concurrency:
 
 jobs:
   # Skips the jobs a pull request can't affect: a Rust-only change skips web,
-  # and a docs or frontend-only change skips the four-minute rust job.
+  # a docs or frontend-only change skips the four-minute rust job, a docs-only
+  # change runs only the format job, and a change to the other workflows,
+  # dependabot.yml or the shell scripts runs only the github job.
   # .github/scripts/ci-changes.sh holds the mapping. Pushes to main and runs
   # from the Release workflow check everything, and so does any change whose
   # diff can't be worked out.
@@ -27,7 +29,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       web: ${{ steps.detect.outputs.web }}
+      format: ${{ steps.detect.outputs.format }}
       rust: ${{ steps.detect.outputs.rust }}
+      github: ${{ steps.detect.outputs.github }}
     steps:
       # A pull request checks out GitHub's merge commit; depth 2 brings its
       # first parent, the base branch, to diff against.
@@ -74,6 +78,23 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm --filter @ymusic/desktop build
+
+  # A change to docs and Markdown alone, which oxfmt formats and nothing else
+  # reads. A job of its own rather than skipped steps in web, so ci-ok sees
+  # which ran.
+  format:
+    needs: changes
+    if: needs.changes.outputs.format == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3.2.0
+        with:
+          cache: true
+          save-cache: false
+          require-lockfile: true
+      - run: pnpm format:check
 
   rust:
     needs: changes
@@ -127,6 +148,23 @@ jobs:
               "$RUNNER_TEMP/live-hashes" - |
             xargs -r rm -rf
 
+  # The workflows and the scripts beside them. actionlint checks every
+  # workflow, and the shell in their run steps through the shellcheck its
+  # image bundles. The test pins which jobs each kind of change runs.
+  github:
+    needs: changes
+    if: needs.changes.outputs.github == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # Pinned by digest like the other third-party actions: a tag can move.
+      - uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color
+      - run: shellcheck .github/scripts/*.sh
+      - run: .github/scripts/ci-changes.test.sh
+
   # The squash merge uses the PR title as the commit subject, which the
   # release notes group by type, so it has to be a Conventional Commit.
   pr-title:
@@ -160,7 +198,7 @@ jobs:
   # pass quietly. pr-title is needed on pull requests only.
   ci-ok:
     if: always()
-    needs: [changes, web, rust, pr-title]
+    needs: [changes, web, format, rust, github, pr-title]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -168,8 +206,14 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           WEB: ${{ needs.web.result }}
           WEB_NEEDED: ${{ needs.changes.outputs.web }}
+          FORMAT: ${{ needs.format.result }}
+          FORMAT_NEEDED: ${{ needs.changes.outputs.format }}
           RUST: ${{ needs.rust.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
+          # Not GITHUB and GITHUB_NEEDED, after the job as the others are:
+          # GitHub reserves the GITHUB_ prefix for its own variables.
+          WORKFLOWS: ${{ needs.github.result }}
+          WORKFLOWS_NEEDED: ${{ needs.changes.outputs.github }}
           PR_TITLE: ${{ needs.pr-title.result }}
           PR_TITLE_NEEDED: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -190,6 +234,8 @@ jobs:
           }
           check changes "$CHANGES" true
           check web "$WEB" "$WEB_NEEDED"
+          check format "$FORMAT" "$FORMAT_NEEDED"
           check rust "$RUST" "$RUST_NEEDED"
+          check github "$WORKFLOWS" "$WORKFLOWS_NEEDED"
           check pr-title "$PR_TITLE" "$PR_TITLE_NEEDED"
           exit $status

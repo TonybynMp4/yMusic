@@ -388,7 +388,10 @@ function InYourLibrary({
 }) {
   const { tracks, loading } = useArtistLibrary(account, id, name, local);
   const [all, setAll] = useState(false);
-  if (tracks.length === 0 && !loading) return null;
+  // Nothing until there is something to show: most artists have no songs in
+  // the library, and a heading over placeholders that then goes would move
+  // the shelves under the pointer.
+  if (tracks.length === 0) return null;
   const shown = all ? tracks : tracks.slice(0, LIBRARY_ROWS);
   return (
     <section className="mb-6">
@@ -409,8 +412,8 @@ function InYourLibrary({
           )
         }
       />
-      {/* Held until the account's songs are in, so they don't push the
-          local rows down under the pointer. */}
+      {/* Local rows wait for the account's songs, which go above them, so
+          they don't get pushed down under the pointer. */}
       {loading ? (
         <div className="flex flex-col gap-2 px-3">
           {Array.from({ length: 2 }, (_, i) => (

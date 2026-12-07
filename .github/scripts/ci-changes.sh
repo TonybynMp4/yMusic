@@ -2,13 +2,15 @@
 # Decides which CI jobs a change needs. Reads the changed paths, one per line,
 # on stdin and prints four lines:
 #
-#   web=true|false        the web job runs
-#   web_full=true|false   all of it; false runs only the oxfmt check
-#   rust=true|false       the rust job runs
-#   github=true|false     the github job (actionlint) runs
+#   web=true|false      the web job: oxlint, oxfmt, knip, typecheck, tests, build
+#   format=true|false   the format job: the oxfmt check alone, for a change
+#                       that needs nothing else from web; false when web runs
+#   rust=true|false     the rust job
+#   github=true|false   the github job: actionlint, shellcheck, the test of
+#                       this script
 #
-# With --full, or with no paths at all, every job runs in full. A path that no
-# rule below names runs web and rust in full, so a new kind of file is checked
+# With --full, or with no paths at all, every job but format runs. A path
+# that no rule below names runs web and rust, so a new kind of file is checked
 # until someone decides otherwise.
 #
 # Try it on a branch with:
@@ -16,8 +18,8 @@
 # and check the rules with .github/scripts/ci-changes.test.sh.
 set -euo pipefail
 
-web_format=false
-web_full=false
+format=false
+web=false
 rust=false
 github=false
 
@@ -26,7 +28,7 @@ classify() {
   case $1 in
     # The workflow that defines the jobs, so a change to it runs them all.
     .github/workflows/ci.yml)
-      web_full=true
+      web=true
       rust=true
       github=true
       ;;
@@ -39,12 +41,20 @@ classify() {
     # docs need oxfmt alone. This comes before the rest of .github so the pull
     # request template counts as docs.
     docs/* | *.md)
-      web_format=true
+      format=true
       ;;
-    # The other workflows, dependabot.yml, and the scripts. None is read by
-    # the web or rust job; actionlint checks the workflows and their shell,
-    # and the github job tests this script.
+    # The other workflows, dependabot.yml, and the shell scripts: the kinds
+    # the github job checks, and that the web and rust jobs never read. Any
+    # other file under .github, such as a new action or a script in another
+    # language, falls through to the default.
+    .github/workflows/*.yml | .github/dependabot.yml | .github/scripts/*.sh)
+      github=true
+      ;;
+    # Anything else under .github, such as a new action or a script in
+    # another language: every job, until a rule above names it.
     .github/*)
+      web=true
+      rust=true
       github=true
       ;;
     # oxlint and oxfmt ignore src-tauri, and the TypeScript projects and the
@@ -65,10 +75,10 @@ classify() {
     #   succeeds.
     apps/desktop/src/*.ts | apps/desktop/src/*.tsx | apps/desktop/src/*.css | \
       packages/core/src/* | packages/youtube/src/*)
-      web_full=true
+      web=true
       ;;
     *)
-      web_full=true
+      web=true
       rust=true
       ;;
   esac
@@ -80,7 +90,7 @@ if (($# > 1)) || [[ $# == 1 && $1 != --full ]]; then
 fi
 
 if [[ ${1-} == --full ]]; then
-  web_full=true
+  web=true
   rust=true
   github=true
 else
@@ -93,16 +103,16 @@ else
   done
   if ((count == 0)); then
     echo "No changed paths, so running every job." >&2
-    web_full=true
+    web=true
     rust=true
     github=true
   fi
 fi
 
-web=false
-if [[ $web_full == true || $web_format == true ]]; then web=true; fi
+# The web job runs oxfmt too.
+if [[ $web == true ]]; then format=false; fi
 
 echo "web=$web"
-echo "web_full=$web_full"
+echo "format=$format"
 echo "rust=$rust"
 echo "github=$github"

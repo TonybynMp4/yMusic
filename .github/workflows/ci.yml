@@ -19,8 +19,8 @@ concurrency:
 jobs:
   # Skips the jobs a pull request can't affect: a Rust-only change skips web,
   # a docs or frontend-only change skips the four-minute rust job, a docs-only
-  # change runs only the oxfmt check, and a change to the other workflows or
-  # the scripts runs only actionlint.
+  # change runs only the format job, and a change to the other workflows,
+  # dependabot.yml or the shell scripts runs only the github job.
   # .github/scripts/ci-changes.sh holds the mapping. Pushes to main and runs
   # from the Release workflow check everything, and so does any change whose
   # diff can't be worked out.
@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       web: ${{ steps.detect.outputs.web }}
-      web_full: ${{ steps.detect.outputs.web_full }}
+      format: ${{ steps.detect.outputs.format }}
       rust: ${{ steps.detect.outputs.rust }}
       github: ${{ steps.detect.outputs.github }}
     steps:
@@ -72,18 +72,29 @@ jobs:
           # copy doesn't crowd main's caches out of the 10 GB limit.
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           require-lockfile: true
-      # oxfmt first: it is all a docs-only change needs.
+      - run: pnpm lint --format github
       - run: pnpm format:check
-      - if: needs.changes.outputs.web_full == 'true'
-        run: pnpm lint --format github
-      - if: needs.changes.outputs.web_full == 'true'
-        run: pnpm knip
-      - if: needs.changes.outputs.web_full == 'true'
-        run: pnpm typecheck
-      - if: needs.changes.outputs.web_full == 'true'
-        run: pnpm test
-      - if: needs.changes.outputs.web_full == 'true'
-        run: pnpm --filter @ymusic/desktop build
+      - run: pnpm knip
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @ymusic/desktop build
+
+  # A change to docs and Markdown alone, which oxfmt formats and nothing else
+  # reads. A job of its own rather than skipped steps in web, so ci-ok sees
+  # which ran.
+  format:
+    needs: changes
+    if: needs.changes.outputs.format == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@v3.2.0
+        with:
+          cache: true
+          save-cache: false
+          require-lockfile: true
+      - run: pnpm format:check
 
   rust:
     needs: changes
@@ -187,7 +198,7 @@ jobs:
   # pass quietly. pr-title is needed on pull requests only.
   ci-ok:
     if: always()
-    needs: [changes, web, rust, github, pr-title]
+    needs: [changes, web, format, rust, github, pr-title]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -195,6 +206,8 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           WEB: ${{ needs.web.result }}
           WEB_NEEDED: ${{ needs.changes.outputs.web }}
+          FORMAT: ${{ needs.format.result }}
+          FORMAT_NEEDED: ${{ needs.changes.outputs.format }}
           RUST: ${{ needs.rust.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
           # Not GITHUB and GITHUB_NEEDED, after the job as the others are:
@@ -221,6 +234,7 @@ jobs:
           }
           check changes "$CHANGES" true
           check web "$WEB" "$WEB_NEEDED"
+          check format "$FORMAT" "$FORMAT_NEEDED"
           check rust "$RUST" "$RUST_NEEDED"
           check github "$WORKFLOWS" "$WORKFLOWS_NEEDED"
           check pr-title "$PR_TITLE" "$PR_TITLE_NEEDED"

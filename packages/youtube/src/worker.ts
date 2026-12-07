@@ -63,6 +63,7 @@ export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): 
     libraryPlaylists: () => engine.libraryPlaylists(),
     libraryCards: (kind, sort) => engine.libraryCards(kind, sort),
     librarySongs: (sort) => engine.librarySongs(sort),
+    libraryArtistSongs: (id) => engine.libraryArtistSongs(id),
     mix: (playlistId, videoId) => engine.mix(playlistId, videoId),
     radioArtist: (mixId) => engine.radioArtist(mixId),
     radioChips: (playlistId) => engine.radioChips(playlistId),

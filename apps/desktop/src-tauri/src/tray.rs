@@ -132,14 +132,14 @@ pub fn show_window_without_host<R: Runtime>(_app: &AppHandle<R>) {}
 
 #[cfg(target_os = "linux")]
 fn wait_for_host(timeout: std::time::Duration) -> bool {
-    let connection = match zbus::blocking::Connection::session() {
+    let connection = match zbus::block_on(zbus::Connection::session()) {
         Ok(connection) => connection,
         Err(error) => {
             tracing::warn!(%error, "no session bus to look for a tray host on");
             return false;
         }
     };
-    let Ok(bus) = zbus::blocking::fdo::DBusProxy::new(&connection) else {
+    let Ok(bus) = zbus::block_on(zbus::fdo::DBusProxy::new(&connection)) else {
         return false;
     };
     let Ok(watcher) = zbus::names::BusName::try_from("org.kde.StatusNotifierWatcher") else {
@@ -147,7 +147,7 @@ fn wait_for_host(timeout: std::time::Duration) -> bool {
     };
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        if bus.name_has_owner(watcher.clone()).unwrap_or(false) {
+        if zbus::block_on(bus.name_has_owner(watcher.clone())).unwrap_or(false) {
             return true;
         }
         if std::time::Instant::now() >= deadline {

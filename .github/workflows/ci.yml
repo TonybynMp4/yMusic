@@ -96,7 +96,7 @@ jobs:
 
       - run: cargo fmt --check
       # A prebuilt binary, so the check costs seconds rather than a compile.
-      - uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: cargo-machete
       - run: cargo machete
@@ -108,6 +108,25 @@ jobs:
         env:
           INSTA_UPDATE: "no"
 
+      # rust-cache cleans dependencies by crate name, so every Cargo.lock
+      # change left the old builds behind and the cache grew to 13 GB. Before
+      # it saves, keep only the builds that clippy and test use now, which
+      # their JSON output lists by hash. Nothing but this crate recompiles
+      # (a file tauri writes into OUT_DIR mid-build always leaves it dirty), so
+      # this adds about 20 seconds, on main only.
+      - name: Prune stale Rust build output
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          { cargo clippy --all-targets --locked --message-format=json -- -D warnings
+            cargo test --locked --no-run --message-format=json; } |
+            grep -oE -- '-[0-9a-f]{16}' | cut -c2- | sort -u > "$RUNNER_TEMP/live-hashes"
+          find target/debug/deps target/debug/build target/debug/.fingerprint -mindepth 1 -maxdepth 1 |
+            awk 'NR == FNR { live[$0]; next }
+              match($0, /-[0-9a-f]{16}(\.[a-z]+)?$/) && !(substr($0, RSTART + 1, 16) in live)' \
+              "$RUNNER_TEMP/live-hashes" - |
+            xargs -r rm -rf
+
   # The squash merge uses the PR title as the commit subject, which the
   # release notes group by type, so it has to be a Conventional Commit.
   pr-title:
@@ -117,7 +136,7 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      - uses: amannn/action-semantic-pull-request@2252a14e810aa9b85c2d560bd7070c802206ecf6 # v6.1.2
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:

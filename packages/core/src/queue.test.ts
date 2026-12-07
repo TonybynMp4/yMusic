@@ -19,6 +19,7 @@ const track = (id: string): Track => ({
   thumbnails: [],
   isExplicit: false,
   year: null,
+  availability: "available",
 });
 
 const tracks = ["a", "b", "c", "d"].map(track);
@@ -160,6 +161,17 @@ describe("queueReducer", () => {
     const state = apply(loaded(0), { type: "remove", trackId: "local:a" as TrackId });
     const idle = { ...state, cursor: null };
     expect(apply(idle, { type: "clear" }).items).toEqual([]);
+  });
+
+  it("replaces what comes after the current track, leaving out what already played", () => {
+    const state = apply(
+      loaded(1),
+      { type: "setSuggestions", tracks: [track("z")] },
+      { type: "replaceUpcoming", tracks: ["a", "b", "e", "f"].map(track) },
+    );
+    expect(titles(state)).toEqual(["a", "b", "e", "f"]);
+    expect(currentTrack(state)?.id).toBe("local:b");
+    expect(state.suggestions).toEqual([]);
   });
 
   it("shuffles without interrupting the current track", () => {

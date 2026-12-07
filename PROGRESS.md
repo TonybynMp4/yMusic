@@ -106,6 +106,9 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] "New playlist" in the save-to-playlist menu, with a title, description and privacy
 - [x] Albums and playlists: shuffle play, start mix, play next, add to queue, save to library, save to playlist, go to artist
 - [x] Artists: shuffle play, start mix, play next, add to queue, subscribe and unsubscribe
+- [x] Create a mix from artists and songs, tuned for discovery, variety, popularity and mood, with YouTube's cover under "Playing from"
+- [x] Tuning chips above the queue of a mix or radio, as on the web player
+- [x] Edit a mix from its playlist page or the queue, as the Android app does
 - [x] Share a song, album, playlist or artist: the system share sheet on Windows and macOS, a share dialog on Linux
 - [x] Player bar: a click opens the full player, a right click the song's menu
 - [x] Player bar and full player: title, album and artists open their pages, with the release year in the byline
@@ -155,6 +158,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [ ] Window position restored after the tray and restarts (Wayland needs xdg-session-management, see PLAN.md)
 - [ ] Home and Explore pages
 - [x] Saved albums and artists in the library
+- [x] "In your library" on artist pages, local files included
 - [ ] Local playlists
 - [ ] Downloads: the premium stream saved to disk
 - [ ] Linking local files to YouTube tracks (tags, matching, manual)

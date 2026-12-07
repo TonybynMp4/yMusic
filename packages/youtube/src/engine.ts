@@ -4,6 +4,8 @@ import type {
   ArtistPage,
   BrowseCard,
   PlaylistPage,
+  RadioChip,
+  RadioCover,
   SearchFilter,
   SearchResults,
   StreamLease,
@@ -25,6 +27,7 @@ import {
   createPlaylist,
   getAlbum,
   getArtist,
+  getLibraryArtistSongs,
   getLibraryCards,
   getLibraryPlaylists,
   getPlaylistTargets,
@@ -73,7 +76,8 @@ import {
   type SearchHistoryEntry,
 } from "./search-history.ts";
 import { watchSession } from "./session.ts";
-import { NotPlayableError, resolveStream } from "./stream.ts";
+import { needsPremium, NotPlayableError, resolveStream } from "./stream.ts";
+import { getRadioArtist, getRadioChips, getRadioCover } from "./tuned-radio.ts";
 
 /**
  * How long one fallback session is reused. Its token is bound to a visitor id,
@@ -241,11 +245,29 @@ export class YouTubeEngine {
   }
 
   /**
-   * "Start mix" on a list: `playlistId` is the radio playlist (`RDAMPL…`,
+   * "Start radio" on a list: `playlistId` is the radio playlist (`RDAMPL…`,
    * `RDEM…`) and `videoId`, when the button names one, the song it opens on.
    */
   async mix(playlistId: string, videoId: string | null = null): Promise<Track[]> {
     return getMix(await this.#browseClient(), playlistId, videoId);
+  }
+
+  /**
+   * The artist an artist's mix (`RDEM…`) is seeded with, as a tuned radio
+   * names it (see `radioId`), or null when YouTube offers no tuning for it.
+   */
+  async radioArtist(mixId: string): Promise<string | null> {
+    return getRadioArtist(await this.#browseClient(), mixId);
+  }
+
+  /** The tuning chips above the queue of a mix or radio, each a radio to play instead. */
+  async radioChips(playlistId: string): Promise<RadioChip[]> {
+    return getRadioChips(await this.#browseClient(), playlistId);
+  }
+
+  /** The name and cover YouTube Music gives a tuned radio (`RDAT…`). */
+  async radioCover(playlistId: string): Promise<RadioCover | null> {
+    return getRadioCover(await this.#browseClient(), playlistId);
   }
 
   /** Saves an album or playlist to the library, or removes it. `id` is the bare playlist id. */
@@ -473,12 +495,26 @@ export class YouTubeEngine {
   }
 
   /**
+   * The songs in the library by the artist with channel id `id` (`UC…`).
+   * Empty when signed out.
+   */
+  async libraryArtistSongs(id: string): Promise<Track[]> {
+    if (this.#cookie === null) return [];
+    return getLibraryArtistSongs(await this.#browseClient(), id);
+  }
+
+  /**
    * Signed in, `WEB_REMIX` first: it is the only client that serves Premium's
    * formats as plain URLs, and the one YouTube Music's own site plays through.
    * Then `VISIONOS`, which needs no token and no evaluator, so it is fast and
    * has the fewest moving parts. Then the PO-token client. Anything that goes
    * wrong on one, short of YouTube saying the video is gone, is retried on the
    * next.
+   *
+   * A Premium-only song refused by the signed-in `WEB_REMIX` means the account
+   * has no Premium, and the anonymous clients after it cannot do better. Signed
+   * out, every client is tried, and a Premium-only refusal from any of them is
+   * the error that stands, so the player can say why.
    */
   async resolve(videoId: VideoId, options: ResolveOptions = {}): Promise<StreamLease> {
     const quality = options.quality ?? "high";
@@ -496,12 +532,14 @@ export class YouTubeEngine {
         console.info(`resolved ${videoId} as itag ${lease.itag} through ${lease.playerClient}`);
         return lease;
       } catch (error) {
-        if (isGone(error)) throw error;
+        if (isGone(error) || (name === ClientType.MUSIC && needsPremium(error))) throw error;
         console.warn(`${name} could not resolve ${videoId}: ${describe(error)}`);
         errors.push(error);
       }
     }
     if (errors.length === 1) throw errors[0];
+    const premium = errors.find(needsPremium);
+    if (premium !== undefined) throw premium;
     throw new AggregateError(
       errors,
       `could not resolve a stream: ${errors.map(describe).join("; then ")}`,

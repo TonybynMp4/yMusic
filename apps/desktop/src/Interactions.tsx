@@ -1,4 +1,5 @@
 import {
+  IconAdjustmentsHorizontal,
   IconArrowsShuffle,
   IconBroadcast,
   IconDisc,
@@ -29,6 +30,7 @@ import {
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { libraryOpenFolder, libraryReveal } from "@ymusic/ipc";
 import {
+  isPlayable,
   sourceOf,
   videoIdFromTrackId,
   type Artist,
@@ -97,6 +99,7 @@ import { shareUrl, type Shared } from "./share.ts";
 import { ShareDialog, type Sharing } from "./ShareDialog.tsx";
 import { errorMessage } from "./errors.ts";
 import { queryClient } from "./query.ts";
+import { RadioBuilderDialog, type RadioSeed } from "./RadioBuilder.tsx";
 import { toggled } from "./Rating.tsx";
 import {
   newPlaylistRoute,
@@ -144,6 +147,8 @@ interface Context extends Interactions {
   deletePlaylist: (page: PlaylistPage) => void;
   /** Opens the system's share sheet for a link, or the app's own where there is none. */
   share: (sharing: Sharing) => void;
+  /** Opens the radio builder with these seeds picked. */
+  createRadio: (seeds: RadioSeed[]) => void;
 }
 
 const InteractionsContext = createContext<Context | null>(null);
@@ -197,6 +202,7 @@ export function InteractionsProvider({
   const [editing, setEditing] = useState<PlaylistPage | null>(null);
   const [deleting, setDeleting] = useState<PlaylistPage | null>(null);
   const [sharing, setSharing] = useState<Sharing | null>(null);
+  const [radioSeeds, setRadioSeeds] = useState<RadioSeed[] | null>(null);
   const context: Context = {
     ...value,
     createPlaylist: (ids) => setSongs(() => ids),
@@ -207,6 +213,7 @@ export function InteractionsProvider({
     share: (shared) => {
       shareText(shared.url).catch(() => setSharing(shared));
     },
+    createRadio: setRadioSeeds,
   };
   return (
     <OpenMenuContext.Provider value={openMenu}>
@@ -238,6 +245,19 @@ export function InteractionsProvider({
             sharing={sharing}
             onClose={() => setSharing(null)}
             onError={(error) => value.notify(errorMessage(error))}
+          />
+          <RadioBuilderDialog
+            seeds={radioSeeds}
+            signedIn={value.signedIn}
+            onClose={() => setRadioSeeds(null)}
+            onPlay={(tracks, cover, radio) =>
+              value.play(tracks, tracks[0]!.id, {
+                kind: "list",
+                title: cover?.title ?? "Mix",
+                radio,
+                ...(cover ? { thumbnails: cover.thumbnails } : {}),
+              })
+            }
           />
         </InteractionsContext.Provider>
       </RatingOfContext.Provider>
@@ -275,6 +295,54 @@ function useOpenMenu(): (request: MenuRequest) => void {
   const open = useContext(OpenMenuContext);
   if (open === null) throw new Error("menu opened outside InteractionsProvider");
   return open;
+}
+
+/** Opens the radio builder with nothing picked yet. */
+export function useCreateRadio(): () => void {
+  const x = useInteractions();
+  return () => x.createRadio([]);
+}
+
+/** Whether an account is signed in. */
+export function useSignedIn(): boolean {
+  return useInteractions().signedIn;
+}
+
+/**
+ * Moves a library entry from one playlist to another: what editing a saved
+ * mix does, since the edited mix is a new playlist id. Saves the new one
+ * first, so a failure halfway leaves both rather than neither.
+ */
+export function useReplaceSaved(): (from: string, to: string) => Promise<void> {
+  const x = useInteractions();
+  return async (from, to) => {
+    try {
+      await engine.setSaved(to, true);
+      await engine.setSaved(from, false);
+      patchSaved(from, false);
+      patchSaved(to, true);
+      x.notify("Mix updated in your library");
+    } catch (error) {
+      x.notify(errorMessage(error));
+    } finally {
+      // The new mix's page opened while the saves were in flight, so a copy
+      // fetched meanwhile may say it is not saved: fetch both again.
+      playlistChanged(from);
+      playlistChanged(to);
+      x.libraryChanged();
+    }
+  };
+}
+
+function patchSaved(id: string, saved: boolean): void {
+  patchPage({ kind: "playlist", id }, (p) =>
+    p.kind === "artist" ? p : ({ ...p, page: { ...p.page, saved } } as Page),
+  );
+}
+
+/** Shows a short message at the bottom of the window. */
+export function useNotify(): (message: string) => void {
+  return useInteractions().notify;
 }
 
 /** Opens the "New playlist" dialog for an empty playlist, or null while signed out. */
@@ -516,23 +584,41 @@ function SongItems({
   const x = useInteractions();
   const videoId = videoIdFromTrackId(track.id);
   const albumId = track.albumId;
+  const playable = isPlayable(track);
   // A local file has no radio, playlists or pages to go to, but has a file.
   return (
     <>
-      {videoId && (
+      {/* A greyed-out song cannot be queued, or seed a mix it would open. */}
+      {videoId && playable && (
         <DropdownMenuItem onClick={() => x.play([track], track.id, { kind: "radio" })}>
           <IconBroadcast />
-          Start mix
+          Start radio
         </DropdownMenuItem>
       )}
-      <DropdownMenuItem onClick={() => x.enqueue([track], "next")}>
-        <IconPlayerTrackNext />
-        Play next
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => x.enqueue([track], "last")}>
-        <IconPlaylist />
-        Add to queue
-      </DropdownMenuItem>
+      {videoId && (
+        <DropdownMenuItem
+          onClick={() =>
+            x.createRadio([
+              { kind: "song", videoId, title: track.title, thumbnails: track.thumbnails },
+            ])
+          }
+        >
+          <IconAdjustmentsHorizontal />
+          Create a mix
+        </DropdownMenuItem>
+      )}
+      {playable && (
+        <>
+          <DropdownMenuItem onClick={() => x.enqueue([track], "next")}>
+            <IconPlayerTrackNext />
+            Play next
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => x.enqueue([track], "last")}>
+            <IconPlaylist />
+            Add to queue
+          </DropdownMenuItem>
+        </>
+      )}
       {onRemove && (
         <DropdownMenuItem onClick={onRemove}>
           <IconPlaylistX />
@@ -648,12 +734,38 @@ function CollectionItems({ route }: { route: Route }) {
           const mix = mixOf(loaded);
           if (!mix) throw new Error("YouTube Music has no mix for this");
           const tracks = await engine.mix(mix.playlistId, mix.videoId);
-          if (tracks.length > 0) x.play(tracks, tracks[0]!.id);
+          const name = loaded.kind === "artist" ? loaded.page.name : loaded.page.title;
+          if (tracks.length > 0) {
+            x.play(tracks, tracks[0]!.id, {
+              kind: "list",
+              title: `${name} radio`,
+              radio: mix.playlistId,
+            });
+          }
         })}
       >
         <IconBroadcast />
-        Start mix
+        Start radio
       </DropdownMenuItem>
+      {route.kind === "artist" && (
+        <DropdownMenuItem
+          onClick={run((loaded) => {
+            if (loaded.kind !== "artist") return;
+            const artist = loaded.page;
+            x.createRadio([
+              {
+                kind: "artist",
+                channelId: route.id,
+                name: artist.name,
+                thumbnails: artist.avatar.length > 0 ? artist.avatar : artist.thumbnails,
+              },
+            ]);
+          })}
+        >
+          <IconAdjustmentsHorizontal />
+          Create a mix
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem onClick={queue("next")}>
         <IconPlayerTrackNext />
         Play next
@@ -1462,7 +1574,7 @@ async function tracksOf(page: Page): Promise<{ tracks: Track[]; from?: PlayFrom 
   }
 }
 
-/** The radio behind "Start mix", as YouTube Music's own buttons name it. */
+/** The radio behind "Start radio", as YouTube Music's own buttons name it. */
 function mixOf(page: Page): { playlistId: string; videoId: string | null } | null {
   switch (page.kind) {
     case "album": {

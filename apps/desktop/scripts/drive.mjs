@@ -91,10 +91,16 @@ switch (command) {
       stdio: ["ignore", log, log],
     });
     driver.unref();
-    await waitForDriver();
-    const { sessionId } = await call("POST", "/session", {
-      capabilities: { alwaysMatch: { "tauri:options": { application: APP } } },
-    });
+    let sessionId;
+    try {
+      await waitForDriver();
+      ({ sessionId } = await call("POST", "/session", {
+        capabilities: { alwaysMatch: { "tauri:options": { application: APP } } },
+      }));
+    } catch (error) {
+      driver.kill();
+      throw error;
+    }
     writeFileSync(STATE, JSON.stringify({ id: sessionId, driver: driver.pid }));
     console.log(`started session ${sessionId}`);
     break;

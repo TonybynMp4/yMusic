@@ -6,6 +6,7 @@ import {
   encodeBody,
   httpKey,
   keptResponseHeaders,
+  plainArgs,
   scrubCookie,
   Timeline,
   type Entry,
@@ -70,6 +71,13 @@ describe("scrubbing", () => {
     expect(scrubCookie("SID=secret; __Secure-3PSID=also; HSID=x")).toBe(
       "SID=replay; __Secure-3PSID=replay; HSID=replay",
     );
+  });
+
+  it("scrubs the session from a session command's arguments", () => {
+    expect(plainArgs("account_refresh", { stale: "SID=secret; HSID=x" })).toEqual({
+      stale: "SID=replay; HSID=replay",
+    });
+    expect(plainArgs("library_search", { query: "a=b" })).toEqual({ query: "a=b" });
   });
 
   it("drops cookies and headers that no longer describe the body", () => {

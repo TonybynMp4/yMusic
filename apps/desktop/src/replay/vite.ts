@@ -1,9 +1,10 @@
 /**
  * The dev server's half of recording and replay (see docs/replay.md).
  *
- * `YMUSIC_RECORD=<name>` loads `record.ts` before the app and writes what it
- * sends to the cassette. `YMUSIC_REPLAY=<name>` loads `replay.ts` instead and
- * serves the cassette to it. A name is a folder under
+ * `vite --mode record` (or `record-browser`) loads `record.ts` before the app
+ * and writes what it sends to the cassette. `vite --mode replay` loads
+ * `replay.ts` instead and serves the cassette to it. `YMUSIC_RECORD` and
+ * `YMUSIC_REPLAY` pick the cassette by name, a folder under
  * `$XDG_DATA_HOME/ymusic-dev/cassettes`, shared by every worktree.
  */
 
@@ -42,12 +43,18 @@ function cassetteDir(name: string): string {
   return inside(CASSETTES, name);
 }
 
-export function replayPlugin(): Plugin | null {
-  const recording = process.env["YMUSIC_RECORD"];
-  const replaying = process.env["YMUSIC_REPLAY"];
-  if (recording && replaying) throw new Error("set YMUSIC_RECORD or YMUSIC_REPLAY, not both");
-  const name = recording || replaying;
-  if (!name) return null;
+/** The cassette each mode uses unless the environment names another. */
+const MODES: Record<string, { recording: boolean; name: string }> = {
+  replay: { recording: false, name: process.env["YMUSIC_REPLAY"] || "default" },
+  record: { recording: true, name: process.env["YMUSIC_RECORD"] || "default" },
+  "record-browser": { recording: true, name: process.env["YMUSIC_RECORD"] || "signed-out" },
+};
+
+export function replayPlugin(mode: string): Plugin | null {
+  const picked = MODES[mode];
+  if (picked === undefined) return null;
+  const { recording, name } = picked;
+  const replaying = !recording;
   const dir = cassetteDir(name);
   const entry = recording ? "/src/replay/record.ts" : "/src/replay/replay.ts";
 

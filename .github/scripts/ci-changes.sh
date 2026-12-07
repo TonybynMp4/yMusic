@@ -39,12 +39,18 @@ rust_inert() {
   return 1
 }
 
+if (($# > 1)) || [[ $# == 1 && $1 != --full ]]; then
+  echo "Usage: $0 [--full] < paths" >&2
+  exit 2
+fi
+
 if [[ ${1-} == --full ]]; then
   web=true
   rust=true
 else
   count=0
-  while IFS= read -r path; do
+  # The || keeps a last line that has no trailing newline.
+  while IFS= read -r path || [[ -n $path ]]; do
     [[ -z $path ]] && continue
     count=$((count + 1))
     web_inert "$path" || web=true

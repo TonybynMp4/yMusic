@@ -1,6 +1,11 @@
 /**
- * Answers every IPC call from a cassette, so the app runs in a plain
- * browser with no core, no account and no network (`pnpm dev:replay`).
+ * Answers IPC calls from a cassette.
+ *
+ * In a plain browser (`pnpm dev:replay`) it answers every call, so the app
+ * runs with no core, no account and no network. In the app (`pnpm
+ * app:replay`) the real core answers, except for YouTube's requests and the
+ * commands in `FROM_CASSETTE`, which would reach the user's own session or
+ * desktop.
  *
  * A YouTube request that was never recorded fails, and is reported to the
  * dev server's terminal and kept in `window.__replayMisses`, so an agent
@@ -15,6 +20,7 @@ import { decodeFrame, encodeFrame } from "@ymusic/ipc";
 import type { Settings } from "@ymusic/ipc";
 
 import { browserAnswer, seedSettings } from "./browser.ts";
+import { hookInvoke } from "./core.ts";
 import { commandKey, decodeBody, httpKey, Timeline, type Entry } from "./cassette.ts";
 
 declare global {
@@ -23,7 +29,18 @@ declare global {
   }
 }
 
-if (!mocked) throw new Error("replay runs in a plain browser, not in the app");
+/** Matches `src-tauri/tauri.replay.conf.json`. */
+const REPLAY_IDENTIFIER = "dev.tony.ymusic.replay";
+
+/**
+ * What the app never sends to its core while replaying. The account
+ * commands read and write the OS keyring, which every copy of the app
+ * shares, so signing out here would sign the user's own app out. The login
+ * entry is the desktop's, and the update check would reach GitHub.
+ */
+function fromCassette(cmd: string): boolean {
+  return cmd.startsWith("account_") || cmd.startsWith("autostart_") || cmd === "update_check";
+}
 
 window.__replayMisses = [];
 const timeline = fetch("/__replay/cassette")
@@ -37,7 +54,7 @@ const timeline = fetch("/__replay/cassette")
     return new Timeline(entries);
   });
 
-handleIpc(async (cmd, args) => {
+async function answer(cmd: string, args: unknown): Promise<unknown> {
   const recorded = await timeline;
   if (cmd === "http_fetch") {
     const { head, body } = decodeFrame<{ method: string; url: string }>(
@@ -64,7 +81,25 @@ handleIpc(async (cmd, args) => {
   if (entry === undefined) return browserAnswer(cmd, args);
   if ("error" in entry) throw new Error(String(entry.error));
   return entry.result;
-});
+}
+
+if (mocked) {
+  handleIpc(answer);
+} else {
+  // A build under the app's own identifier would write the replay's
+  // settings, queue and library over the user's. `pnpm app:replay` builds
+  // under REPLAY_IDENTIFIER; anything else is refused before reaching Rust.
+  let checked: Promise<void> | null = null;
+  hookInvoke(async (cmd, args, next) => {
+    checked ??= (next("plugin:app|identifier") as Promise<string>).then((identifier) => {
+      if (identifier !== REPLAY_IDENTIFIER) {
+        throw new Error(`replay needs a build from \`pnpm app:replay\`, not ${identifier}`);
+      }
+    });
+    await checked;
+    return cmd === "http_fetch" || fromCassette(cmd) ? answer(cmd, args) : next(cmd, args);
+  });
+}
 
 function miss(key: string): never {
   window.__replayMisses.push(key);

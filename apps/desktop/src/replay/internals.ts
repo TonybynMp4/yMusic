@@ -36,7 +36,6 @@ if (mocked) {
 declare global {
   interface Window {
     __TAURI_INTERNALS__: {
-      invoke: (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>;
       convertFileSrc: (path: string, protocol?: string) => string;
     };
   }

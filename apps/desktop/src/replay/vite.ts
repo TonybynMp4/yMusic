@@ -4,26 +4,42 @@
  * `YMUSIC_RECORD=<name>` loads `record.ts` before the app and writes what it
  * sends to the cassette. `YMUSIC_REPLAY=<name>` loads `replay.ts` instead and
  * serves the cassette to it. A name is a folder under
- * `$XDG_DATA_HOME/ymusic-dev/cassettes`, shared by every worktree; an
- * absolute path is used as it is.
+ * `$XDG_DATA_HOME/ymusic-dev/cassettes`, shared by every worktree.
  */
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve, sep } from "node:path";
 
 import type { Plugin } from "vite";
 
 import type { WireRequest, WireResponse } from "./browser.ts";
 import type { Entry } from "./cassette.ts";
 
+/** The stand-in for `@tauri-apps/api/core`, which hooks `invoke`. */
+const CORE = join(dirname(fileURLToPath(import.meta.url)), "core.ts");
+
 const ENTRY = /^\d{5}-.*\.json$/;
 
+const CASSETTES = resolve(
+  process.env["XDG_DATA_HOME"] || join(homedir(), ".local", "share"),
+  "ymusic-dev",
+  "cassettes",
+);
+
+/** `file` in `dir`, refusing anything that would land outside it. */
+function inside(dir: string, file: string): string {
+  const path = resolve(dir, file);
+  if (!path.startsWith(dir + sep)) throw new Error(`${file} is not inside ${dir}`);
+  return path;
+}
+
 function cassetteDir(name: string): string {
-  if (isAbsolute(name)) return name;
-  const data = process.env["XDG_DATA_HOME"] || join(homedir(), ".local", "share");
-  return join(data, "ymusic-dev", "cassettes", name);
+  if (!/^[\w-]+$/.test(name))
+    throw new Error(`a cassette name is letters, digits, _ and -: ${name}`);
+  return inside(CASSETTES, name);
 }
 
 export function replayPlugin(): Plugin | null {
@@ -38,6 +54,12 @@ export function replayPlugin(): Plugin | null {
   return {
     name: "ymusic-replay",
     apply: "serve",
+    enforce: "pre",
+    // Every import of Tauri's core gets the hooked copy, except the copy's own.
+    resolveId(source, importer) {
+      if (source === "@tauri-apps/api/core" && importer !== CORE) return CORE;
+      return null;
+    },
     transformIndexHtml: () => [
       { tag: "script", attrs: { type: "module", src: entry }, injectTo: "head-prepend" },
     ],
@@ -46,7 +68,7 @@ export function replayPlugin(): Plugin | null {
       if (recording) {
         // A recording starts from nothing, so replay never mixes two of them.
         mkdirSync(dir, { recursive: true });
-        for (const file of readdirSync(dir)) if (ENTRY.test(file)) rmSync(join(dir, file));
+        for (const file of readdirSync(dir)) if (ENTRY.test(file)) rmSync(inside(dir, file));
         log(`recording into ${dir}`);
       } else {
         log(`replaying ${dir}`);
@@ -59,7 +81,7 @@ export function replayPlugin(): Plugin | null {
           if (recording && req.method === "POST" && req.url === "/record") {
             const saved = { seq: ++seq, ...(JSON.parse(await text(req)) as Omit<Entry, "seq">) };
             const slug = saved.cmd.replace(/[^a-z0-9]+/gi, "_");
-            writeFileSync(join(dir, `${String(seq).padStart(5, "0")}-${slug}.json`), json(saved));
+            writeFileSync(inside(dir, `${String(seq).padStart(5, "0")}-${slug}.json`), json(saved));
             log(`[record] ${String(seq).padStart(5, "0")} ${clip(saved.key)}`);
             return send(res, 204, "");
           }
@@ -90,7 +112,7 @@ function readCassette(dir: string): Entry[] {
     throw new Error(`no cassette at ${dir}: record one first (docs/replay.md)`);
   }
   return files.map((file) => {
-    const entry = JSON.parse(readFileSync(join(dir, file), "utf8")) as Entry;
+    const entry = JSON.parse(readFileSync(inside(dir, file), "utf8")) as Entry;
     const http = entry.http as (Entry["http"] & { json?: unknown }) | undefined;
     if (http && "json" in http) {
       const { json: parsed, ...rest } = http;

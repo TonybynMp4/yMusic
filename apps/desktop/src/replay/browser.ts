@@ -33,6 +33,8 @@ export function browserAnswer(cmd: string, args: unknown): Promise<unknown> {
       return Promise.resolve([]);
     case "autostart_get":
       return Promise.resolve(false);
+    case "autostart_set":
+      return Promise.resolve((args as { on: boolean }).on);
     case "cache_size":
       return Promise.resolve(0);
     case "platform_summary":

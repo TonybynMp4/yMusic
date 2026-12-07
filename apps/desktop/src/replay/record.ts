@@ -12,6 +12,7 @@ import { handleIpc, mocked } from "./internals.ts";
 
 import { decodeFrame, encodeFrame } from "@ymusic/ipc";
 
+import { hookInvoke } from "./core.ts";
 import { browserAnswer, fromBase64, toBase64, type WireResponse } from "./browser.ts";
 import {
   commandKey,
@@ -39,18 +40,16 @@ interface ResponseHead {
 if (mocked)
   handleIpc((cmd, args) => (cmd === "http_fetch" ? live(args) : browserAnswer(cmd, args)));
 
-const internals = window.__TAURI_INTERNALS__;
-const invoke = internals.invoke.bind(internals);
-internals.invoke = async (cmd, args, options) => {
+hookInvoke(async (cmd, args, next) => {
   try {
-    const result = await invoke(cmd, args, options);
+    const result = await next(cmd, args);
     record(cmd, args, { result });
     return result;
   } catch (error: unknown) {
     record(cmd, args, { error });
     throw error;
   }
-};
+});
 
 console.info(`recording IPC into a cassette${mocked ? ", signed out through the dev server" : ""}`);
 

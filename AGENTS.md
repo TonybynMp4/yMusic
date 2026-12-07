@@ -26,7 +26,7 @@ GitHub skips the commits in `.git-blame-ignore-revs` when showing blame. For loc
 
 ## Test-driving the app
 
-To see a change, or take before and after screenshots, run the app in a browser from a recording with `pnpm --filter @ymusic/desktop dev:replay`. It needs no account and makes no requests. See `docs/replay.md`, including what to do when a screen needs data the recording lacks.
+To see a change, or take before and after screenshots, run the app from a recording. It needs no account and makes no requests. `pnpm --filter @ymusic/desktop dev:replay` serves it to a browser; `app:replay` runs the real app with its Rust core, which `drive` controls over WebDriver. See `docs/replay.md`, including what to do when a screen needs data the recording lacks.
 
 ## UI
 

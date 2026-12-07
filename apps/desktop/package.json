@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "dev:replay": "YMUSIC_REPLAY=${YMUSIC_REPLAY:-default} vite",
+    "app:replay": "YMUSIC_REPLAY=${YMUSIC_REPLAY:-default} tauri dev --config src-tauri/tauri.replay.conf.json",
+    "drive": "node scripts/drive.mjs",
     "record": "YMUSIC_RECORD=${YMUSIC_RECORD:-default} tauri dev",
     "record:browser": "YMUSIC_RECORD=${YMUSIC_RECORD:-signed-out} vite",
     "build": "vite build",

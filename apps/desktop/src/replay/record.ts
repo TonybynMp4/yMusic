@@ -19,6 +19,7 @@ import {
   encodeBody,
   httpKey,
   keptResponseHeaders,
+  plainArgs,
   scrubCookie,
   SESSION_COMMANDS,
   type Entry,
@@ -41,15 +42,25 @@ if (mocked)
   handleIpc((cmd, args) => (cmd === "http_fetch" ? live(args) : browserAnswer(cmd, args)));
 
 hookInvoke(async (cmd, args, next) => {
+  let result: unknown;
   try {
-    const result = await next(cmd, args);
-    record(cmd, args, { result });
-    return result;
+    result = await next(cmd, args);
   } catch (error: unknown) {
-    record(cmd, args, { error });
+    keep(cmd, args, { error });
     throw error;
   }
+  keep(cmd, args, { result });
+  return result;
 });
+
+/** Records a call without ever changing what the app gets back. */
+function keep(cmd: string, args: unknown, outcome: { result?: unknown; error?: unknown }): void {
+  try {
+    record(cmd, args, outcome);
+  } catch (error: unknown) {
+    console.error("could not record", cmd, error);
+  }
+}
 
 console.info(`recording IPC into a cassette${mocked ? ", signed out through the dev server" : ""}`);
 
@@ -79,7 +90,7 @@ function record(cmd: string, args: unknown, outcome: { result?: unknown; error?:
     }
   } else {
     if (mocked) return;
-    const plain = JSON.parse(JSON.stringify(args ?? null)) as unknown;
+    const plain = plainArgs(cmd, args);
     const result = SESSION_COMMANDS.has(cmd) ? scrubSession(outcome.result) : outcome.result;
     entry = {
       cmd,

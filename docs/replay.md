@@ -9,11 +9,11 @@ pnpm --filter @ymusic/desktop record            # the real app, signed in as who
 pnpm --filter @ymusic/desktop record:browser    # a plain browser, signed out
 ```
 
-`record` runs `tauri dev` with `YMUSIC_RECORD=default`. Open the screens a change might touch (home, the library, a playlist, an album, an artist, search, settings), then quit. The terminal prints one line per call. Recording again replaces the cassette, so record a fresh one whenever YouTube changes its answers or a screen needs data the cassette lacks.
+`record` runs `tauri dev` with the dev server in record mode, into the cassette called `default`. Open the screens a change might touch (home, the library, a playlist, an album, an artist, search, settings), then quit. The terminal prints one line per call. Recording again replaces the cassette, so record a fresh one whenever YouTube changes its answers or a screen needs data the cassette lacks.
 
 `record:browser` needs no app and no account, so an agent can run it alone. The dev server sends YouTube's requests from Node instead of `http_fetch`, and only those are recorded. The cassette is called `signed-out`.
 
-Set `YMUSIC_RECORD` to another name to keep several cassettes. A name is a folder under `$XDG_DATA_HOME/ymusic-dev/cassettes` (`~/.local/share/ymusic-dev/cassettes`), outside the repo, so every worktree on the machine sees the same cassettes. A name is letters, digits, `_` and `-`.
+Set `YMUSIC_RECORD` to another name to keep several cassettes, and `YMUSIC_REPLAY` to replay one. A name is a folder under `$XDG_DATA_HOME/ymusic-dev/cassettes` (`~/.local/share/ymusic-dev/cassettes`), outside the repo, so every worktree on the machine sees the same cassettes. A name is letters, digits, `_` and `-`.
 
 ## Replaying
 
@@ -59,7 +59,7 @@ An element screenshot is already cropped to it. The window screenshot includes t
 
 Every call the app makes into Rust goes through `invoke` from `@tauri-apps/api/core`, and every request to YouTube is one of those calls (`http_fetch`, see [The data engine](engine.md)). So one point covers both. Inside the app Tauri defines `window.__TAURI_INTERNALS__.invoke` as read-only, so the hook goes in the module instead: while recording or replaying, the dev server resolves every import of `@tauri-apps/api/core` to `src/replay/core.ts`, which re-exports it with a hook in `invoke`.
 
-- `src/replay/vite.ts` is a Vite plugin, active only under `vite dev` and only when `YMUSIC_RECORD` or `YMUSIC_REPLAY` is set. It puts `record.ts` or `replay.ts` in `index.html` ahead of `main.tsx`, and serves `/__replay/*`: storing entries, sending signed-out requests, serving the cassette and logging misses.
+- `src/replay/vite.ts` is a Vite plugin, active only under `vite dev` in the `replay`, `record` or `record-browser` mode, which the scripts above pass with `--mode`. `app:replay` and `record` point Tauri's `beforeDevCommand` at those scripts through `src-tauri/tauri.replay.conf.json` and `tauri.record.conf.json`. It puts `record.ts` or `replay.ts` in `index.html` ahead of `main.tsx`, and serves `/__replay/*`: storing entries, sending signed-out requests, serving the cassette and logging misses.
 - `src/replay/internals.ts` gives a plain browser Tauri's mock IPC before anything reads it. `@ymusic/ipc` decides `isTauri` once, when first evaluated, so this has to be the first import of both entries. With the mock in place the app takes its in-app paths: the account menu, the settings page and artwork through the `img` scheme, which the mock turns back into the plain Google URL.
 - `src/replay/record.ts` hooks `invoke` and posts each call and its answer to the dev server.
 - `src/replay/replay.ts` hooks `invoke` and answers from the cassette: every call in a browser, and in the app only `http_fetch` and the commands that would reach shared state.
@@ -68,7 +68,7 @@ Every call the app makes into Rust goes through `invoke` from `@tauri-apps/api/c
 
 One JSON file per call, numbered in the order the calls finished, so YouTube's answers and the core's sit on one timeline. A JSON body is stored parsed (`http.json`), so a re-recording reads as a diff.
 
-Nothing that can sign in is written. Request headers are dropped, `Set-Cookie` is dropped from responses, and a command that returns the session (`account_cookie`, `account_import` and the rest) keeps the cookie names with every value replaced by `replay`. The names are enough for the engine to treat the session as signed in, and the recorded answers say `logged_in`, so nothing signs out. The answers themselves are not scrubbed: a cassette recorded signed in holds that account's name, avatar, library and history. Keep it out of the repo, or record it from an account made for the purpose.
+Nothing that can sign in is written. Request headers are dropped, a session command's arguments are scrubbed like its answer (`account_refresh` takes the stale cookie), `Set-Cookie` is dropped from responses, and a command that returns the session (`account_cookie`, `account_import` and the rest) keeps the cookie names with every value replaced by `replay`. The names are enough for the engine to treat the session as signed in, and the recorded answers say `logged_in`, so nothing signs out. The answers themselves are not scrubbed: a cassette recorded signed in holds that account's name, avatar, library and history. Keep it out of the repo, or record it from an account made for the purpose.
 
 ### Matching
 

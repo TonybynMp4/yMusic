@@ -47,6 +47,22 @@ export const SESSION_COMMANDS = new Set([
   "account_rotate",
 ]);
 
+/**
+ * A command's arguments as a cassette stores and matches them. A session
+ * command can take the session itself (`account_refresh` takes the stale
+ * cookie), so its string arguments are scrubbed like its result.
+ */
+export function plainArgs(cmd: string, args: unknown): unknown {
+  const plain = JSON.parse(JSON.stringify(args ?? null)) as unknown;
+  if (!SESSION_COMMANDS.has(cmd) || plain === null || typeof plain !== "object") return plain;
+  return Object.fromEntries(
+    Object.entries(plain).map(([name, value]) => [
+      name,
+      typeof value === "string" ? scrubCookie(value) : value,
+    ]),
+  );
+}
+
 /** The value every cookie gets in a cassette. */
 const SCRUBBED = "replay";
 

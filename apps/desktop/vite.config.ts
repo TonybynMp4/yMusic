@@ -7,8 +7,8 @@ import { replayPlugin } from "./src/replay/vite.ts";
 
 const host = process.env["TAURI_DEV_HOST"];
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), replayPlugin()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), tailwindcss(), replayPlugin(mode)],
   // `@/` is what shadcn components import each other by; without it every
   // added component needs hand-editing before it resolves.
   resolve: {
@@ -32,4 +32,4 @@ export default defineConfig({
     target: "es2022",
     sourcemap: true,
   },
-});
+}));

@@ -1,3 +1,6 @@
 {
-  "identifier": "dev.tony.ymusic.replay"
+  "identifier": "dev.tony.ymusic.replay",
+  "build": {
+    "beforeDevCommand": "pnpm dev:replay"
+  }
 }

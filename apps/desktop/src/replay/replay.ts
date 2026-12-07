@@ -4,7 +4,7 @@
  * In a plain browser (`pnpm dev:replay`) it answers every call, so the app
  * runs with no core, no account and no network. In the app (`pnpm
  * app:replay`) the real core answers, except for YouTube's requests and the
- * commands in `FROM_CASSETTE`, which would reach the user's own session or
+ * commands `fromCassette` names, which would reach the user's own session or
  * desktop.
  *
  * A YouTube request that was never recorded fails, and is reported to the
@@ -21,7 +21,7 @@ import type { Settings } from "@ymusic/ipc";
 
 import { browserAnswer, seedSettings } from "./browser.ts";
 import { hookInvoke } from "./core.ts";
-import { commandKey, decodeBody, httpKey, Timeline, type Entry } from "./cassette.ts";
+import { commandKey, decodeBody, httpKey, plainArgs, Timeline, type Entry } from "./cassette.ts";
 
 declare global {
   interface Window {
@@ -44,7 +44,10 @@ function fromCassette(cmd: string): boolean {
 
 window.__replayMisses = [];
 const timeline = fetch("/__replay/cassette")
-  .then((response) => response.json() as Promise<Entry[]>)
+  .then(async (response) => {
+    if (!response.ok) throw new Error(await response.text());
+    return (await response.json()) as Entry[];
+  })
   .then((entries) => {
     console.info(`replaying ${entries.length} recorded calls`);
     // Settings stay live in the tab, starting from the recorded ones, so a
@@ -76,7 +79,7 @@ async function answer(cmd: string, args: unknown): Promise<unknown> {
     ).buffer;
   }
   if (cmd === "settings_get" || cmd === "settings_set") return browserAnswer(cmd, args);
-  const plain = JSON.parse(JSON.stringify(args ?? null)) as unknown;
+  const plain = plainArgs(cmd, args);
   const entry = recorded.find(commandKey(cmd, plain));
   if (entry === undefined) return browserAnswer(cmd, args);
   if ("error" in entry) throw new Error(String(entry.error));

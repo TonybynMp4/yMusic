@@ -302,16 +302,25 @@ export function useReplaceSaved(): (from: string, to: string) => Promise<void> {
     try {
       await engine.setSaved(to, true);
       await engine.setSaved(from, false);
-      patchPage({ kind: "playlist", id: from }, (p) =>
-        p.kind === "artist" ? p : ({ ...p, page: { ...p.page, saved: false } } as Page),
-      );
-      x.libraryChanged();
+      patchSaved(from, false);
+      patchSaved(to, true);
       x.notify("Mix updated in your library");
     } catch (error) {
-      x.libraryChanged();
       x.notify(errorMessage(error));
+    } finally {
+      // The new mix's page opened while the saves were in flight, so a copy
+      // fetched meanwhile may say it is not saved: fetch both again.
+      playlistChanged(from);
+      playlistChanged(to);
+      x.libraryChanged();
     }
   };
+}
+
+function patchSaved(id: string, saved: boolean): void {
+  patchPage({ kind: "playlist", id }, (p) =>
+    p.kind === "artist" ? p : ({ ...p, page: { ...p.page, saved } } as Page),
+  );
 }
 
 /** Shows a short message at the bottom of the window. */

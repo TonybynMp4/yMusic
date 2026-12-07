@@ -155,12 +155,6 @@ export function EditRadioDialog({
   );
 }
 
-/**
- * Names the seeds of the radio being edited, then opens the builder on them.
- * The id only carries their ids: an artist's name and picture come from the
- * page of a radio of that artist alone ("Coldplay Mix"), and a song's from
- * the head of its own radio.
- */
 function unnamedArtist(radioArtist: string): Extract<RadioSeed, { kind: "artist" }> {
   return { kind: "artist", channelId: null, radioArtist, name: "Unknown artist", thumbnails: [] };
 }
@@ -169,6 +163,12 @@ function unnamedSong(videoId: VideoId): RadioSeed {
   return { kind: "song", videoId, title: "Unknown song", thumbnails: [] };
 }
 
+/**
+ * Names the seeds of the radio being edited, then opens the builder on them.
+ * The id only carries their ids: an artist's name and picture come from the
+ * page of a radio of that artist alone ("Coldplay Mix"), and a song's from
+ * the head of its own radio.
+ */
 function EditLoader({
   radio,
   signedIn,

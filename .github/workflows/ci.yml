@@ -147,7 +147,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: docker://rhysd/actionlint:1.7.12
+      # Pinned by digest like the other third-party actions: a tag can move.
+      - uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
         with:
           args: -color
       - run: shellcheck .github/scripts/*.sh
@@ -196,6 +197,8 @@ jobs:
           WEB_NEEDED: ${{ needs.changes.outputs.web }}
           RUST: ${{ needs.rust.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
+          # Not GITHUB and GITHUB_NEEDED, after the job as the others are:
+          # GitHub reserves the GITHUB_ prefix for its own variables.
           WORKFLOWS: ${{ needs.github.result }}
           WORKFLOWS_NEEDED: ${{ needs.changes.outputs.github }}
           PR_TITLE: ${{ needs.pr-title.result }}

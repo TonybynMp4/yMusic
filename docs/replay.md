@@ -1,6 +1,6 @@
 # Replay
 
-The app can run in a plain browser from a recording, with no Rust core, no account and no network. This is how an agent test-drives a change and takes before and after screenshots without ever holding a session cookie.
+The app can run from a recording, with no account and no network: in a plain browser with no Rust core, or as the real app with its core. This is how an agent test-drives a change and takes before and after screenshots without ever holding a session cookie.
 
 ## Recording
 
@@ -13,7 +13,7 @@ pnpm --filter @ymusic/desktop record:browser    # a plain browser, signed out
 
 `record:browser` needs no app and no account, so an agent can run it alone. The dev server sends YouTube's requests from Node instead of `http_fetch`, and only those are recorded. The cassette is called `signed-out`.
 
-Set `YMUSIC_RECORD` to another name to keep several cassettes. A name is a folder under `$XDG_DATA_HOME/ymusic-dev/cassettes` (`~/.local/share/ymusic-dev/cassettes`), outside the repo, so every worktree on the machine sees the same cassettes. An absolute path is used as it is.
+Set `YMUSIC_RECORD` to another name to keep several cassettes. A name is a folder under `$XDG_DATA_HOME/ymusic-dev/cassettes` (`~/.local/share/ymusic-dev/cassettes`), outside the repo, so every worktree on the machine sees the same cassettes. A name is letters, digits, `_` and `-`.
 
 ## Replaying
 
@@ -28,14 +28,41 @@ For a before and after pair, replay the same cassette on `main` and on the branc
 
 A YouTube request that was never recorded fails the way an offline request does. The dev server's terminal prints it once (`[replay] not recorded: POST www.youtube.com/youtubei/v1/search {"query":"justice",...}`), and the page keeps every miss in `window.__replayMisses`. A screen that shows an error after a miss needs a new recording, not a fix.
 
+## Replaying in the app
+
+```sh
+pnpm --filter @ymusic/desktop app:replay
+```
+
+This runs the real app, core included, with YouTube's answers from the cassette. Settings, the local library, mpv, the window and the tray are the real ones, so a change to the core or to native chrome can be seen here. A local file plays.
+
+The build gets its own identifier (`dev.tony.ymusic.replay`, from `src-tauri/tauri.replay.conf.json`), so it keeps its settings, queue, library and log apart from the installed app's, and runs beside it. Some commands still never reach the core, because they would touch something every copy of the app shares: the account commands read and write the session's key in the OS keyring, and signing out in a replay would sign the real app out; the login entry is the desktop's; the update check would reach GitHub. Those come from the cassette, or get the browser's empty answer. A replay page loaded by a build under any other identifier refuses every call.
+
+The first launch on a cold Vite cache can stall: Vite finds dependencies while loading, reloads the page, and drops the answers in flight. Reload once and it settles.
+
+### Driving it
+
+`scripts/drive.mjs` drives the app over WebDriver, through `tauri-driver` (`cargo install tauri-driver`) and WebKitGTK's `WebKitWebDriver`. Build once with `app:replay` and close the window, then keep `dev:replay` serving the page:
+
+```sh
+pnpm --filter @ymusic/desktop drive start                    # launches the replay build
+pnpm --filter @ymusic/desktop drive type 'input[type=search]' 'daft punk\n'
+pnpm --filter @ymusic/desktop drive click 'Discovery'          # exact text, or a CSS selector
+pnpm --filter @ymusic/desktop drive eval 'return window.__replayMisses'
+pnpm --filter @ymusic/desktop drive shot after-album.png main  # the window, or one element
+pnpm --filter @ymusic/desktop drive stop
+```
+
+An element screenshot is already cropped to it. The window screenshot includes the title bar.
+
 ## How it works
 
-Every call the app makes into Rust goes through `window.__TAURI_INTERNALS__.invoke`, and every request to YouTube is one of those calls (`http_fetch`, see [The data engine](engine.md)). So one point covers both.
+Every call the app makes into Rust goes through `invoke` from `@tauri-apps/api/core`, and every request to YouTube is one of those calls (`http_fetch`, see [The data engine](engine.md)). So one point covers both. Inside the app Tauri defines `window.__TAURI_INTERNALS__.invoke` as read-only, so the hook goes in the module instead: while recording or replaying, the dev server resolves every import of `@tauri-apps/api/core` to `src/replay/core.ts`, which re-exports it with a hook in `invoke`.
 
 - `src/replay/vite.ts` is a Vite plugin, active only under `vite dev` and only when `YMUSIC_RECORD` or `YMUSIC_REPLAY` is set. It puts `record.ts` or `replay.ts` in `index.html` ahead of `main.tsx`, and serves `/__replay/*`: storing entries, sending signed-out requests, serving the cassette and logging misses.
 - `src/replay/internals.ts` gives a plain browser Tauri's mock IPC before anything reads it. `@ymusic/ipc` decides `isTauri` once, when first evaluated, so this has to be the first import of both entries. With the mock in place the app takes its in-app paths: the account menu, the settings page and artwork through the `img` scheme, which the mock turns back into the plain Google URL.
-- `src/replay/record.ts` wraps `invoke` and posts each call and its answer to the dev server.
-- `src/replay/replay.ts` answers `invoke` from the cassette.
+- `src/replay/record.ts` hooks `invoke` and posts each call and its answer to the dev server.
+- `src/replay/replay.ts` hooks `invoke` and answers from the cassette: every call in a browser, and in the app only `http_fetch` and the commands that would reach shared state.
 
 ### The cassette
 
@@ -60,4 +87,4 @@ A Rust command not in the cassette gets an empty answer of the right shape, as a
 - No sound. mpv is in the core, and stream URLs expire within hours. The player's events (status, position) arrive on a `Channel`, which replay does not record yet, so a track that starts in a replay shows as loading.
 - Writes don't change state unless the recording has the read that followed them, as above.
 - Thumbnails load live from Google's image hosts, which need no session. A thumbnail YouTube has since replaced shows the new one.
-- Title bar controls, Mica and other native chrome exist only in the app.
+- Title bar controls, Mica and other native chrome exist only in the app, so screenshots of them need `app:replay`.

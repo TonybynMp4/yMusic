@@ -323,8 +323,8 @@ export function useReplaceSaved(): (from: string, to: string) => Promise<void> {
     try {
       await engine.setSaved(to, true);
       await engine.setSaved(from, false);
-      patchSaved(from, false);
-      patchSaved(to, true);
+      patchSaved({ kind: "playlist", id: from }, false);
+      patchSaved({ kind: "playlist", id: to }, true);
       x.notify("Mix updated in your library");
     } catch (error) {
       x.notify(errorMessage(error));
@@ -338,8 +338,8 @@ export function useReplaceSaved(): (from: string, to: string) => Promise<void> {
   };
 }
 
-function patchSaved(id: string, saved: boolean): void {
-  patchPage({ kind: "playlist", id }, (p) =>
+function patchSaved(route: Route, saved: boolean): void {
+  patchPage(route, (p) =>
     p.kind === "artist" ? p : ({ ...p, page: { ...p.page, saved } } as Page),
   );
 }
@@ -854,9 +854,7 @@ function Membership({
       onClick={run(async () => {
         if (id === null) return;
         await engine.setSaved(id, !saved);
-        patchPage(route, (p) =>
-          p.kind === "artist" ? p : ({ ...p, page: { ...p.page, saved: !saved } } as Page),
-        );
+        patchSaved(route, !saved);
         x.libraryChanged();
         x.notify(saved ? "Removed from library" : "Saved to library");
       })}

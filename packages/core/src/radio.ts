@@ -69,6 +69,11 @@ export function radioId(tuning: RadioTuning): string | null {
  * YouTube Music's apps build the id from the picks themselves, and read it
  * back to edit it, so any `RDAT…` id can be.
  */
+/** The radio of one song: YouTube's "Start radio" on it. */
+export function songRadioId(videoId: string): string {
+  return `RDAMVM${videoId}`;
+}
+
 export function parseRadioId(playlistId: string): RadioTuning | null {
   const match =
     /^RDAT(m[YXbca])?(dX)?(p[YX])?(i[YX])?(r[XZ])?(?:a([0-9a-z_]+)((?:I[0-9a-z_]+)*)E)?((?:v[\w-]{11})*)z?$/.exec(

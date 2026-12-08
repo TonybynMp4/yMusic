@@ -16,6 +16,7 @@ import {
   type VideoId,
   isPlayable,
   videoIdFromTrackId,
+  songRadioId,
 } from "@ymusic/core";
 import { playerLogFailure, type QueueFrom, type QueuePosition, type SavedQueue } from "@ymusic/ipc";
 import type { Rating } from "@ymusic/youtube/host";
@@ -453,7 +454,7 @@ export function usePlayer(
         const videoId = seed ? videoIdFromTrackId(seed.id) : null;
         if (!seed || videoId === null || !isPlayable(seed)) return;
         send({ type: "setQueue", tracks: [seed], startIndex: 0 });
-        setPlayingFrom({ title: `${seed.title} radio`, device: null, radio: `RDAMVM${videoId}` });
+        setPlayingFrom({ title: `${seed.title} radio`, device: null, radio: songRadioId(videoId) });
         source.current = null;
         let stopped = false;
         unfollow.current = () => {
@@ -552,9 +553,8 @@ export function usePlayer(
           };
         }
         if (!from?.radio) return from;
-        const picked: QueueFrom = { ...from, tuned: playlistId };
-        if (playlistId === from.radio) delete picked.tuned;
-        return picked;
+        const { tuned: _, ...rest } = from;
+        return playlistId === from.radio ? rest : { ...rest, tuned: playlistId };
       });
     },
     [stopFollowing],

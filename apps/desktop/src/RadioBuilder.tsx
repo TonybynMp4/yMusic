@@ -20,6 +20,7 @@ import {
   type Track,
   type VideoId,
   videoIdFromTrackId,
+  songRadioId,
 } from "@ymusic/core";
 
 import { Art } from "@/components/Art";
@@ -104,21 +105,12 @@ export function RadioBuilderDialog({
   onPlay: OnPlay;
 }) {
   return (
-    <Dialog open={seeds !== null} onOpenChange={(open) => open || onClose()}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-lg flex-col">
-        {/* Mounted afresh on each opening, so it starts from the seeds given. */}
-        {seeds && (
-          <Builder
-            initial={{ seeds }}
-            signedIn={signedIn}
-            onPlay={(tracks, cover, radio) => {
-              onPlay(tracks, cover, radio);
-              onClose();
-            }}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <BuilderDialog open={seeds !== null} onClose={onClose}>
+      {/* Mounted afresh on each opening, so it starts from the seeds given. */}
+      {seeds && (
+        <Builder initial={{ seeds }} signedIn={signedIn} onPlay={closing(onPlay, onClose)} />
+      )}
+    </BuilderDialog>
   );
 }
 
@@ -138,21 +130,38 @@ export function EditRadioDialog({
   onPlay: OnPlay;
 }) {
   return (
-    <Dialog open={radio !== null} onOpenChange={(open) => open || onClose()}>
+    <BuilderDialog open={radio !== null} onClose={onClose}>
+      {radio !== null && (
+        <EditLoader radio={radio} signedIn={signedIn} onPlay={closing(onPlay, onClose)} />
+      )}
+    </BuilderDialog>
+  );
+}
+
+function BuilderDialog({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => next || onClose()}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-lg flex-col">
-        {radio !== null && (
-          <EditLoader
-            radio={radio}
-            signedIn={signedIn}
-            onPlay={(tracks, cover, id) => {
-              onPlay(tracks, cover, id);
-              onClose();
-            }}
-          />
-        )}
+        {children}
       </DialogContent>
     </Dialog>
   );
+}
+
+/** `onPlay`, then closes the dialog. */
+function closing(onPlay: OnPlay, onClose: () => void): OnPlay {
+  return (tracks, cover, radio) => {
+    onPlay(tracks, cover, radio);
+    onClose();
+  };
 }
 
 function unnamedArtist(radioArtist: string): Extract<RadioSeed, { kind: "artist" }> {
@@ -186,10 +195,12 @@ function EditLoader({
       queryFn: async (): Promise<RadioSeed> => {
         const solo = radioId({ ...defaultTuning, artists: [id], songs: [] })!;
         const cover = await engine.radioCover(solo);
+        const seed = unnamedArtist(id);
+        if (!cover) return seed;
         return {
-          ...unnamedArtist(id),
-          name: cover?.title.replace(/ Mix$/, "") || "Unknown artist",
-          thumbnails: cover?.thumbnails ?? [],
+          ...seed,
+          name: cover.title.replace(/ Mix$/, "") || seed.name,
+          thumbnails: cover.thumbnails,
         };
       },
       staleTime: Infinity,
@@ -200,7 +211,7 @@ function EditLoader({
       queryKey: ["radio-song-seed", videoId],
       queryFn: async (): Promise<RadioSeed> => {
         // A song radio leaves its song out; the same radio as a mix, started on it, leads with it.
-        const tracks = await engine.mix(`RDAMVM${videoId}`, videoId);
+        const tracks = await engine.mix(songRadioId(videoId), videoId);
         const track = tracks.find((t) => videoIdFromTrackId(t.id) === videoId);
         return track
           ? { kind: "song", videoId, title: track.title, thumbnails: track.thumbnails }
@@ -216,18 +227,15 @@ function EditLoader({
       </div>
     );
   }
+  const {
+    artists: artistIds,
+    songs: songIds,
+    ...tuning
+  } = parsed ?? { ...defaultTuning, artists: [], songs: [] };
   const seeds = [
-    ...artists.map((q, i) => q.data ?? unnamedArtist(parsed!.artists[i]!)),
-    ...songs.map((q, i) => q.data ?? unnamedSong(parsed!.songs[i]!)),
+    ...artists.map((q, i) => q.data ?? unnamedArtist(artistIds[i]!)),
+    ...songs.map((q, i) => q.data ?? unnamedSong(songIds[i]!)),
   ];
-  const tuning: Tuning = parsed
-    ? {
-        discovery: parsed.discovery,
-        variety: parsed.variety,
-        filter: parsed.filter,
-        mood: parsed.mood,
-      }
-    : defaultTuning;
   return <Builder initial={{ seeds, tuning }} editing signedIn={signedIn} onPlay={onPlay} />;
 }
 
@@ -366,16 +374,18 @@ function Builder({
     staleTime: Infinity,
   });
 
-  const add = (seed: RadioSeed) =>
-    setSeeds((all) =>
-      all.length >= maxRadioSeeds || all.some((s) => seedKey(s) === seedKey(seed))
-        ? all
-        : [...all, seed],
-    );
-  const remove = (seed: RadioSeed) =>
-    setSeeds((all) => all.filter((s) => seedKey(s) !== seedKey(seed)));
+  const remove = (key: string) => setSeeds((all) => all.filter((s) => seedKey(s) !== key));
   const picked = new Set(seeds.map(seedKey));
-  const toggle = (seed: RadioSeed) => (picked.has(seedKey(seed)) ? remove(seed) : add(seed));
+  const toggle = (seed: RadioSeed) => {
+    const key = seedKey(seed);
+    setSeeds((all) =>
+      all.some((s) => seedKey(s) === key)
+        ? all.filter((s) => seedKey(s) !== key)
+        : all.length >= maxRadioSeeds
+          ? all
+          : [...all, seed],
+    );
+  };
   const suggestions = useSuggestions(signedIn);
 
   const tracks = radio.data ?? null;
@@ -410,56 +420,38 @@ function Builder({
                   seed={seed}
                   pending={token?.isPending ?? false}
                   unusable={token !== undefined && !token.isPending && !token.data}
-                  onRemove={() => remove(seed)}
+                  onRemove={() => remove(seedKey(seed))}
                 />
               );
             })}
           </ul>
         )}
-        <Section title="Music discovery">
-          {DISCOVERY.map(([value, label]) => (
-            <Chip
-              key={value}
-              selected={tuning.discovery === value}
-              onClick={() => tune({ discovery: value })}
-            >
-              {label}
-            </Chip>
-          ))}
-        </Section>
-        <Section title="Artist variety">
-          {VARIETY.map(([value, label]) => (
-            <Chip
-              key={value}
-              selected={tuning.variety === value}
-              onClick={() => tune({ variety: value })}
-            >
-              {label}
-            </Chip>
-          ))}
-        </Section>
-        <Section title="Filters">
-          {FILTERS.map(([value, label]) => (
-            <Chip
-              key={value}
-              selected={tuning.filter === value}
-              onClick={() => tune({ filter: tuning.filter === value ? null : value })}
-            >
-              {label}
-            </Chip>
-          ))}
-        </Section>
-        <Section title="Mood">
-          {MOODS.map(([value, label]) => (
-            <Chip
-              key={value}
-              selected={tuning.mood === value}
-              onClick={() => tune({ mood: tuning.mood === value ? null : value })}
-            >
-              {label}
-            </Chip>
-          ))}
-        </Section>
+        <OptionRow
+          title="Music discovery"
+          options={DISCOVERY}
+          value={tuning.discovery}
+          onChange={(discovery) => discovery && tune({ discovery })}
+        />
+        <OptionRow
+          title="Artist variety"
+          options={VARIETY}
+          value={tuning.variety}
+          onChange={(variety) => variety && tune({ variety })}
+        />
+        <OptionRow
+          title="Filters"
+          options={FILTERS}
+          value={tuning.filter}
+          onChange={(filter) => tune({ filter })}
+          clearable
+        />
+        <OptionRow
+          title="Mood"
+          options={MOODS}
+          value={tuning.mood}
+          onChange={(mood) => tune({ mood })}
+          clearable
+        />
       </div>
       <Preview
         empty={seeds.length === 0}
@@ -477,6 +469,38 @@ function Builder({
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/**
+ * One tuning setting as a row of chips. A `clearable` one has no option
+ * picked until one is, and picking it again clears it.
+ */
+function OptionRow<T extends string>({
+  title,
+  options,
+  value,
+  onChange,
+  clearable = false,
+}: {
+  title: string;
+  options: readonly (readonly [T, string])[];
+  value: T | null;
+  onChange: (value: T | null) => void;
+  clearable?: boolean;
+}) {
+  return (
+    <Section title={title}>
+      {options.map(([option, label]) => (
+        <Chip
+          key={option}
+          selected={value === option}
+          onClick={() => onChange(clearable && value === option ? null : option)}
+        >
+          {label}
+        </Chip>
+      ))}
+    </Section>
   );
 }
 

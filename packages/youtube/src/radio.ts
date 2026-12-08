@@ -4,6 +4,9 @@ import { trackIdForVideo, type Track, type VideoId } from "@ymusic/core";
 import { toTrack, type RawSong } from "./parse.ts";
 import type { RawThumbnail } from "./thumbnails.ts";
 
+/** The `/next` params YouTube Music's own "Start radio" buttons send. */
+export const START_MIX = "wAEB";
+
 /** A row of YouTube Music's up-next panel, as youtubei.js 18 returns one. */
 interface RawPanelVideo {
   type?: unknown;
@@ -45,8 +48,7 @@ export async function getMix(
   const response = await youtube.actions.execute("/next", {
     playlistId,
     ...(videoId ? { videoId } : {}),
-    // What YouTube Music's own "Start radio" buttons send.
-    params: "wAEB",
+    params: START_MIX,
     client: "YTMUSIC",
     parse: true,
   });

@@ -1,5 +1,7 @@
 import { isTauri, type Update, updateCheck, updateInstall } from "@ymusic/ipc";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
+import { errorMessage } from "./errors";
 
 export interface UpdatesState {
   /** The newer release, once a check has found one. */
@@ -28,8 +30,6 @@ export function useUpdates(automatic: boolean): UpdatesState {
   const [checking, setChecking] = useState(startup);
   const [status, setStatus] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
-  const [installing, setInstalling] = useState(false);
-  const [installError, setInstallError] = useState<string | null>(null);
 
   /** Fetches the latest release, with `checking` already set. */
   const fetchLatest = useCallback(
@@ -55,18 +55,12 @@ export function useUpdates(automatic: boolean): UpdatesState {
     await fetchLatest();
   }, [fetchLatest]);
 
-  const install = useCallback(async () => {
-    setInstalling(true);
-    setInstallError(null);
-    try {
-      // Resolves just before the app quits for the new version to start.
-      await updateInstall();
-    } catch (error: unknown) {
-      console.warn("update install failed", error);
-      setInstallError(typeof error === "string" ? error : "Could not install the update.");
-      setInstalling(false);
-    }
-  }, []);
+  // Resolves just before the app quits for the new version to start, so a
+  // success stays "installing" until then.
+  const installer = useMutation({
+    mutationFn: updateInstall,
+    onError: (error) => console.warn("update install failed", error),
+  });
 
   useEffect(() => {
     if (startup) void fetchLatest();
@@ -75,12 +69,12 @@ export function useUpdates(automatic: boolean): UpdatesState {
   return {
     update,
     checking,
-    installing,
+    installing: installer.isPending || installer.isSuccess,
     status,
-    installError,
+    installError: installer.error ? errorMessage(installer.error) : null,
     dismissed,
     check,
-    install,
+    install: () => installer.mutateAsync().catch(() => {}),
     dismiss: () => setDismissed(true),
   };
 }

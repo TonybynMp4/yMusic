@@ -67,9 +67,10 @@ pub enum Installer {
 
 impl Installer {
     pub fn current() -> Self {
-        if InstallFlavor::current() != InstallFlavor::Deb || !cfg!(target_os = "linux") {
+        let flavor = InstallFlavor::current();
+        if flavor != InstallFlavor::Deb {
             Self::None
-        } else if which_pkexec().is_some() {
+        } else if flavor.supports_in_app_update() {
             Self::Dpkg
         } else {
             Self::NoPkexec
@@ -248,13 +249,15 @@ pub async fn install(current: &Version, pending: &Pending) -> Result<(), String>
 async fn install_package(current: &Version, package: &Package) -> Result<(), String> {
     tracing::info!(version = %package.version, "downloading the update");
     let client = client(current)?;
-    let deb = download(&client, &package.url, MAX_PACKAGE_BYTES).await?;
+    // The small signature first, so a missing one fails before the package.
     let signature = download(&client, &package.signature_url, 64 * 1024).await?;
+    let deb = download(&client, &package.url, MAX_PACKAGE_BYTES).await?;
     let signature = std::str::from_utf8(&signature)
         .map_err(|_| "The update's signature is not text.".to_string())?;
     verify(&deb, signature, PUBLIC_KEY)?;
 
     let sealed = sealed(&deb).map_err(|error| format!("Could not hold the update: {error}"))?;
+    drop(deb);
     tauri::async_runtime::spawn_blocking(move || apply(sealed))
         .await
         .map_err(|error| format!("The installer stopped unexpectedly: {error}"))??;
@@ -269,7 +272,8 @@ async fn download(client: &reqwest::Client, url: &str, limit: usize) -> Result<V
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(|error| format!("Could not download the update: {error}"))?;
-    let mut body = Vec::new();
+    let expected = response.content_length().unwrap_or(0);
+    let mut body = Vec::with_capacity(usize::try_from(expected).unwrap_or(limit).min(limit));
     while let Some(chunk) = response
         .chunk()
         .await

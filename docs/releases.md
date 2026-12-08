@@ -10,6 +10,8 @@ The package is `ymusic`, in `ymusic_<version>_amd64.deb`. Tauri names a package 
 
 `packaging/dev.tony.ymusic.metainfo.xml` is the AppStream metadata GNOME Software and Discover read, installed to `/usr/share/metainfo`. It points at the `.desktop` file Tauri writes, `yMusic.desktop`. The workflow adds the release's version and date to it before building, and the `verify-deb` job installs the package in a bare `debian:13`, checks `dpkg -L`, runs `appstreamcli validate` and starts the app under Xvfb. The build sets `YMUSIC_INSTALL_FLAVOR=deb`, which `platform/mod.rs` reads so the app knows dpkg installed it.
 
+The workflow signs the `.deb` with `tauri signer sign` and attaches the signature as `ymusic_<version>_amd64.deb.sig`; the in-app updater installs nothing without it (see [Settings](settings.md)). The private key is the `TAURI_SIGNING_PRIVATE_KEY` secret, with no password, and the build fails without it. Its public half is `PUBLIC_KEY` in `updates.rs`. It is a minisign key in Tauri's format, so the Windows updater can use the same pair. A new pair (`pnpm tauri signer generate`) means a new `PUBLIC_KEY`, and installs older than that release can't verify the new packages, so their users update by hand once.
+
 ## Notes and CI
 
 `scripts/release-notes.mjs` writes the notes: every commit since the previous tag, grouped by type, as "**full commit subject** by @author in #pull", with the short hash when there is no pull request. A stable release counts from the previous stable tag, so it repeats what its prereleases shipped. Commits without a type land under "Other changes", and Dependabot bumps fold into one line.

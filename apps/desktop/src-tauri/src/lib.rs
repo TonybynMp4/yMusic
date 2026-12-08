@@ -78,6 +78,7 @@ macro_rules! ymusic_specta {
                 queue_save,
                 queue_save_position,
                 update_check::<$r>,
+                update_install::<$r>,
                 open_logs_folder::<$r>,
                 cache_size,
                 cache_clear::<$r>,
@@ -229,6 +230,7 @@ pub fn run() {
             };
 
             app.manage(http::Http::new());
+            app.manage(updates::Pending::default());
             app.manage(images::Images::new(cache_dir(app.handle()).join("images")));
             app.manage(open_library(app.handle()));
             app.manage(open_account(app.handle()));
@@ -329,7 +331,7 @@ fn open_library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Library {
     Library::open_in_memory(art_dir).expect("an in-memory library cannot fail to open")
 }
 
-fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf {
+pub(crate) fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf {
     app.path()
         .app_cache_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("ymusic"))

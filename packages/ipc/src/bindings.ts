@@ -168,9 +168,18 @@ export const commands = {
 	 */
 	updateCheck: () => __TAURI_INVOKE<{
 	version: string,
+	/**  The release page. */
 	url: string,
 	prerelease: boolean,
+	install: Install,
 } | null>("update_check"),
+	/**
+	 *  Installs the update the last check found, when its `install` is `in-app`,
+	 *  then quits. The new version starts once this one has exited. Rejects with
+	 *  a message to show when it can't, the password prompt being dismissed
+	 *  included.
+	 */
+	updateInstall: () => __TAURI_INVOKE<null>("update_install"),
 	/**
 	 *  Opens the log folder (docs/logging.md), for attaching a log to a bug
 	 *  report.
@@ -257,6 +266,21 @@ export type CoverArt = {
 	width: number,
 	height: number,
 };
+
+/**  What the app can do with an update. */
+export type Install = 
+/**  Download and install it here, then restart. */
+"in-app" | 
+/**
+ *  A `.deb` install on a desktop without `pkexec`: the user installs the
+ *  new package by hand.
+ */
+"no-pkexec" | 
+/**
+ *  Only a link: not a `.deb` install, or the release has no signed package
+ *  for this machine.
+ */
+"manual";
 
 /**
  *  Which package this build was produced as. The Linux updater needs it: a
@@ -480,7 +504,9 @@ export type StableVolume = "off" |
 /**  A release newer than the running build. */
 export type Update = {
 	version: string,
+	/**  The release page. */
 	url: string,
 	prerelease: boolean,
+	install: Install,
 };
 

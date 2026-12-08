@@ -9,10 +9,6 @@ name: Package
 on:
   workflow_call:
     inputs:
-      ref:
-        description: "The commit to build; the caller's commit when empty"
-        type: string
-        default: ""
       version:
         description: "The version to build as; package.json's when empty"
         type: string
@@ -30,10 +26,10 @@ jobs:
     timeout-minutes: 60
     steps:
       # Without git in the image yet, checkout downloads the tree instead of
-      # cloning it. Nothing here needs the history.
+      # cloning it. Nothing here needs the history. Always the caller's commit,
+      # which for a release is the one prepare checked: taking a ref from an
+      # input would let a caller build other code with this workflow's caches.
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
 
       - uses: ./.github/actions/setup-linux
 

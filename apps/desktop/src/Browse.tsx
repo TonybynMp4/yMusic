@@ -32,8 +32,10 @@ import {
   InteractionButton,
   PRIVACY_LABELS,
   usePlaylistEditing,
+  useReplaceSaved,
   type Subject,
 } from "./Interactions.tsx";
+import { EditRadio } from "./RadioChips.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { useArtistLibrary } from "./useArtistLibrary.ts";
 import { useBrowse, type Route } from "./useBrowse.ts";
@@ -78,10 +80,14 @@ export function BrowseView({
     );
   }
   const { page } = state;
-  /** Every play on the page queues from it, which also names the queue. */
+  /**
+   * Every play on the page queues from it, which also names the queue, unless
+   * it plays something else (an edited radio).
+   */
   const playingFrom = (from: PlayFrom): BrowseActions => ({
     ...actions,
-    onPlay: (tracks: Track[], id: TrackId | null) => actions.onPlay(tracks, id, from),
+    onPlay: (tracks: Track[], id: TrackId | null, other?: PlayFrom) =>
+      actions.onPlay(tracks, id, other ?? from),
   });
   switch (page.kind) {
     case "album": {
@@ -182,6 +188,7 @@ function Playlist({
   // playlist whose artwork is missing shows the playlist icon.
   const liked = route.id === LIKED_MUSIC;
   const editing = usePlaylistEditing(page);
+  const replaceSaved = useReplaceSaved();
   // Every row is in: not still loading, and not stopped early by a failure.
   const complete = !loadingMore && !resume;
   // YouTube's count and length until every row is in, then the rows' own,
@@ -207,12 +214,23 @@ function Playlist({
         actions={actions}
         subject={{ kind: "collection", route }}
         extra={
-          editing && (
-            <Button variant="outline" className="rounded-full" onClick={editing.edit}>
-              <IconPencil size={16} stroke={1.75} />
-              Edit
-            </Button>
-          )
+          <>
+            {editing && (
+              <Button variant="outline" className="rounded-full" onClick={editing.edit}>
+                <IconPencil size={16} stroke={1.75} />
+                Edit
+              </Button>
+            )}
+            <EditRadio
+              radio={route.id}
+              variant="button"
+              // As on Android: open the edited mix's page, and move a saved mix's library entry to it.
+              onPlay={(_tracks, _cover, radio) => {
+                if (page.saved === true) void replaceSaved(route.id, radio);
+                actions.onOpen({ kind: "playlist", id: radio });
+              }}
+            />
+          </>
         }
       />
       <TrackList
@@ -370,7 +388,10 @@ function InYourLibrary({
 }) {
   const { tracks, loading } = useArtistLibrary(account, id, name, local);
   const [all, setAll] = useState(false);
-  if (tracks.length === 0 && !loading) return null;
+  // Nothing until there is something to show: most artists have no songs in
+  // the library, and a heading over placeholders that then goes would move
+  // the shelves under the pointer.
+  if (tracks.length === 0) return null;
   const shown = all ? tracks : tracks.slice(0, LIBRARY_ROWS);
   return (
     <section className="mb-6">
@@ -391,8 +412,8 @@ function InYourLibrary({
           )
         }
       />
-      {/* Held until the account's songs are in, so they don't push the
-          local rows down under the pointer. */}
+      {/* Local rows wait for the account's songs, which go above them, so
+          they don't get pushed down under the pointer. */}
       {loading ? (
         <div className="flex flex-col gap-2 px-3">
           {Array.from({ length: 2 }, (_, i) => (

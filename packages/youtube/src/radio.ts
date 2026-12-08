@@ -4,7 +4,7 @@ import { trackIdForVideo, type Track, type VideoId } from "@ymusic/core";
 import { toTrack, type RawSong } from "./parse.ts";
 import type { RawThumbnail } from "./thumbnails.ts";
 
-/** The `/next` params YouTube Music's own "Start mix" buttons send. */
+/** The `/next` params YouTube Music's own "Start radio" buttons send. */
 export const START_MIX = "wAEB";
 
 /** A row of YouTube Music's up-next panel, as youtubei.js 18 returns one. */
@@ -36,7 +36,7 @@ export async function getRadio(youtube: Innertube, videoId: VideoId): Promise<Tr
 }
 
 /**
- * A mix of a whole list: "Start mix" on an album, playlist or artist. It is
+ * A mix of a whole list: "Start radio" on an album, playlist or artist. It is
  * the up-next panel of a radio playlist (`RDAMPL…` for an album or playlist,
  * the artist's own `RDEM…`), and unlike a song radio it keeps its first song.
  */

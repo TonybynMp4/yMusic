@@ -96,7 +96,7 @@ import {
 import { CoverCropper } from "./CoverCropper.tsx";
 import { engine } from "./engine.ts";
 import { shareFailure, shareUrl, type Shared } from "./share.ts";
-import { ShareDialog, type Sharing } from "./ShareDialog.tsx";
+import { ShareDialog } from "./ShareDialog.tsx";
 import { errorMessage } from "./errors.ts";
 import { queryClient } from "./query.ts";
 import { RadioBuilderDialog, type RadioSeed } from "./RadioBuilder.tsx";
@@ -146,7 +146,7 @@ interface Context extends Interactions {
   /** Asks before deleting one of your playlists. */
   deletePlaylist: (page: PlaylistPage) => void;
   /** Opens the system's share sheet for a link, or the app's own where there is none. */
-  share: (sharing: Sharing) => void;
+  share: (url: string) => void;
   /** Opens the radio builder with these seeds picked. */
   createRadio: (seeds: RadioSeed[]) => void;
 }
@@ -201,7 +201,7 @@ export function InteractionsProvider({
   }, [open, menu]);
   const [editing, setEditing] = useState<PlaylistPage | null>(null);
   const [deleting, setDeleting] = useState<PlaylistPage | null>(null);
-  const [sharing, setSharing] = useState<Sharing | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
   const [radioSeeds, setRadioSeeds] = useState<RadioSeed[] | null>(null);
   const context: Context = {
     ...value,
@@ -210,10 +210,10 @@ export function InteractionsProvider({
     deletePlaylist: setDeleting,
     // Windows and macOS have a share sheet; Linux, and the browser in
     // development, refuse, and get the dialog instead.
-    share: (shared) => {
-      shareText(shared.url).catch((error: unknown) => {
+    share: (url) => {
+      shareText(url).catch((error: unknown) => {
         const outcome = shareFailure(error, isTauri);
-        if (outcome === "dialog") setSharing(shared);
+        if (outcome === "dialog") setSharing(url);
         else if (outcome === "failed") value.notify(errorMessage(error));
       });
     },
@@ -246,7 +246,7 @@ export function InteractionsProvider({
           <EditPlaylistDialog page={editing} onClose={() => setEditing(null)} />
           <DeletePlaylistDialog page={deleting} onClose={() => setDeleting(null)} />
           <ShareDialog
-            sharing={sharing}
+            url={sharing}
             onClose={() => setSharing(null)}
             onError={(error) => value.notify(errorMessage(error))}
           />
@@ -645,7 +645,7 @@ function SongItems({
         </DropdownMenuItem>
       )}
       <GoToArtist artists={track.artists} />
-      <ShareItem shared={videoId ? { kind: "song", videoId } : null} title={track.title} />
+      <ShareItem shared={videoId ? { kind: "song", videoId } : null} />
       {sourceOf(track.id) === "local" && (
         <>
           <DropdownMenuSeparator />
@@ -663,12 +663,12 @@ function SongItems({
  * "Share": the music.youtube.com link, in the system's share sheet or the
  * app's own dialog. Nothing for a local file or for Liked Music.
  */
-function ShareItem({ shared, title }: { shared: Shared | null; title: string | null }) {
+function ShareItem({ shared }: { shared: Shared | null }) {
   const x = useInteractions();
   const url = shared && shareUrl(shared);
   if (!url) return null;
   return (
-    <DropdownMenuItem onClick={() => x.share({ url, title })}>
+    <DropdownMenuItem onClick={() => x.share(url)}>
       <IconShare3 />
       Share
     </DropdownMenuItem>
@@ -784,10 +784,7 @@ function CollectionItems({ route }: { route: Route }) {
           videoIds={async () => videoIdsOf((await tracksOf(await settledPage(route))).tracks)}
         />
       )}
-      <ShareItem
-        shared={route}
-        title={page ? (page.kind === "artist" ? page.page.name : page.page.title) : null}
-      />
+      <ShareItem shared={route} />
       {x.signedIn && page?.kind === "playlist" && page.page.editable && (
         <>
           <DropdownMenuSeparator />

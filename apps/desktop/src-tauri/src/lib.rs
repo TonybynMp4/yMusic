@@ -331,7 +331,7 @@ fn open_library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Library {
     Library::open_in_memory(art_dir).expect("an in-memory library cannot fail to open")
 }
 
-pub(crate) fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf {
+fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf {
     app.path()
         .app_cache_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("ymusic"))

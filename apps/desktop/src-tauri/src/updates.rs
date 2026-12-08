@@ -1,12 +1,12 @@
 //! Finds a newer release and, for a `.deb` install, installs it: download the
 //! package, check its minisign signature against the key built into the app,
-//! hand it to `pkexec dpkg -i`, and start again once this process has exited.
+//! hand those same bytes to `pkexec dpkg -i` in a sealed memfd, and start again once this process has exited.
 //! Everywhere else the user gets a link to the release.
 //!
 //! GitHub's API gets its own client rather than going through `Http`, whose
 //! allowlist stays closed to everything but YouTube.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -233,19 +233,19 @@ fn deb_package(release: &GitHubRelease, version: &Version, arch: &str) -> Option
 /// Downloads, verifies and installs the package from the last check. On
 /// success the caller exits, and the new version starts once it has.
 #[tracing::instrument(name = "update_install", skip_all, err(level = "error"))]
-pub async fn install(current: &Version, pending: &Pending, dir: &Path) -> Result<(), String> {
+pub async fn install(current: &Version, pending: &Pending) -> Result<(), String> {
     let package = pending
         .get()
         .ok_or("There is no update to install. Check for updates again.")?;
     if pending.installing.swap(true, Ordering::SeqCst) {
         return Err("The update is already being installed.".into());
     }
-    let result = install_package(current, &package, dir).await;
+    let result = install_package(current, &package).await;
     pending.installing.store(false, Ordering::SeqCst);
     result
 }
 
-async fn install_package(current: &Version, package: &Package, dir: &Path) -> Result<(), String> {
+async fn install_package(current: &Version, package: &Package) -> Result<(), String> {
     tracing::info!(version = %package.version, "downloading the update");
     let client = client(current)?;
     let deb = download(&client, &package.url, MAX_PACKAGE_BYTES).await?;
@@ -254,20 +254,10 @@ async fn install_package(current: &Version, package: &Package, dir: &Path) -> Re
         .map_err(|_| "The update's signature is not text.".to_string())?;
     verify(&deb, signature, PUBLIC_KEY)?;
 
-    std::fs::create_dir_all(dir)
-        .map_err(|error| format!("Could not save the update in {}: {error}", dir.display()))?;
-    let path = dir.join(&package.name);
-    std::fs::write(&path, &deb)
-        .map_err(|error| format!("Could not save the update to {}: {error}", path.display()))?;
-
-    let applied = tauri::async_runtime::spawn_blocking({
-        let path = path.clone();
-        move || apply(&path)
-    })
-    .await
-    .map_err(|error| format!("The installer stopped unexpectedly: {error}"))?;
-    let _ = std::fs::remove_file(&path);
-    applied?;
+    let sealed = sealed(&deb).map_err(|error| format!("Could not hold the update: {error}"))?;
+    tauri::async_runtime::spawn_blocking(move || apply(sealed))
+        .await
+        .map_err(|error| format!("The installer stopped unexpectedly: {error}"))??;
     relaunch_after_exit()
         .map_err(|error| format!("Updated, but could not restart yMusic: {error}. Open it again."))
 }
@@ -311,15 +301,54 @@ pub fn verify(data: &[u8], signature: &str, public_key: &str) -> Result<(), Stri
         .map_err(|_| "The update's signature does not match. It was not installed.".to_string())
 }
 
-/// `pkexec dpkg -i`, which asks for the user's password through polkit.
-fn apply(path: &Path) -> Result<(), String> {
+/// The verified package in a memfd that nothing can change any more, not even
+/// this process. A file on disk could be swapped between the check and the
+/// install by anything running as the user, and root would install that.
+#[cfg(target_os = "linux")]
+fn sealed(data: &[u8]) -> std::io::Result<std::fs::File> {
+    use std::io::{Seek, Write};
+    use std::os::fd::{AsRawFd, FromRawFd};
+
+    // SAFETY: memfd_create takes a NUL-terminated name and returns a new fd we own.
+    let fd = unsafe {
+        libc::memfd_create(
+            c"ymusic-update".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: fd is valid and owned by nothing else.
+    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+    file.write_all(data)?;
+    file.rewind()?;
+    let seals = libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
+    // SAFETY: plain fcntl on an fd we own.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, seals) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(file)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sealed(_data: &[u8]) -> std::io::Result<std::fs::File> {
+    Err(std::io::Error::other(
+        "only the Linux package installs in place",
+    ))
+}
+
+/// `pkexec dpkg -i`, which asks for the user's password through polkit. dpkg
+/// reads the package from stdin, the sealed memfd: it refuses a pipe, but a
+/// memfd is a regular file it can reopen through `/dev/stdin`.
+fn apply(package: std::fs::File) -> Result<(), String> {
     let pkexec: PathBuf =
         which_pkexec().ok_or("pkexec is missing, so the update cannot be installed here.")?;
     let output = std::process::Command::new(pkexec)
         .arg("/usr/bin/dpkg")
         .arg("-i")
-        .arg(path)
-        .stdin(std::process::Stdio::null())
+        .arg("/dev/stdin")
+        .stdin(package)
         .output()
         .map_err(|error| format!("Could not run pkexec: {error}"))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -418,6 +447,23 @@ mod tests {
             newest(releases(), &Version::new(0, 4, 0), true, Installer::Dpkg),
             None
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_sealed_package_reads_back_and_refuses_changes() {
+        use std::io::{Read, Write};
+        let mut file = sealed(b"package").unwrap();
+        assert!(file.write_all(b"swapped").is_err());
+        assert!(file.set_len(0).is_err());
+        let mut back = Vec::new();
+        file.read_to_end(&mut back).unwrap();
+        assert_eq!(back, b"package");
+        // dpkg reopens it through /dev/stdin, which a pipe would not allow.
+        let path = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&file));
+        assert_eq!(std::fs::read(&path).unwrap(), b"package");
+        let mut reopened = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        assert!(reopened.write_all(b"swapped").is_err());
     }
 
     #[test]

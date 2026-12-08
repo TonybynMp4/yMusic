@@ -480,8 +480,7 @@ pub async fn update_install<R: Runtime>(
     app: tauri::AppHandle<R>,
     pending: State<'_, crate::updates::Pending>,
 ) -> Result<(), String> {
-    let dir = crate::cache_dir(&app).join("updates");
-    crate::updates::install(&app.package_info().version, &pending, &dir).await?;
+    crate::updates::install(&app.package_info().version, &pending).await?;
     app.exit(0);
     Ok(())
 }

@@ -24,7 +24,7 @@ const DOWNLOADS: &str = "https://github.com/TonybynMp4/yMusic/releases/download/
 
 /// The updater's public key, as `tauri signer generate` prints it. The Release
 /// workflow signs each `.deb` with the private half (`TAURI_SIGNING_PRIVATE_KEY`).
-const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFNEY5QjkwOTc0N0UyMTIKUldRUzRrZVhrSnRQdm9xVkhiUk9oelNUdWZmUFFJanlJR3JJOHo5aTRLeXkrQVU3S1Rwc0k5T1kK";
+const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM3MjQ2NjZFNzg5MUVDQTYKUldTbTdKRjRibVlrTjVEbDhQZGJtVGw0SkNFMytsTkZNVHNXRDFMVkVIdHBidVY1TUNLYUhsbDIK";
 
 /// The packaged binary, which `dpkg -i` has just replaced.
 const INSTALLED_BINARY: &str = "/usr/bin/ymusic";

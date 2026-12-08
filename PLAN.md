@@ -19,7 +19,7 @@ Two facts shape the design:
 
 ## Packaging and updates
 
-This comes after the MVP. Until then a release carries the plain `.deb` Tauri builds, with no updater.
+The `.deb` and its metadata are built (see [Releases](docs/releases.md)). What is left is the updater.
 
 Windows: MSI/NSIS with the WebView2 bootstrapper, updated by `tauri-plugin-updater`. Linux: a `.deb` attached to a GitHub release, updated in the app. No AppImage, no hosted apt repo.
 
@@ -30,7 +30,6 @@ The t3code mirror (`/home/tony/code/t3code/mirror-fixes`) already does this in p
 - Record the install flavour at build time (`YMUSIC_INSTALL_FLAVOR`, already read in `platform/mod.rs`). A hand-run binary or a future Flatpak then gets "a new version is available" with a link, not a broken upgrade button.
 - No `pkexec` means no auto-update. Detect it and point at a manual reinstall instead of failing halfway.
 - Log the updater's error cause. The mirror needed a whole patch (`0005`) for this.
-- A `.deb` needs real package metadata: maintainer, section, dependencies, and an AppStream metainfo file so GNOME Software and Discover can describe the app (mirror patches `0002` and `0003`).
 
 Sign release assets with the updater's minisign key so the download is verified before dpkg sees it.
 

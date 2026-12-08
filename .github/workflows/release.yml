@@ -86,23 +86,38 @@ jobs:
 
       # Only in this workspace. publish commits the bump for stable releases.
       - run: node scripts/bump.mjs "$VERSION"
+      # GNOME Software and Discover list the release in the app's details.
+      - name: Date this release in the AppStream metadata
+        working-directory: apps/desktop/src-tauri/packaging
+        run: |
+          sed -i "s|^</component>|  <releases>\n    <release version=\"$VERSION\" date=\"$(date -u +%F)\" />\n  </releases>\n</component>|" dev.tony.ymusic.metainfo.xml
+          grep -q "<release version=\"$VERSION\"" dev.tony.ymusic.metainfo.xml
       - run: pnpm tauri build --bundles deb
         env:
           # Tells the app dpkg installed it, for the updater.
           YMUSIC_INSTALL_FLAVOR: deb
-      # With the tray-icon feature on, tauri adds libayatana-appindicator3-1
-      # to Depends, with no option to turn it off. The app runs without it
-      # (no tray), so drop it from Depends and leave it in the Recommends
-      # that tauri.conf.json sets.
-      - name: Recommend the tray library instead of depending on it
+      # Two fixes tauri has no option for. It names the package after the
+      # product name in kebab case (y-music), and tauri.conf.json's conflicts
+      # and replaces take over from that name. With the tray-icon feature on,
+      # it adds libayatana-appindicator3-1 to Depends; the app runs without it
+      # (no tray), so drop it from Depends and leave it in the Recommends that
+      # tauri.conf.json sets.
+      - name: Rename the package and recommend the tray library
         working-directory: apps/desktop/src-tauri/target/release/bundle/deb
         shell: bash
         run: |
-          deb=$(echo *.deb)
-          dpkg-deb -R "$deb" pkg
+          built=$(echo *.deb)
+          dpkg-deb -R "$built" pkg
+          rm "$built"
+          sed -i -E 's/^Package: .*/Package: ymusic/' pkg/DEBIAN/control
           sed -i -E '/^Depends:/{s/, libayatana-appindicator3-1\b//;s/ libayatana-appindicator3-1, / /}' pkg/DEBIAN/control
+          deb="ymusic_${VERSION}_amd64.deb"
           dpkg-deb --build --root-owner-group pkg "$deb"
           rm -r pkg
+          if [[ "$(dpkg-deb -f "$deb" Package)" != ymusic ]]; then
+            echo "::error::$deb is not named ymusic"
+            exit 1
+          fi
           if dpkg-deb -f "$deb" Depends | grep -q appindicator; then
             echo "::error::$deb still depends on appindicator"
             exit 1
@@ -141,14 +156,16 @@ jobs:
       - name: Install the package
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ./dist/*.deb xvfb xauth dbus
+          apt-get install -y --no-install-recommends ./dist/*.deb xvfb xauth dbus appstream
       - name: Check its files
         shell: bash
         run: |
-          package=$(dpkg-deb -f dist/*.deb Package)
-          files=$(dpkg -L "$package")
-          grep -qx /usr/bin/ymusic <<<"$files" || { echo "::error::/usr/bin/ymusic is missing from $package"; exit 1; }
-          grep -q '^/usr/share/applications/.*\.desktop$' <<<"$files" || { echo "::error::$package has no .desktop file"; exit 1; }
+          files=$(dpkg -L ymusic)
+          grep -qx /usr/bin/ymusic <<<"$files" || { echo "::error::/usr/bin/ymusic is missing from ymusic"; exit 1; }
+          grep -q '^/usr/share/applications/.*\.desktop$' <<<"$files" || { echo "::error::ymusic has no .desktop file"; exit 1; }
+          grep -qx /usr/share/metainfo/dev.tony.ymusic.metainfo.xml <<<"$files" || { echo "::error::ymusic has no AppStream metainfo"; exit 1; }
+      - name: Validate the AppStream metadata
+        run: appstreamcli validate --no-net /usr/share/metainfo/dev.tony.ymusic.metainfo.xml
       # Still running when the timeout kills it (124) is a pass. Anything
       # else, such as 127 for a missing library, means it failed to start.
       - name: Start the app

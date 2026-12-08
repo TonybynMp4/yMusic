@@ -533,9 +533,8 @@ export function usePlayer(
       dispatch({ type: "replaceUpcoming", tracks });
       setPlayingFrom((from) => {
         if (!from?.radio) return from;
-        const picked: QueueFrom = { ...from, tuned: playlistId };
-        if (playlistId === from.radio) delete picked.tuned;
-        return picked;
+        const { tuned: _, ...rest } = from;
+        return playlistId === from.radio ? rest : { ...rest, tuned: playlistId };
       });
     },
     [stopFollowing],

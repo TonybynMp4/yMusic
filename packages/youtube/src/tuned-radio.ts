@@ -1,13 +1,14 @@
 import type { Innertube } from "youtubei.js";
 import { radioArtist, type RadioChip, type RadioCover } from "@ymusic/core";
 
+import { START_MIX } from "./radio.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /** The raw `/next` answer for a mix, as YouTube Music's own "Start mix" asks for it. */
 async function nextOf(youtube: Innertube, playlistId: string): Promise<unknown> {
   const response = await youtube.actions.execute("/next", {
     playlistId,
-    params: "wAEB",
+    params: START_MIX,
     client: "YTMUSIC",
   });
   return response.data;

@@ -20,7 +20,8 @@ jobs:
   # Skips the jobs a pull request can't affect: a Rust-only change skips web,
   # a docs or frontend-only change skips the four-minute rust job, a docs-only
   # change runs only the format job, and a change to the other workflows,
-  # dependabot.yml or the shell scripts runs only the github job.
+  # dependabot.yml or the shell scripts runs only the github job. A change to
+  # how the package builds also runs the package job.
   # .github/scripts/ci-changes.sh holds the mapping. Pushes to main and runs
   # from the Release workflow check everything, and so does any change whose
   # diff can't be worked out.
@@ -32,6 +33,7 @@ jobs:
       format: ${{ steps.detect.outputs.format }}
       rust: ${{ steps.detect.outputs.rust }}
       github: ${{ steps.detect.outputs.github }}
+      package: ${{ steps.detect.outputs.package }}
     steps:
       # A pull request checks out GitHub's merge commit; depth 2 brings its
       # first parent, the base branch, to diff against.
@@ -165,6 +167,15 @@ jobs:
       - run: shellcheck .github/scripts/*.sh
       - run: .github/scripts/ci-changes.test.sh
 
+  # The release build of the .deb, installed and started in a bare Debian, as
+  # the Release workflow runs it before signing. Only for a pull request that
+  # changes how the package builds, such as a lockfile or tauri.conf.json, so
+  # a dependency bump that breaks `tauri build` fails before it merges.
+  package:
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    uses: ./.github/workflows/package.yml
+
   # The squash merge uses the PR title as the commit subject, which the
   # release notes group by type, so it has to be a Conventional Commit.
   pr-title:
@@ -198,7 +209,7 @@ jobs:
   # pass quietly. pr-title is needed on pull requests only.
   ci-ok:
     if: always()
-    needs: [changes, web, format, rust, github, pr-title]
+    needs: [changes, web, format, rust, github, package, pr-title]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -214,6 +225,8 @@ jobs:
           # GitHub reserves the GITHUB_ prefix for its own variables.
           WORKFLOWS: ${{ needs.github.result }}
           WORKFLOWS_NEEDED: ${{ needs.changes.outputs.github }}
+          PACKAGE: ${{ needs.package.result }}
+          PACKAGE_NEEDED: ${{ needs.changes.outputs.package }}
           PR_TITLE: ${{ needs.pr-title.result }}
           PR_TITLE_NEEDED: ${{ github.event_name == 'pull_request' }}
         run: |
@@ -237,5 +250,6 @@ jobs:
           check format "$FORMAT" "$FORMAT_NEEDED"
           check rust "$RUST" "$RUST_NEEDED"
           check github "$WORKFLOWS" "$WORKFLOWS_NEEDED"
+          check package "$PACKAGE" "$PACKAGE_NEEDED"
           check pr-title "$PR_TITLE" "$PR_TITLE_NEEDED"
           exit $status

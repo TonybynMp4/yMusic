@@ -66,137 +66,56 @@ jobs:
       contents: read
       pull-requests: read
 
-  linux:
+  # Builds and checks the .deb, as CI does for packaging changes.
+  package:
     needs: prepare
+    uses: ./.github/workflows/package.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+
+  # The in-app updater installs only a package signed with the key built into
+  # updates.rs. The key and its password are secrets of the release
+  # environment, which only main can deploy to, and this job is the only one
+  # that sees them: it runs no repository code, just the pinned Tauri CLI.
+  sign:
+    needs: [prepare, package]
     runs-on: ubuntu-latest
-    # Build on the oldest distro we support, so the .deb's glibc and library
-    # versions are ones it can actually install against.
-    container: debian:13
-    timeout-minutes: 60
+    timeout-minutes: 5
+    environment: release
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      # Without git in the image yet, checkout downloads the tree instead of
-      # cloning it. Nothing here needs the history.
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-
-      - uses: ./.github/actions/setup-linux
-
-      # Only in this workspace. publish commits the bump for stable releases.
-      - run: node scripts/bump.mjs "$VERSION"
-      # GNOME Software and Discover list the release in the app's details.
-      - name: Date this release in the AppStream metadata
-        working-directory: apps/desktop/src-tauri/packaging
-        run: |
-          sed -i "s|^</component>|  <releases>\n    <release version=\"$VERSION\" date=\"$(date -u +%F)\" />\n  </releases>\n</component>|" dev.tony.ymusic.metainfo.xml
-          grep -q "<release version=\"$VERSION\"" dev.tony.ymusic.metainfo.xml
-      - run: pnpm tauri build --bundles deb
-        env:
-          # Tells the app dpkg installed it, for the updater.
-          YMUSIC_INSTALL_FLAVOR: deb
-      # Two fixes tauri has no option for. It names the package after the
-      # product name in kebab case (y-music), and tauri.conf.json's conflicts
-      # and replaces take over from that name. With the tray-icon feature on,
-      # it adds libayatana-appindicator3-1 to Depends; the app runs without it
-      # (no tray), so drop it from Depends and leave it in the Recommends that
-      # tauri.conf.json sets.
-      - name: Rename the package and recommend the tray library
-        working-directory: apps/desktop/src-tauri/target/release/bundle/deb
-        shell: bash
-        run: |
-          built=$(echo *.deb)
-          dpkg-deb -R "$built" pkg
-          rm "$built"
-          sed -i -E 's/^Package: .*/Package: ymusic/' pkg/DEBIAN/control
-          sed -i -E '/^Depends:/{s/, libayatana-appindicator3-1\b//;s/ libayatana-appindicator3-1, / /}' pkg/DEBIAN/control
-          deb="ymusic_${VERSION}_amd64.deb"
-          dpkg-deb --build --root-owner-group pkg "$deb"
-          rm -r pkg
-          if [[ "$(dpkg-deb -f "$deb" Package)" != ymusic ]]; then
-            echo "::error::$deb is not named ymusic"
-            exit 1
-          fi
-          if dpkg-deb -f "$deb" Depends | grep -q appindicator; then
-            echo "::error::$deb still depends on appindicator"
-            exit 1
-          fi
-          if ! dpkg-deb -f "$deb" Recommends | grep -q libayatana-appindicator3-1; then
-            echo "::error::$deb no longer recommends libayatana-appindicator3-1"
-            exit 1
-          fi
-      # The in-app updater installs only a package signed with the key built
-      # into updates.rs. The private half is this secret (docs/releases.md).
-      - name: Sign the package
-        working-directory: apps/desktop
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        shell: bash
-        run: |
-          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
-            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is not set"
-            exit 1
-          fi
-          deb="$PWD/src-tauri/target/release/bundle/deb/ymusic_${VERSION}_amd64.deb"
-          pnpm exec tauri signer sign "$deb"
-          test -s "$deb.sig"
-      - name: Write checksums
-        working-directory: apps/desktop/src-tauri/target/release/bundle/deb
-        run: sha256sum -- *.deb > SHA256SUMS
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: deb
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
-            apps/desktop/src-tauri/target/release/bundle/deb/*.deb.sig
-            apps/desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
-          if-no-files-found: error
-
-  # Installs the .deb the way a user would, in a Debian with nothing else on
-  # it, and starts the app. A missing dependency or library fails here rather
-  # than on someone's machine.
-  verify-deb:
-    needs: linux
-    runs-on: ubuntu-latest
-    container: debian:13
-    timeout-minutes: 10
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
+          sparse-checkout: pnpm-lock.yaml
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
           name: deb
           path: dist
-      - name: Install the package
+      - name: Sign the package
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ./dist/*.deb xvfb xauth dbus appstream
-      - name: Check its files
-        shell: bash
-        run: |
-          files=$(dpkg -L ymusic)
-          grep -qx /usr/bin/ymusic <<<"$files" || { echo "::error::/usr/bin/ymusic is missing from ymusic"; exit 1; }
-          grep -q '^/usr/share/applications/.*\.desktop$' <<<"$files" || { echo "::error::ymusic has no .desktop file"; exit 1; }
-          grep -qx /usr/share/metainfo/dev.tony.ymusic.metainfo.xml <<<"$files" || { echo "::error::ymusic has no AppStream metainfo"; exit 1; }
-      - name: Validate the AppStream metadata
-        run: appstreamcli validate --no-net /usr/share/metainfo/dev.tony.ymusic.metainfo.xml
-      # Still running when the timeout kills it (124) is a pass. Anything
-      # else, such as 127 for a missing library, means it failed to start.
-      - name: Start the app
-        shell: bash
-        run: |
-          status=0
-          dbus-run-session -- xvfb-run -a timeout 10 ymusic || status=$?
-          if [[ $status -ne 124 ]]; then
-            echo "::error::ymusic exited with $status within 10 seconds of starting"
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" || -z "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]]; then
+            echo "::error::Set TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD in the release environment"
             exit 1
           fi
+          cli=$(grep -oP "^  '@tauri-apps/cli@\K[0-9.]+(?=':)" pnpm-lock.yaml | head -n1)
+          deb="dist/ymusic_${VERSION}_amd64.deb"
+          npx --yes "@tauri-apps/cli@$cli" signer sign "$deb"
+          test -s "$deb.sig"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signature
+          path: dist/*.deb.sig
+          if-no-files-found: error
 
   publish:
-    needs: [prepare, ci, linux, verify-deb]
+    needs: [prepare, ci, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -221,6 +140,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: deb
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: signature
           path: dist
 
       - uses: actions/attest-build-provenance@v4.2.2

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decides which CI jobs a change needs. Reads the changed paths, one per line,
-# on stdin and prints four lines:
+# on stdin and prints five lines:
 #
 #   web=true|false      the web job: oxlint, oxfmt, knip, typecheck, tests, build
 #   format=true|false   the format job: the oxfmt check alone, for a change
@@ -8,8 +8,12 @@
 #   rust=true|false     the rust job
 #   github=true|false   the github job: actionlint, shellcheck, the test of
 #                       this script
+#   package=true|false  the package job: the release build of the .deb, and
+#                       installing it in a bare Debian (package.yml)
 #
-# With --full, or with no paths at all, every job but format runs. A path
+# With --full, or with no paths at all, every job but format and package
+# runs. package takes ten minutes, so it runs only for a change to how the
+# package builds, and the Release workflow runs it on what it publishes. A path
 # that no rule below names runs web and rust, so a new kind of file is checked
 # until someone decides otherwise.
 #
@@ -22,9 +26,24 @@ format=false
 web=false
 rust=false
 github=false
+package=false
 
-# What one changed path needs. The first rule that matches wins.
+# What one changed path needs. package comes first and on its own, since
+# these paths need their usual jobs too. Below it, the first rule that
+# matches wins.
 classify() {
+  case $1 in
+    # What decides whether `tauri build` and the repack succeed: the crate's
+    # manifest and lockfile, the bundle config and files, the npm versions
+    # the Tauri CLI compares with the crate's, and the build itself.
+    apps/desktop/src-tauri/Cargo.toml | apps/desktop/src-tauri/Cargo.lock | \
+      apps/desktop/src-tauri/build.rs | apps/desktop/src-tauri/tauri.conf.json | \
+      apps/desktop/src-tauri/packaging/* | apps/desktop/src-tauri/icons/* | \
+      package.json | apps/desktop/package.json | pnpm-lock.yaml | pnpm-workspace.yaml | \
+      .github/workflows/package.yml | .github/actions/setup-linux/*)
+      package=true
+      ;;
+  esac
   case $1 in
     # The workflow that defines the jobs, so a change to it runs them all.
     .github/workflows/ci.yml)
@@ -102,7 +121,7 @@ else
     classify "$path"
   done
   if ((count == 0)); then
-    echo "No changed paths, so running every job." >&2
+    echo "No changed paths, so running every job but package." >&2
     web=true
     rust=true
     github=true
@@ -116,3 +135,4 @@ echo "web=$web"
 echo "format=$format"
 echo "rust=$rust"
 echo "github=$github"
+echo "package=$package"

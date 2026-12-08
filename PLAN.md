@@ -19,19 +19,9 @@ Two facts shape the design:
 
 ## Packaging and updates
 
-The `.deb` and its metadata are built (see [Releases](docs/releases.md)). What is left is the updater.
+Linux is built: a `.deb` on each GitHub release that the app updates in place (see [Releases](docs/releases.md) and [Settings](docs/settings.md)). No AppImage, no hosted apt repo.
 
-Windows: MSI/NSIS with the WebView2 bootstrapper, updated by `tauri-plugin-updater`. Linux: a `.deb` attached to a GitHub release, updated in the app. No AppImage, no hosted apt repo.
-
-The t3code mirror (`/home/tony/code/t3code/mirror-fixes`) already does this in production, so copy it. Its Linux workflow builds `.deb` and `.rpm` and publishes them to the fork's releases, and its patch `0001-linux-deb-rpm-auto-update` updates those installs in place: download the new package, apply it with `pkexec dpkg -i`, relaunch. One password prompt, like UAC on Windows, and dpkg stays in charge of `/usr`.
-
-`tauri-plugin-updater` has no `.deb` target, so on Linux it only checks `latest.json` and we write the download and install ourselves. Lessons from the mirror to take as given:
-
-- Record the install flavour at build time (`YMUSIC_INSTALL_FLAVOR`, already read in `platform/mod.rs`). A hand-run binary or a future Flatpak then gets "a new version is available" with a link, not a broken upgrade button.
-- No `pkexec` means no auto-update. Detect it and point at a manual reinstall instead of failing halfway.
-- Log the updater's error cause. The mirror needed a whole patch (`0005`) for this.
-
-Sign release assets with the updater's minisign key so the download is verified before dpkg sees it.
+Windows: MSI/NSIS with the WebView2 bootstrapper, updated by `tauri-plugin-updater`. The Release workflow already signs with the key that plugin expects, and `InstallFlavor::WindowsInstaller` is set aside for it.
 
 ## Next
 

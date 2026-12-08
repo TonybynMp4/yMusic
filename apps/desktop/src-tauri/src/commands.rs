@@ -460,9 +460,30 @@ pub async fn queue_save_position(
 pub async fn update_check<R: Runtime>(
     app: tauri::AppHandle<R>,
     settings: State<'_, SettingsStore>,
+    pending: State<'_, crate::updates::Pending>,
 ) -> Result<Option<crate::updates::Update>, String> {
     let include_prereleases = settings.get().include_prereleases;
-    crate::updates::check(&app.package_info().version, include_prereleases).await
+    let installer = crate::updates::Installer::current();
+    let found =
+        crate::updates::check(&app.package_info().version, include_prereleases, installer).await?;
+    pending.set(found.as_ref().and_then(|found| found.package.clone()));
+    Ok(found.map(|found| found.update))
+}
+
+/// Installs the update the last check found, when its `install` is `in-app`,
+/// then quits. The new version starts once this one has exited. Rejects with
+/// a message to show when it can't, the password prompt being dismissed
+/// included.
+#[tauri::command]
+#[specta::specta]
+pub async fn update_install<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    pending: State<'_, crate::updates::Pending>,
+) -> Result<(), String> {
+    let dir = crate::cache_dir(&app).join("updates");
+    crate::updates::install(&app.package_info().version, &pending, &dir).await?;
+    app.exit(0);
+    Ok(())
 }
 
 /// Opens the log folder (docs/logging.md), for attaching a log to a bug

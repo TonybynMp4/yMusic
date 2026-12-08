@@ -130,6 +130,22 @@ jobs:
             echo "::error::$deb no longer recommends libayatana-appindicator3-1"
             exit 1
           fi
+      # The in-app updater installs only a package signed with the key built
+      # into updates.rs. The private half is this secret (docs/releases.md).
+      - name: Sign the package
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        shell: bash
+        run: |
+          if [[ -z "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is not set"
+            exit 1
+          fi
+          deb="$PWD/src-tauri/target/release/bundle/deb/ymusic_${VERSION}_amd64.deb"
+          pnpm exec tauri signer sign "$deb"
+          test -s "$deb.sig"
       - name: Write checksums
         working-directory: apps/desktop/src-tauri/target/release/bundle/deb
         run: sha256sum -- *.deb > SHA256SUMS
@@ -139,6 +155,7 @@ jobs:
           name: deb
           path: |
             apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb.sig
             apps/desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
           if-no-files-found: error
 

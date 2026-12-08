@@ -109,6 +109,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Create a mix from artists and songs, tuned for discovery, variety, popularity and mood, with YouTube's cover under "Playing from"
 - [x] Tuning chips above the queue of a mix or radio, as on the web player
 - [x] Edit a mix from its playlist page or the queue, as the Android app does
+- [x] Share a song, album, playlist or artist: the system share sheet on Windows and macOS, a share dialog on Linux
 - [x] Player bar: a click opens the full player, a right click the song's menu
 - [x] Player bar and full player: title, album and artists open their pages, with the release year in the byline
 - [ ] Pin and unpin albums, playlists and artists to quick access on the home page

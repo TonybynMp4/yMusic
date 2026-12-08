@@ -1,7 +1,9 @@
+import { shareText } from "@choochmeque/tauri-plugin-sharekit-api";
 import {
   IconAdjustmentsHorizontal,
   IconArrowsShuffle,
   IconBroadcast,
+  IconCrop,
   IconDisc,
   IconDotsVertical,
   IconFolderOpen,
@@ -10,13 +12,13 @@ import {
   IconLibraryPlus,
   IconPencil,
   IconPhoto,
-  IconCrop,
   IconPhotoEdit,
   IconPlayerTrackNext,
   IconPlaylist,
   IconPlaylistAdd,
   IconPlaylistX,
   IconPlus,
+  IconShare3,
   IconThumbDown,
   IconThumbDownFilled,
   IconThumbUp,
@@ -27,7 +29,7 @@ import {
   IconUserPlus,
 } from "@tabler/icons-react";
 import { queryOptions, skipToken, useMutation, useQuery } from "@tanstack/react-query";
-import { libraryOpenFolder, libraryReveal } from "@ymusic/ipc";
+import { isTauri, libraryOpenFolder, libraryReveal } from "@ymusic/ipc";
 import {
   isPlayable,
   sourceOf,
@@ -93,6 +95,8 @@ import {
 } from "./cover.ts";
 import { CoverCropper } from "./CoverCropper.tsx";
 import { engine } from "./engine.ts";
+import { shareFailure, shareUrl, type Shared } from "./share.ts";
+import { ShareDialog } from "./ShareDialog.tsx";
 import { errorMessage } from "./errors.ts";
 import { queryClient } from "./query.ts";
 import { RadioBuilderDialog, type RadioSeed } from "./RadioBuilder.tsx";
@@ -141,6 +145,8 @@ interface Context extends Interactions {
   editPlaylist: (page: PlaylistPage) => void;
   /** Asks before deleting one of your playlists. */
   deletePlaylist: (page: PlaylistPage) => void;
+  /** Opens the system's share sheet for a link, or the app's own where there is none. */
+  share: (url: string) => void;
   /** Opens the radio builder with these seeds picked. */
   createRadio: (seeds: RadioSeed[]) => void;
 }
@@ -195,12 +201,22 @@ export function InteractionsProvider({
   }, [open, menu]);
   const [editing, setEditing] = useState<PlaylistPage | null>(null);
   const [deleting, setDeleting] = useState<PlaylistPage | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
   const [radioSeeds, setRadioSeeds] = useState<RadioSeed[] | null>(null);
   const context: Context = {
     ...value,
     createPlaylist: (ids) => setSongs(() => ids),
     editPlaylist: setEditing,
     deletePlaylist: setDeleting,
+    // Windows and macOS have a share sheet; Linux, and the browser in
+    // development, refuse, and get the dialog instead.
+    share: (url) => {
+      shareText(url).catch((error: unknown) => {
+        const outcome = shareFailure(error, isTauri);
+        if (outcome === "dialog") setSharing(url);
+        else if (outcome === "failed") value.notify(errorMessage(error));
+      });
+    },
     createRadio: setRadioSeeds,
   };
   return (
@@ -229,6 +245,11 @@ export function InteractionsProvider({
           <NewPlaylistDialog songs={songs} onClose={() => setSongs(null)} />
           <EditPlaylistDialog page={editing} onClose={() => setEditing(null)} />
           <DeletePlaylistDialog page={deleting} onClose={() => setDeleting(null)} />
+          <ShareDialog
+            url={sharing}
+            onClose={() => setSharing(null)}
+            onError={(error) => value.notify(errorMessage(error))}
+          />
           <RadioBuilderDialog
             seeds={radioSeeds}
             signedIn={value.signedIn}
@@ -624,6 +645,7 @@ function SongItems({
         </DropdownMenuItem>
       )}
       <GoToArtist artists={track.artists} />
+      <ShareItem shared={videoId ? { kind: "song", videoId } : null} />
       {sourceOf(track.id) === "local" && (
         <>
           <DropdownMenuSeparator />
@@ -634,6 +656,22 @@ function SongItems({
         </>
       )}
     </>
+  );
+}
+
+/**
+ * "Share": the music.youtube.com link, in the system's share sheet or the
+ * app's own dialog. Nothing for a local file or for Liked Music.
+ */
+function ShareItem({ shared }: { shared: Shared | null }) {
+  const x = useInteractions();
+  const url = shared && shareUrl(shared);
+  if (!url) return null;
+  return (
+    <DropdownMenuItem onClick={() => x.share(url)}>
+      <IconShare3 />
+      Share
+    </DropdownMenuItem>
   );
 }
 
@@ -746,6 +784,7 @@ function CollectionItems({ route }: { route: Route }) {
           videoIds={async () => videoIdsOf((await tracksOf(await settledPage(route))).tracks)}
         />
       )}
+      <ShareItem shared={route} />
       {x.signedIn && page?.kind === "playlist" && page.page.editable && (
         <>
           <DropdownMenuSeparator />

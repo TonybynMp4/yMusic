@@ -619,7 +619,11 @@ export function usePlayer(
       dispatch({ type: "setShuffle", shuffle: false });
       send({ type: "setQueue", tracks: opening, startIndex: 0 });
       if (from?.kind === "playlist" || from?.kind === "list") {
-        setPlayingFrom({ title: from.title, device: null });
+        setPlayingFrom({
+          title: from.title,
+          device: null,
+          ...(from.kind === "list" && from.thumbnails ? { thumbnails: from.thumbnails } : {}),
+        });
       }
       const ids = new Set(opening.map((t) => t.id));
       source.current = { playlistId, ids };

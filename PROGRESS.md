@@ -96,7 +96,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [ ] In-app updater for the `.deb`: check `latest.json`, download, `pkexec dpkg -i`, relaunch
 - [ ] Clear manual-update message when `pkexec` is missing
 - [ ] Signed release assets (minisign)
-- [x] CI: install the `.deb` in `debian:13`, check `dpkg -L`, validate the AppStream metadata and start the app under Xvfb
+- [ ] CI: install the `.deb` in `debian:13`, check `dpkg -L`, validate the AppStream metadata and start the app under Xvfb (the AppStream checks are written, not run yet)
 - [ ] Windows installer (MSI/NSIS with the WebView2 bootstrapper) and updater
 
 ### Interactions

@@ -6,7 +6,7 @@ Commits follow Conventional Commits (`feat:`, `fix:`, `perf:`, `refactor:`, `doc
 
 ## The Linux package
 
-The package is `ymusic`, in `ymusic_<version>_amd64.deb`. Tauri names a package after the product name in kebab case and has no option to change it, so the workflow renames `y-music` while it repacks. Releases up to 0.4.0 shipped as `y-music`; `Conflicts` and `Replaces` on that name make `dpkg -i` (and so the updater) remove it in favour of `ymusic`. Tauri adds `libwebkit2gtk-4.1-0` and `libgtk-3-0` to Depends on its own, so `tauri.conf.json` lists only what the app loads beyond those. The Maintainer field comes from `authors` in `Cargo.toml`.
+The package is `ymusic`, in `ymusic_<version>_<arch>.deb` (`amd64` for now). Tauri names a package after the product name in kebab case and has no option to change it, so the workflow renames `y-music` while it repacks. Releases up to 0.4.0 shipped as `y-music`; `Conflicts` and `Replaces` on that name make `dpkg -i` (and so the updater) remove it in favour of `ymusic`. Tauri adds `libwebkit2gtk-4.1-0` and `libgtk-3-0` to Depends on its own, so `tauri.conf.json` lists only what the app loads beyond those. The Maintainer field comes from `authors` in `Cargo.toml`.
 
 `packaging/dev.tony.ymusic.metainfo.xml` is the AppStream metadata GNOME Software and Discover read, installed to `/usr/share/metainfo`. It points at the `.desktop` file Tauri writes, `yMusic.desktop`. The workflow adds the release's version and date to it before building, and the `verify-deb` job installs the package in a bare `debian:13`, checks `dpkg -L`, runs `appstreamcli validate` and starts the app under Xvfb. The build sets `YMUSIC_INSTALL_FLAVOR=deb`, which `platform/mod.rs` reads so the app knows dpkg installed it.
 

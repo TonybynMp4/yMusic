@@ -87,10 +87,14 @@ jobs:
       # Only in this workspace. publish commits the bump for stable releases.
       - run: node scripts/bump.mjs "$VERSION"
       # GNOME Software and Discover list the release in the app's details.
+      # A prerelease is marked as one, so software centers don't offer it as stable.
       - name: Date this release in the AppStream metadata
         working-directory: apps/desktop/src-tauri/packaging
+        shell: bash
         run: |
-          sed -i "s|^</component>|  <releases>\n    <release version=\"$VERSION\" date=\"$(date -u +%F)\" />\n  </releases>\n</component>|" dev.tony.ymusic.metainfo.xml
+          type=stable
+          if [[ "$VERSION" == *-* ]]; then type=development; fi
+          sed -i "s|^</component>|  <releases>\n    <release version=\"$VERSION\" type=\"$type\" date=\"$(date -u +%F)\" />\n  </releases>\n</component>|" dev.tony.ymusic.metainfo.xml
           grep -q "<release version=\"$VERSION\"" dev.tony.ymusic.metainfo.xml
       - run: pnpm tauri build --bundles deb
         env:
@@ -108,10 +112,10 @@ jobs:
         run: |
           built=$(echo *.deb)
           dpkg-deb -R "$built" pkg
-          rm "$built"
           sed -i -E 's/^Package: .*/Package: ymusic/' pkg/DEBIAN/control
           sed -i -E '/^Depends:/{s/, libayatana-appindicator3-1\b//;s/ libayatana-appindicator3-1, / /}' pkg/DEBIAN/control
-          deb="ymusic_${VERSION}_amd64.deb"
+          deb="ymusic_${VERSION}_$(dpkg-deb -f "$built" Architecture).deb"
+          rm "$built"
           dpkg-deb --build --root-owner-group pkg "$deb"
           rm -r pkg
           if [[ "$(dpkg-deb -f "$deb" Package)" != ymusic ]]; then
@@ -162,7 +166,8 @@ jobs:
         run: |
           files=$(dpkg -L ymusic)
           grep -qx /usr/bin/ymusic <<<"$files" || { echo "::error::/usr/bin/ymusic is missing from ymusic"; exit 1; }
-          grep -q '^/usr/share/applications/.*\.desktop$' <<<"$files" || { echo "::error::ymusic has no .desktop file"; exit 1; }
+          # The metainfo's <launchable> names this file.
+          grep -qx /usr/share/applications/yMusic.desktop <<<"$files" || { echo "::error::ymusic has no yMusic.desktop, which the AppStream metainfo launches"; exit 1; }
           grep -qx /usr/share/metainfo/dev.tony.ymusic.metainfo.xml <<<"$files" || { echo "::error::ymusic has no AppStream metainfo"; exit 1; }
       - name: Validate the AppStream metadata
         run: appstreamcli validate --no-net /usr/share/metainfo/dev.tony.ymusic.metainfo.xml

@@ -104,7 +104,12 @@ jobs:
             echo "::error::Set TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD in the release environment"
             exit 1
           fi
-          cli=$(grep -oP "^  '@tauri-apps/cli@\K[0-9.]+(?=':)" pnpm-lock.yaml | head -n1)
+          # The exact version the lockfile pins, prerelease suffix included.
+          cli=$(grep -oP "^  '@tauri-apps/cli@\K[^']+(?=':)" pnpm-lock.yaml | sort -u)
+          if [[ -z "$cli" || "$cli" == *$'\n'* ]]; then
+            echo "::error::Expected one @tauri-apps/cli version in pnpm-lock.yaml, found: ${cli:-none}"
+            exit 1
+          fi
           deb="dist/ymusic_${VERSION}_amd64.deb"
           npx --yes "@tauri-apps/cli@$cli" signer sign "$deb"
           test -s "$deb.sig"

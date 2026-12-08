@@ -203,6 +203,7 @@ export function Queue({
   const suggested = queue.suggestions.length;
   // One list for both, so they scroll together; the heading takes a row.
   const count = queued + (suggested > 0 ? 1 + suggested : 0);
+  const radio = playingFrom?.radio;
 
   return (
     <div className="flex h-full flex-col">
@@ -223,13 +224,12 @@ export function Queue({
               {playingFrom.device && <FromDevice device={playingFrom.device} />}
             </p>
           </div>
-          {playingFrom.radio && (
+          {radio && (
             <EditRadio
-              radio={playingFrom.tuned ?? playingFrom.radio}
+              radio={playingFrom.tuned ?? radio}
               variant="icon"
               onPlay={(tracks, cover, id) => {
-                if (!playingFrom.radio) return;
-                onTune(playingFrom.radio, id, tracks, {
+                onTune(radio, id, tracks, {
                   title: cover?.title ?? "Radio",
                   thumbnails: cover?.thumbnails ?? [],
                 });
@@ -238,9 +238,7 @@ export function Queue({
           )}
         </div>
       )}
-      {playingFrom?.radio && (
-        <RadioChips radio={playingFrom.radio} tuned={playingFrom.tuned ?? null} onTune={onTune} />
-      )}
+      {radio && <RadioChips radio={radio} tuned={playingFrom.tuned ?? null} onTune={onTune} />}
       <div className="flex items-center justify-between gap-2 px-4 py-2">
         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
           {queue.items.length} tracks

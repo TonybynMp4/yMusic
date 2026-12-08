@@ -80,14 +80,10 @@ export function BrowseView({
     );
   }
   const { page } = state;
-  /**
-   * Every play on the page queues from it, which also names the queue, unless
-   * it plays something else (an edited radio).
-   */
+  /** Every play on the page queues from it, which also names the queue. */
   const playingFrom = (from: PlayFrom): BrowseActions => ({
     ...actions,
-    onPlay: (tracks: Track[], id: TrackId | null, other?: PlayFrom) =>
-      actions.onPlay(tracks, id, other ?? from),
+    onPlay: (tracks: Track[], id: TrackId | null) => actions.onPlay(tracks, id, from),
   });
   switch (page.kind) {
     case "album": {

@@ -82,7 +82,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] One version, in `apps/desktop/package.json`; Tauri reads it and `scripts/bump.mjs` copies it into Cargo
 - [x] Release workflow, run by hand: builds the `.deb` in `debian:13`, then commits the bump, tags and publishes a GitHub release with notes grouped by commit type
 - [ ] Prereleases tag the built commit without a bump commit, and dry runs stop at a draft (written, not run yet)
-- [ ] Release assets carry `SHA256SUMS` and a build provenance attestation (written, not run yet)
+- [x] Release assets carry `SHA256SUMS` and a build provenance attestation
 - [x] CI on every push to `main` and every pull request: oxlint, typecheck, tests, rustfmt and clippy
 - [ ] Windows build in the release workflow (needs `libmpv-2.dll` bundled)
 - [ ] Run the whole MVP on Windows
@@ -92,11 +92,11 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 
 ### Packaging and updates
 
-- [ ] `.deb` with AppStream metadata, a build-time install flavour, and the package named `ymusic` (Tauri names it `y-music` after the product name)
+- [x] `.deb` with AppStream metadata, a build-time install flavour, and the package named `ymusic` (Tauri names it `y-music` after the product name)
 - [ ] In-app updater for the `.deb`: check `latest.json`, download, `pkexec dpkg -i`, relaunch
 - [ ] Clear manual-update message when `pkexec` is missing
 - [ ] Signed release assets (minisign)
-- [ ] CI: install the `.deb` in `debian:13`, check `dpkg -L` and start the app under Xvfb (written, not run yet)
+- [ ] CI: install the `.deb` in `debian:13`, check `dpkg -L`, validate the AppStream metadata and start the app under Xvfb (the AppStream checks are written, not run yet)
 - [ ] Windows installer (MSI/NSIS with the WebView2 bootstrapper) and updater
 
 ### Interactions

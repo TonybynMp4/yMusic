@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What GNOME Software and Discover show for the installed package. The Release
+     workflow validates it with appstreamcli. -->
+<component type="desktop-application">
+  <id>dev.tony.ymusic</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <name>yMusic</name>
+  <summary>A native YouTube Music player</summary>
+  <developer id="dev.tony">
+    <name>Tony</name>
+  </developer>
+  <description>
+    <p>
+      Play YouTube Music from a desktop app instead of a browser tab. Sign in with your
+      Google account to get your library, playlists, likes and Premium audio quality.
+    </p>
+    <ul>
+      <li>Search, browse, radio and a queue you can reorder</li>
+      <li>Media keys and the desktop media controls</li>
+      <li>Your own music folders next to your YouTube library</li>
+      <li>Keeps playing from the tray when the window is closed</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">yMusic.desktop</launchable>
+  <url type="homepage">https://github.com/TonybynMp4/yMusic</url>
+  <url type="bugtracker">https://github.com/TonybynMp4/yMusic/issues</url>
+  <url type="vcs-browser">https://github.com/TonybynMp4/yMusic</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <keywords>
+    <keyword>music</keyword>
+    <keyword>youtube</keyword>
+    <keyword>player</keyword>
+  </keywords>
+  <provides>
+    <binary>ymusic</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1" />
+</component>

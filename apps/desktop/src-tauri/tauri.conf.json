@@ -36,6 +36,8 @@
   },
   "bundle": {
     "active": true,
+    "homepage": "https://github.com/TonybynMp4/yMusic",
+    "longDescription": "Plays YouTube Music from a desktop app: your library, playlists, likes and Premium audio quality, with media keys, the desktop media controls, and your own music folders.",
     "targets": [
       "deb",
       "nsis",
@@ -50,13 +52,17 @@
     "linux": {
       "deb": {
         "depends": [
-          "libwebkit2gtk-4.1-0",
           "libmpv2 (>= 0.35)",
           "libsecret-1-0"
         ],
         "recommends": ["libayatana-appindicator3-1"],
         "section": "sound",
-        "desktopTemplate": "packaging/ymusic.desktop"
+        "conflicts": ["y-music"],
+        "replaces": ["y-music"],
+        "desktopTemplate": "packaging/ymusic.desktop",
+        "files": {
+          "/usr/share/metainfo/dev.tony.ymusic.metainfo.xml": "packaging/dev.tony.ymusic.metainfo.xml"
+        }
       }
     },
     "windows": {

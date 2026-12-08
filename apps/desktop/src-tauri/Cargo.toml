@@ -66,8 +66,8 @@ cbc = "0.2"
 pbkdf2 = "0.13"
 secret-service = { version = "6", default-features = false, features = ["crypto-rust"] }
 sha1 = "0.11"
-gtk = "0.18"
-webkit2gtk = "2.0"
+gtk = "0.19"
+webkit2gtk = "3"
 zbus = "6"
 
 # Line tables keep file and line in our panic backtraces at a fraction of the

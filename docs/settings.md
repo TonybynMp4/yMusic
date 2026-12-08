@@ -84,7 +84,13 @@ Earlier builds had a _Pause search history_ switch, saved as `pauseSearchHistory
 
 **Cache** shows how much album art is cached on disk, and Clear empties it along with the webview's caches and the pages and song years kept in memory, so the app starts cold. Sign-in, settings, history and ratings stay. See [Artwork](artwork.md#clearing).
 
-**Updates.** `update_check` reads GitHub's releases API with its own reqwest client, because the `Http` allowlist stays closed to everything but YouTube. It skips drafts and tags that aren't versions, skips prereleases unless opted in, and compares against the running version with semver. With "Check for updates" on, it runs once at startup, and a newer release shows a notice that links to its page. Installing stays with the in-app updater in PLAN.md.
+**Updates.** `update_check` reads GitHub's releases API with its own reqwest client, because the `Http` allowlist stays closed to everything but YouTube. It skips drafts and tags that aren't versions, skips prereleases unless opted in, and compares against the running version with semver. With "Check for updates" on, it runs once at startup, and a newer release shows a notice. The check also says how the update installs (`Update.install`):
+
+- `in-app`: the build is a `.deb` (`YMUSIC_INSTALL_FLAVOR=deb`), `pkexec` is on the `PATH`, and the release has `ymusic_<version>_<arch>.deb` with its `.sig`, downloading from this repository's releases. The notice and the Updates row offer "Update and restart".
+- `no-pkexec`: a `.deb` install on a desktop without polkit. The notice says to install the package from the release page, and links there.
+- `manual`: anything else, such as `pnpm tauri dev` or a release without a signed package. The notice links to the release.
+
+`update_check` keeps the package it found in `updates::Pending`, so `update_install` takes no URL from the page. It downloads the `.deb` and its signature, checks the signature against the public key in `updates.rs` with `minisign-verify`, puts those bytes in a memfd sealed against writes, and runs `pkexec /usr/bin/dpkg -i /dev/stdin` with the memfd as stdin. Nothing goes to disk, so nothing running as the user can swap the package between the check and the install. dpkg refuses a pipe on stdin, but a memfd is a regular file. pkexec exits 126 when the password prompt is dismissed and 127 when the user may not install, and both come back as a message on the button's row. After dpkg succeeds, a detached `sh` waits for this process to exit and starts `/usr/bin/ymusic`, and the app quits. Starting the new binary straight away would hand over to the old one through the single-instance plugin, just before it quits. Failures are logged with dpkg's output.
 
 **About** shows the version, opens the log folder (`open_logs_folder`, from Rust so the webview needs no path permission), and links to the repository and its issues.
 

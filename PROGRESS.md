@@ -93,10 +93,10 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 ### Packaging and updates
 
 - [x] `.deb` with AppStream metadata, a build-time install flavour, and the package named `ymusic` (Tauri names it `y-music` after the product name)
-- [ ] In-app updater for the `.deb`: check `latest.json`, download, `pkexec dpkg -i`, relaunch
-- [ ] Clear manual-update message when `pkexec` is missing
-- [ ] Signed release assets (minisign)
-- [ ] CI: install the `.deb` in `debian:13`, check `dpkg -L`, validate the AppStream metadata and start the app under Xvfb (the AppStream checks are written, not run yet)
+- [ ] In-app updater for the `.deb`: check the releases, download, verify, `pkexec dpkg -i`, relaunch (written, not run end to end yet)
+- [x] Clear manual-update message when `pkexec` is missing
+- [ ] Signed release assets (minisign) (written, not run yet)
+- [x] CI: install the `.deb` in `debian:13`, check `dpkg -L`, validate the AppStream metadata and start the app under Xvfb
 - [ ] Windows installer (MSI/NSIS with the WebView2 bootstrapper) and updater
 
 ### Interactions
@@ -138,7 +138,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Music folders: add, remove, rescan
 - [x] Keep playing in the tray when the window closes
 - [x] Open at login, starting in the tray when the tray is on
-- [x] Update check at startup, with prereleases opt-in and a link to the release
+- [x] Update check at startup, with prereleases opt-in, installing in place for a `.deb` and a link to the release otherwise
 - [x] About: version, logs folder, source code, issue link
 - [x] Account: sign in, import from a browser, sign out
 

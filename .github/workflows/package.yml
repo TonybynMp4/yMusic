@@ -1,0 +1,141 @@
+name: Package
+
+# Builds the Linux .deb in debian:13, then installs it in a bare debian:13 and
+# starts the app. The Release workflow calls it for the package it publishes.
+# CI calls it on pull requests that change how the package builds (the
+# `package` rule in .github/scripts/ci-changes.sh), so a dependency bump that
+# breaks `tauri build` fails there rather than at the next release.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "The version to build as; package.json's when empty"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    # Build on the oldest distro we support, so the .deb's glibc and library
+    # versions are ones it can actually install against.
+    container: debian:13
+    timeout-minutes: 60
+    steps:
+      # Without git in the image yet, checkout downloads the tree instead of
+      # cloning it. Nothing here needs the history. Always the caller's commit,
+      # which for a release is the one prepare checked: taking a ref from an
+      # input would let a caller build other code with this workflow's caches.
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-linux
+
+      # Only in this workspace: the Release workflow's publish job commits
+      # the bump for stable releases. Without a version, CI builds the one in
+      # package.json.
+      - name: Set the version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ -n $INPUT_VERSION ]]; then node scripts/bump.mjs "$INPUT_VERSION"; fi
+          echo "VERSION=$(node -p 'require("./apps/desktop/package.json").version')" >> "$GITHUB_ENV"
+      # GNOME Software and Discover list the release in the app's details.
+      # A prerelease is marked as one, so software centers don't offer it as stable.
+      - name: Date this release in the AppStream metadata
+        working-directory: apps/desktop/src-tauri/packaging
+        shell: bash
+        run: |
+          type=stable
+          if [[ "$VERSION" == *-* ]]; then type=development; fi
+          sed -i "s|^</component>|  <releases>\n    <release version=\"$VERSION\" type=\"$type\" date=\"$(date -u +%F)\" />\n  </releases>\n</component>|" dev.tony.ymusic.metainfo.xml
+          grep -q "<release version=\"$VERSION\"" dev.tony.ymusic.metainfo.xml
+      - run: pnpm tauri build --bundles deb
+        env:
+          # Tells the app dpkg installed it, for the updater.
+          YMUSIC_INSTALL_FLAVOR: deb
+      # Two fixes tauri has no option for. It names the package after the
+      # product name in kebab case (y-music), and tauri.conf.json's conflicts
+      # and replaces take over from that name. With the tray-icon feature on,
+      # it adds libayatana-appindicator3-1 to Depends; the app runs without it
+      # (no tray), so drop it from Depends and leave it in the Recommends that
+      # tauri.conf.json sets.
+      - name: Rename the package and recommend the tray library
+        working-directory: apps/desktop/src-tauri/target/release/bundle/deb
+        shell: bash
+        run: |
+          built=$(echo *.deb)
+          dpkg-deb -R "$built" pkg
+          sed -i -E 's/^Package: .*/Package: ymusic/' pkg/DEBIAN/control
+          sed -i -E '/^Depends:/{s/, libayatana-appindicator3-1\b//;s/ libayatana-appindicator3-1, / /}' pkg/DEBIAN/control
+          deb="ymusic_${VERSION}_$(dpkg-deb -f "$built" Architecture).deb"
+          rm "$built"
+          dpkg-deb --build --root-owner-group pkg "$deb"
+          rm -r pkg
+          if [[ "$(dpkg-deb -f "$deb" Package)" != ymusic ]]; then
+            echo "::error::$deb is not named ymusic"
+            exit 1
+          fi
+          if dpkg-deb -f "$deb" Depends | grep -q appindicator; then
+            echo "::error::$deb still depends on appindicator"
+            exit 1
+          fi
+          if ! dpkg-deb -f "$deb" Recommends | grep -q libayatana-appindicator3-1; then
+            echo "::error::$deb no longer recommends libayatana-appindicator3-1"
+            exit 1
+          fi
+      - name: Write checksums
+        working-directory: apps/desktop/src-tauri/target/release/bundle/deb
+        run: sha256sum -- *.deb > SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+            apps/desktop/src-tauri/target/release/bundle/deb/SHA256SUMS
+          if-no-files-found: error
+
+  # Installs the .deb the way a user would, in a Debian with nothing else on
+  # it, and starts the app. A missing dependency or library fails here rather
+  # than on someone's machine.
+  verify-deb:
+    needs: linux
+    runs-on: ubuntu-latest
+    container: debian:13
+    timeout-minutes: 10
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: deb
+          path: dist
+      - name: Install the package
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ./dist/*.deb xvfb xauth dbus appstream
+      - name: Check its files
+        shell: bash
+        run: |
+          files=$(dpkg -L ymusic)
+          grep -qx /usr/bin/ymusic <<<"$files" || { echo "::error::/usr/bin/ymusic is missing from ymusic"; exit 1; }
+          # The metainfo's <launchable> names this file.
+          grep -qx /usr/share/applications/yMusic.desktop <<<"$files" || { echo "::error::ymusic has no yMusic.desktop, which the AppStream metainfo launches"; exit 1; }
+          grep -qx /usr/share/metainfo/dev.tony.ymusic.metainfo.xml <<<"$files" || { echo "::error::ymusic has no AppStream metainfo"; exit 1; }
+      - name: Validate the AppStream metadata
+        run: appstreamcli validate --no-net /usr/share/metainfo/dev.tony.ymusic.metainfo.xml
+      # Still running when the timeout kills it (124) is a pass. Anything
+      # else, such as 127 for a missing library, means it failed to start.
+      - name: Start the app
+        shell: bash
+        run: |
+          status=0
+          dbus-run-session -- xvfb-run -a timeout 10 ymusic || status=$?
+          if [[ $status -ne 124 ]]; then
+            echo "::error::ymusic exited with $status within 10 seconds of starting"
+            exit 1
+          fi

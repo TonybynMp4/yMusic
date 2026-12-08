@@ -1,9 +1,12 @@
 ---
 source: src/updates.rs
-expression: "newest(releases(), &current, false)"
+expression: "newest(releases(), &current, false, Installer::None)"
 ---
 {
-  "version": "0.3.0",
-  "url": "https://github.com/TonybynMp4/yMusic/releases/tag/v0.3.0",
-  "prerelease": false
+  "update": {
+    "version": "0.3.0",
+    "url": "https://github.com/TonybynMp4/yMusic/releases/tag/v0.3.0",
+    "prerelease": false,
+    "install": "manual"
+  }
 }

@@ -1,7 +1,7 @@
 import type { PlatformSummary, Update } from "./bindings.ts";
 import { call } from "./tauri.ts";
 
-export type { InstallFlavor, PlatformSummary, Update } from "./bindings.ts";
+export type { Install, InstallFlavor, PlatformSummary, Update } from "./bindings.ts";
 
 /**
  * Where the app runs. `supportsInAppUpdate` is false when the build cannot
@@ -16,10 +16,20 @@ export async function platformSummary(): Promise<PlatformSummary> {
 
 /**
  * A release newer than this build, or null. Prereleases count when the
- * settings say so. `url` is the release page on GitHub.
+ * settings say so. `url` is the release page on GitHub. `install` says
+ * whether `updateInstall` can install it, or why the user has to.
  */
 export async function updateCheck(): Promise<Update | null> {
   return call("updateCheck");
+}
+
+/**
+ * Installs the update the last `updateCheck` found, when its `install` was
+ * `in-app`, then quits; the new version starts by itself. Rejects with a
+ * message to show, a dismissed password prompt included.
+ */
+export async function updateInstall(): Promise<void> {
+  await call("updateInstall");
 }
 
 export async function openLogsFolder(): Promise<void> {

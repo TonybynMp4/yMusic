@@ -251,9 +251,13 @@ export function SettingsView({ settings: { settings, update }, library, updates,
         {isTauri && <CacheRow />}
         <div className="flex items-center gap-6 px-4 py-3">
           <span className="flex-1 text-sm text-muted-foreground">
-            {updates.status ?? "Find out whether a newer version is out."}
+            {updates.installError ?? updates.status ?? "Find out whether a newer version is out."}
           </span>
-          {available ? (
+          {available?.install === "in-app" ? (
+            <Button disabled={updates.installing} onClick={() => void updates.install()}>
+              {updates.installing ? "Updating…" : `Update to ${available.version}`}
+            </Button>
+          ) : available ? (
             <Button onClick={() => void openUrl(available.url)}>Get {available.version}</Button>
           ) : (
             <Button

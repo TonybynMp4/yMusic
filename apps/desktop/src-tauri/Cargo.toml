@@ -40,6 +40,9 @@ chacha20poly1305 = "0.11"
 tokio = { version = "1", features = ["fs", "sync", "time"] }
 tauri-plugin-single-instance = "2"
 semver = "1"
+# Checks the updater's package signatures, which `tauri signer` writes as base64.
+minisign-verify = "0.2"
+base64 = "0.22"
 tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
 specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 specta-typescript = "=0.0.12"

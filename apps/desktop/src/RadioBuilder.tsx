@@ -371,7 +371,10 @@ function Builder({
   const toggle = (seed: RadioSeed) => {
     const key = seedKey(seed);
     if (picked.has(key)) remove(key);
-    else setSeeds((all) => (all.length >= maxRadioSeeds ? all : [...all, seed]));
+    else
+      setSeeds((all) =>
+        all.length >= maxRadioSeeds || all.some((s) => seedKey(s) === key) ? all : [...all, seed],
+      );
   };
   const suggestions = useSuggestions(signedIn);
 

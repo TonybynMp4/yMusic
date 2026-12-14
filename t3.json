@@ -1,0 +1,42 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "iconPath": "apps/desktop/src-tauri/icons/128x128.png",
+  "scripts": [
+    {
+      "name": "Setup worktree",
+      "command": "pnpm install",
+      "icon": "configure",
+      "runOnWorktreeCreate": true
+    },
+    {
+      "name": "Run app",
+      "command": "pnpm app",
+      "icon": "play"
+    },
+    {
+      "name": "Check",
+      "command": "pnpm lint && pnpm format:check && pnpm knip && pnpm typecheck",
+      "icon": "lint"
+    },
+    {
+      "name": "Rust check",
+      "command": "cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings",
+      "icon": "lint"
+    },
+    {
+      "name": "Test",
+      "command": "pnpm test && cd apps/desktop/src-tauri && cargo test --locked",
+      "icon": "test"
+    },
+    {
+      "name": "Format",
+      "command": "pnpm format && cd apps/desktop/src-tauri && cargo fmt",
+      "icon": "configure"
+    },
+    {
+      "name": "Bindings",
+      "command": "pnpm bindings",
+      "icon": "build"
+    }
+  ]
+}

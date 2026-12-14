@@ -134,6 +134,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Premium playback: signed-in `WEB_REMIX` resolves itag 774 or 141, with a degraded badge when a fallback plays less
 - [x] Player script parsed in a short-lived worker and cached, not in the engine worker
 - [x] Pause watch history
+- [x] Listening history on this device: on or off, and clear
 - [x] Search history: on the account, on this device, or off
 - [x] Music folders: add, remove, rescan
 - [x] Keep playing in the tray when the window closes
@@ -153,6 +154,8 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] The queue saved across restarts
 - [x] The volume saved across restarts
 - [x] Search history, local or the account's
+- [x] Listening history on this device, YouTube and local songs alike, with a Recap page for any week, month, year or all time
+- [ ] Scrobbling to Last.fm or ListenBrainz
 - [ ] Playback errors shown in a better place than red text over the player bar (prototype the options first)
 - [ ] Song and video switch
 - [ ] Window position restored after the tray and restarts (Wayland needs xdg-session-management, see PLAN.md)

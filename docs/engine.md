@@ -10,13 +10,52 @@
 
 ## Reporting plays
 
-Signed in, the engine tells YouTube what plays, the way YouTube Music's web player does, so songs land in the account's history, count towards recommendations and can feed "Resume" on other devices. Local files are never reported.
+Signed in, the engine tells YouTube what plays, the way YouTube Music's web player does, so songs land in the account's history, count towards recommendations and can feed "Resume" on other devices. Signed out, `played` returns null and nothing is sent. Local files are never reported.
 
-- **The URLs.** A play's reports go to the tracking URLs in a `/player` response. The stream may come from an anonymous client, so the engine makes a second, signed-in `/player` call on `WEB_REMIX` for the URLs alone. Without the player script's signature timestamp that call comes back "unplayable" with no URLs, so it borrows the timestamp from the player client, which has the script loaded anyway.
-- **The reports.** One to `api/stats/playback` when the song first plays, which is the history entry. Then `api/stats/watchtime` every ten seconds for the first half minute and every forty after, on every pause, and a final one when the song ends or is skipped. Each carries the stretches listened to since the last (`st` and `et`, so a seek does not count the skipped part), the position (`cmt`) and whether it is playing. Every report about one play shares a random 16-character nonce (`cpn`). A song playing from a playlist names it (`list`), on the reports and on the `/player` call they come from, as the web player does. Without it the account takes the song as playing on its own and makes its queue that one song, replacing the playlist the queue was shared as.
-- **The cookie.** youtubei.js signs only InnerTube calls, so a stats request sent through it goes out anonymous. The engine sends them itself, with the session cookie, to `music.youtube.com` rather than the `s.youtube.com` host YouTube hands out, as the web player does.
+### The requests
 
-The listening is tracked in `useWatchHistory`, from mpv's position updates: steady updates extend a stretch, and a jump or a pause starts a new one (`Listened` in `packages/core`).
+Reporting a play is three kinds of request, and none of them touches the audio. They go out from the engine worker through `http_fetch`, like every other engine request.
+
+1. **The tracking URLs** (`getPlaybackTracking` in `packages/youtube/src/history.ts`). When the song first plays, the engine makes a signed-in InnerTube `/player` call for the video id on the `YTMUSIC` client (`WEB_REMIX`), and keeps only `playbackTracking.videostatsPlaybackUrl` and `videostatsWatchtimeUrl` from the answer. These URLs come signed for that video and that account. The stream itself came from a different, anonymous `/player` call (see [Playback](playback.md)), which is why this second call exists. Without the player script's signature timestamp YouTube answers "unplayable" and leaves the URLs out, so the call borrows the timestamp from the player client, which has the script loaded anyway (`fetchSignatureTimestamp` reads it from the script with a pattern otherwise).
+2. **The playback ping** (`playbackPing`). One GET to the playback URL as soon as the URLs arrive. This is the history entry.
+3. **Watch-time pings** (`watchtimePing`). GETs to the watch-time URL every ten seconds for the first three, every forty after, on every pause, and a final one when the song ends, is skipped or the window closes.
+
+Every ping is the URL YouTube gave plus these parameters (`statsUrl`):
+
+| Parameter   | Value                                                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `ver`       | `2`                                                                                                       |
+| `c`, `cver` | The client name and version, `WEB_REMIX` and its version, as on the `/player` call                        |
+| `cpn`       | A random 16-character nonce made once per play (`newCpn`), shared by every ping about it                  |
+| `list`      | The playlist the song plays from, bare (no `VL`), when it has one                                         |
+| `rt`        | Seconds since the play started                                                                            |
+| `st`, `et`  | Watch time only: the start and end of each stretch heard since the last ping, comma-separated, in seconds |
+| `cmt`       | Watch time only: the position, in seconds                                                                 |
+| `state`     | Watch time only: `playing` or `paused`                                                                    |
+| `final`     | `1` on the last watch-time ping                                                                           |
+
+The engine sends the pings itself rather than through youtubei.js, which signs only InnerTube calls and would send them anonymous. Each goes out with the session cookie, to `music.youtube.com` rather than the `s.youtube.com` host the URLs name, as the web player does (`#stats` in `engine.ts`).
+
+A song playing from a playlist names it with `list`, on the pings and on the `/player` call they come from. Without it the account takes the song as playing on its own and makes its queue that one song, replacing the playlist the queue was shared as.
+
+### Who decides what is reported
+
+`useWatchHistory` in the app drives all of this from mpv's state. A play starts at the song's first moment playing, not when it is queued or loading. The stretches heard come from mpv's position updates: steady updates extend a stretch, and a jump or a pause starts a new one (`Listened` in `packages/core`), so a seek does not count the part skipped.
+
+The hook takes the queue's track id and nothing else. It never sees the stream lease, so it cannot tell where the audio comes from. The video id in every request above is `videoIdFromTrackId(trackId)`: a `yt:` id reports as that video, and a `local:` id reports nothing.
+
+### Playing YouTube songs from local files
+
+The plan is for YouTube's queue, radio and recommendations to keep driving playback while a linked file on disk supplies the audio ("Linking local files to YouTube tracks" in [PLAN.md](../PLAN.md)). The reporting above already works for that, provided whoever builds it keeps to these rules:
+
+- **Swap the stream, not the track.** Do the override where the track becomes a stream lease (`resolveTrack`, or `library_resolve` for the file), and leave the queue holding the `yt:` track. Then `useWatchHistory` sees a `yt:` id and reports it, with watch time from mpv's position as usual. Replacing the queue item with the `local:` track would silently stop the reports.
+- **Keep the playlist.** `playlistOf` looks the track id up in the queue's source, so the same `yt:` id keeps `list` on the pings.
+- **Nothing else changes.** The pings carry only the video id, the nonce and timings. YouTube gets no byte count and no reference to the googlevideo request, so a play whose audio came from disk sends exactly what a streamed one sends.
+- **Check it once against an account.** Streamed plays have been checked against a real history. A play that never fetched from googlevideo can't be checked until the override exists. If YouTube turns out to drop such plays, the fallback is to fetch the stream's first range anyway and throw it away.
+
+A song queued as a local file (a `local:` id, from the Local files page or a folder) is the other direction. Reporting it as its linked YouTube song would mean `useWatchHistory` mapping a `local:` id to a video id through the links table before step 1. Only exact and manual links should report: a matched link below certain is a guess, and a wrong guess writes the wrong song into someone's history.
+
+Whatever reaches YouTube, every song also goes into the listening history on this device. That is a separate hook writing to a separate database ([Recap](recap.md)).
 
 ## Search history
 

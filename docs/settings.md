@@ -59,6 +59,8 @@ The meters start again with each song and whenever the setting or stable volume 
 
 **Pause watch history** stops `useWatchHistory` starting new plays, so nothing new is reported. A play already underway still sends its final report.
 
+**Listening history on this device** stops `useListenLog` starting new plays, so Recap stops counting. It is separate from Pause watch history: one keeps songs off the account, the other off this computer. **Clear listening history** empties it. See [Recap](recap.md).
+
 **Search history** picks where searches are remembered. The recent ones fill the search page while nothing is typed, and drop down from the box when it is focused and empty over any other page, each with a button to remove it.
 
 - _YouTube_, the default. The list is the account's own: YouTube Music returns it from the search suggestions request with an empty query (see [Search history](engine.md#search-history)). It is fetched each time the list opens, with the last one showing meanwhile, and dropped when the setting or the account stops applying. YouTube records every signed-in search, so searches made while typing still go out on the cookieless client, or each pause in typing would land in the history. Pressing Enter or picking a past search runs it again signed in, which records it and shows the account's personalised results. Playing or opening a result records the search with a signed-in search in the background, and the results stay as they are.

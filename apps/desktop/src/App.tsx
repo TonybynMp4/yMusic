@@ -22,6 +22,7 @@ import { errorMessage } from "./errors.ts";
 import { FullPlayer } from "./FullPlayer.tsx";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
 import { LibraryView } from "./Library.tsx";
+import { RecapView } from "./Recap.tsx";
 import { LocalView } from "./Local.tsx";
 import { NowPlaying } from "./NowPlaying.tsx";
 import { recordPlayed } from "./recent.ts";
@@ -393,7 +394,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                   />
                 )}
               </div>
-              <AccountMenu state={account} onSettings={() => go({ kind: "settings", id: "" })} />
+              <AccountMenu
+                state={account}
+                onSettings={() => go({ kind: "settings", id: "" })}
+                onRecap={() => go({ kind: "recap", id: "" })}
+              />
             </div>
 
             <div className="relative flex min-h-0 flex-1">
@@ -415,6 +420,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                           library={library}
                           updates={updates}
                           account={account}
+                        />
+                      ) : view?.kind === "recap" ? (
+                        <RecapView
+                          actions={browse}
+                          keepingHistory={settings.settings.keepListeningHistory}
                         />
                       ) : view?.kind === "library" ? (
                         <LibraryView

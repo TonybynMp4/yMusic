@@ -120,6 +120,8 @@ settings! {
     audio_device: String = "auto".into(),
     skip_disliked: bool = false,
     pause_watch_history: bool = false,
+    /// Every song heard, YouTube or local, kept on this device for Recap.
+    keep_listening_history: bool = true,
     search_history: SearchHistory = SearchHistory::Youtube,
     /// Closing the window hides it to the tray and playback carries on.
     close_to_tray: bool = false,

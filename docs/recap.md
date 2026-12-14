@@ -8,9 +8,7 @@ The account's history only sees YouTube songs. It stops while watch history is p
 
 ## What reaches YouTube
 
-`useWatchHistory` keys each play by the queue's track id. It never sees the stream lease, so it doesn't care where the audio came from. A `yt:` song that ends up playing from a file on disk still goes to the account as that YouTube song, with its watch time. That covers the planned override, where YouTube's queue and radio drive playback and a linked local copy supplies the audio (see "Linking local files to YouTube tracks" in [PLAN.md](../PLAN.md)). `plays.test.ts` checks both halves: a `yt:` id reports, a `local:` id doesn't.
-
-A song queued as a `local:` file is never reported. Once links exist, a linked file could report as its YouTube song. That waits for the links table, because a wrong match would put the wrong song in someone's history.
+The account's history is fed by `useWatchHistory`, keyed by the queue's track id: a `yt:` song is reported, a `local:` file is not. Where the audio came from does not enter into it, so a YouTube song played from a linked local copy still reports as that YouTube song. [Reporting plays](engine.md#reporting-plays) has the requests and the rules an override has to keep to. `plays.test.ts` checks both halves: a `yt:` id reports, a `local:` id doesn't.
 
 ## Recording a listen
 
@@ -35,7 +33,7 @@ Two tables:
 
 ## The Recap page
 
-Recap sits under Library in the sidebar. Its chips pick the last 7 days, the last 30 (the default), each calendar year since the first listen, or all time. `recap.ts` turns the chip into a range in local time and passes the UTC offset, so Rust buckets days and hours where you are.
+Recap opens from the account menu, as on YouTube Music, signed in or not: it reads only this device's history. Its chips pick the last 7 days, the last 30 (the default), each calendar year since the first listen, or all time. `recap.ts` turns the chip into a range in local time and passes the UTC offset, so Rust buckets days and hours where you are.
 
 `history_recap` returns, for the range:
 

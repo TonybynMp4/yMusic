@@ -27,6 +27,7 @@ import {
   createPlaylist,
   getAlbum,
   getArtist,
+  getDiscography,
   getLibraryArtistSongs,
   getLibraryCards,
   getLibraryPlaylists,
@@ -418,6 +419,11 @@ export class YouTubeEngine {
   /** `id` is the artist's channel id (`UC…`). */
   async artist(id: string): Promise<ArtistPage> {
     return getArtist(await this.#browseClient(), id);
+  }
+
+  /** What an artist shelf's "More" opens: `id` is `MPAD…`, `params` YouTube's own. */
+  async discography(id: string, params: string | null): Promise<BrowseCard[]> {
+    return getDiscography(await this.#browseClient(), id, params);
   }
 
   /**

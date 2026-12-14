@@ -110,6 +110,10 @@ export function forgetSaved(kind?: SavedKind): void {
       queryKey[2] === kind ||
       (queryKey[2] === "artist" && (kind === "songs" || kind === "albums")),
   });
+  // An artist page's library albums and playlists come with the page itself.
+  if (kind === undefined || kind === "albums" || kind === "playlists") {
+    void queryClient.invalidateQueries({ queryKey: ["browse", "artist"] });
+  }
 }
 
 const idle: SavedState<never> = {

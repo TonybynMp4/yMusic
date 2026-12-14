@@ -24,15 +24,37 @@ export type Route =
 /**
  * Anything the main area can show besides search: a YouTube Music page, local
  * files (`id` is a folder path, or empty for all of them), the library page,
- * or the settings.
+ * an artist's discography or library songs, or the settings.
  */
 export type View =
   | Route
   | { kind: "local"; id: string }
   | { kind: "library"; id: "" }
+  | DiscographyView
+  | ArtistLibraryView
   | { kind: "settings"; id: "" };
 
+/** Everything of an artist's in your library: `id` is the channel id. */
+export interface ArtistLibraryView {
+  kind: "artist-library";
+  id: string;
+  name: string;
+}
+
+/**
+ * What an artist shelf's Show all opens: `id` and `params` are YouTube's own
+ * (`MPAD…` and the filter), `artist` and `title` head the page.
+ */
+export interface DiscographyView {
+  kind: "discography";
+  id: string;
+  params: string | null;
+  artist: string;
+  title: string;
+}
+
 export function viewKey(view: View): string {
+  if (view.kind === "discography") return `${view.kind}:${view.id}:${view.params ?? ""}`;
   return `${view.kind}:${view.id}`;
 }
 
@@ -107,15 +129,29 @@ function browseOptions(route: Route) {
   });
 }
 
+/** Discographies, kept for the run like pages and capped the same way. */
+capQueries(["discography"], CACHE_LIMIT);
+
+export function discographyOptions(view: DiscographyView) {
+  return queryOptions({
+    queryKey: ["discography", view.id, view.params] as const,
+    queryFn: () => engine.discography(view.id, view.params),
+    // Dropped by `capQueries`, not by time.
+    gcTime: Infinity,
+  });
+}
+
 /**
- * Forgets every page nothing shows or follows, so the next visit fetches it
- * again.
+ * Forgets every page and discography nothing shows or follows, so the next
+ * visit fetches it again.
  */
 export function clearBrowseCache(): void {
-  queryClient.removeQueries({
-    queryKey: ["browse"],
-    predicate: (query) => query.getObserversCount() === 0,
-  });
+  for (const queryKey of [["browse"], ["discography"]]) {
+    queryClient.removeQueries({
+      queryKey,
+      predicate: (query) => query.getObserversCount() === 0,
+    });
+  }
 }
 
 async function load(route: Route): Promise<Loaded> {

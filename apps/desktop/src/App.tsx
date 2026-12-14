@@ -17,7 +17,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { showSnackbar } from "@/lib/snackbar";
 import { cn } from "@/lib/utils";
 import { AccountMenu } from "./AccountMenu.tsx";
-import { BrowseView, ShelfHeader, type BrowseActions } from "./Browse.tsx";
+import {
+  ArtistLibraryPage,
+  BrowseView,
+  DiscographyPage,
+  ShelfHeader,
+  type BrowseActions,
+} from "./Browse.tsx";
 import { errorMessage } from "./errors.ts";
 import { FullPlayer } from "./FullPlayer.tsx";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
@@ -426,6 +432,15 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                           localLoading={library.loading}
                           actions={browse}
                           onNavigate={go}
+                        />
+                      ) : view?.kind === "discography" ? (
+                        <DiscographyPage view={view} onOpen={go} />
+                      ) : view?.kind === "artist-library" ? (
+                        <ArtistLibraryPage
+                          view={view}
+                          account={account.account?.name ?? null}
+                          local={library.all}
+                          actions={browse}
                         />
                       ) : view?.kind === "local" ? (
                         <LocalView

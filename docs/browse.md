@@ -10,13 +10,25 @@ Pages live in the app's TanStack Query client (`query.ts`), one query per page u
 - **Ten pages.** The cache keeps the 10 most recently opened pages (`capQueries` in `query.ts`, see [Memory](memory.md#the-browse-page-cache)). Query's own garbage collection is by time, so it is off for pages (`gcTime: Infinity`) and the cap counts instead.
 - **A seam for a persister.** Data stamped before this run started counts as stale, so a page a persister restores shows at once and is fetched again in the background. That is how the SQLite page cache in [the plan](../PLAN.md) would plug in: restore into the client, and the rest already works.
 
+## Shelves and the discography
+
+Album and artist pages show YouTube's rows of cards in its order: on an artist, Albums, Singles & EPs, Featured on and Fans might also like; on an album, Other versions (where a deluxe edition lives) and Releases for you. A shelf of videos drops out, as no card kind opens one.
+
+YouTube cuts a shelf short and adds a "More" that opens the artist's discography (`MPAD` plus the channel id, with params that pick albums or singles). A shelf keeps that link, and its Show all opens the discography as a grid of cards, every page of it. A shelf with no "More" is already whole, which is the usual case for Albums. The grid is a view of its own rather than a browse route: it has no menu, no play buttons and nothing to save. Discographies are cached like pages, ten at most (`discographyOptions` in `useBrowse.ts`), and clearing the cache in Settings drops them too. An empty answer says so rather than leaving the page blank, as it is what a change in YouTube's layout would look like.
+
 ## In your library
 
-An artist page shows "In your library" after Top songs: the account's songs by the artist, then the local files tagged with the artist's name (`useArtistLibrary.ts`). It is hidden when both are empty, and shows five rows until Show all. Play queues the whole section.
+An artist page's "In your library" holds the albums and playlists of YouTube's own "From your library" shelf, then the account's songs by the artist and the local files tagged with the artist's name (`useArtistLibrary.ts`). When both cards and songs show, each part has a small heading.
+
+The section sits after the artist's own releases (the leading shelves of albums: Albums, Singles & EPs) and before Featured on. It is hidden when all are empty and shows five song rows.
+
+YouTube's "From your library" shelf is taken out of the shelves, so the library shows once. That shelf is told apart by its "More", which opens the library-only artist page, or failing that by its English title. Its cards come with the artist page, so saving or removing an album or playlist, and Refresh, mark the artist pages stale as well (`forgetSaved`).
+
+Show all opens the rest on a page of its own (`ArtistLibraryPage`), with Play and Shuffle, the albums and playlists, then every song. It takes the cards from the artist page already cached. Play in either place queues every song, not only the rows shown.
 
 - _The account's songs_ come from the library-only artist page YouTube Music opens from its Artists chip (`MPLAUC…`), in YouTube's order. Signed out, only local files show. The query sits under the library page's keys, so saving or removing anything, liking or unliking a song, and Refresh drop it with the library's lists.
 - _Local files_ match on the artist or album artist tag, ignoring case and accents (`artistLibrary.ts`). A tag that credits several artists ("A, B", "A & B", "A feat. B") counts for each of them and for the whole, so "Simon & Garfunkel" still matches its own page. A slash splits too, as ID3 joins several artists with one. The cost is a group whose name holds one of these: "AC/DC" also shows on a page named "AC", and "Earth, Wind & Fire" on one named "Fire". Collaborations tagged this way are far more common than a page for one of those fragments, so the split stays. They are ordered by album, then album artist (two albums can share a name), disc and track, with songs that have no album last. Nothing links a local file to a YouTube song yet, so one song can show from both.
-- Nothing shows until there is a song to show. Most artists have nothing in the library, and a heading over placeholders that then went away would move the shelves under the pointer. When local files match, the section shows placeholders until the account's songs are in, since those go above the local rows.
+- Nothing shows until there is something to show. Most artists have nothing in the library, and a heading over placeholders that then went away would move the shelves under the pointer. When local files match, the section shows placeholders until the account's songs are in, since those go above the local rows. Library cards with no local files wait for the account's songs as well, since songs arriving would add the subheadings above the cards.
 - A failed load of the account's songs is logged and the section shows the local files alone. The failure is kept as a failure, not as an empty list, so the next visit to the artist asks again.
 
 ## Long playlists

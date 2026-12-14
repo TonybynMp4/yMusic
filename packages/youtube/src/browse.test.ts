@@ -64,6 +64,29 @@ describe("albumFrom", () => {
     }
   });
 
+  it("keeps the shelves under the tracks, such as Other versions", () => {
+    const album = albumFrom("MPREb_x", {
+      ...raw,
+      sections: [
+        {
+          type: "MusicCarouselShelf",
+          header: { title: text("Other versions") },
+          contents: [
+            {
+              item_type: "album",
+              title: text("Music Has The Right To Children (Deluxe)"),
+              endpoint: { payload: { browseId: "MPREb_y" } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(album.shelves).toEqual([
+      expect.objectContaining({ title: "Other versions", more: null }),
+    ]);
+    expect(album.shelves[0]!.cards[0]!.id).toBe("MPREb_y");
+  });
+
   it("reads the album's playlist and whether it is saved from the header buttons", () => {
     const album = albumFrom("MPREb_x", {
       header: {
@@ -132,6 +155,59 @@ describe("artistFrom", () => {
     expect(artist.shelves[1]!.cards[0]!.id).toBe("RDCLAK5uy_x");
   });
 
+  it("keeps a shelf's More when it opens the discography", () => {
+    const more = (browseId: string, params?: string) => ({
+      endpoint: { payload: { browseId, ...(params ? { params } : {}) } },
+    });
+    const artist = artistFrom(BOC, {
+      header: { title: text("Boards of Canada") },
+      sections: [
+        {
+          type: "MusicCarouselShelf",
+          header: { title: text("Singles & EPs"), more_content: more("MPADUCboc", "ggMIeg%3D") },
+          contents: [card("album", "MPREb_2", "Peel Session")],
+        },
+        {
+          type: "MusicCarouselShelf",
+          header: { title: text("Featured on"), more_content: more("VLPLx") },
+          contents: [card("playlist", "VLRDCLAK5uy_x", "Blissful Indie")],
+        },
+      ],
+    });
+    expect(artist.shelves.map((s) => s.more)).toEqual([
+      { browseId: "MPADUCboc", params: "ggMIeg%3D" },
+      null,
+    ]);
+  });
+
+  it("takes the From your library shelf out of the shelves", () => {
+    const artist = artistFrom(BOC, {
+      header: { title: text("Boards of Canada") },
+      sections: [
+        {
+          type: "MusicCarouselShelf",
+          header: {
+            title: text("Aus deiner Bibliothek"),
+            more_content: { endpoint: { payload: { browseId: "MPLAUCboc" } } },
+          },
+          contents: [card("album", "MPREb_1", "Geogaddi")],
+        },
+        {
+          type: "MusicCarouselShelf",
+          header: { title: text("From your library") },
+          contents: [card("album", "MPREb_3", "Tomorrow's Harvest")],
+        },
+        {
+          type: "MusicCarouselShelf",
+          header: { title: text("Albums") },
+          contents: [card("album", "MPREb_1", "Geogaddi")],
+        },
+      ],
+    });
+    expect(artist.shelves.map((s) => s.title)).toEqual(["Albums"]);
+    expect(artist.library.map((c) => c.title)).toEqual(["Tomorrow's Harvest"]);
+  });
+
   it("reads the mix and the subscription from the header", () => {
     const artist = artistFrom(BOC, {
       header: {
@@ -160,6 +236,17 @@ describe("artistFrom", () => {
       width: 544,
       height: 544,
     });
+  });
+
+  it("drops banner options the CDN refuses next to a crop", () => {
+    const banner = "https://yt3.googleusercontent.com/abc=w1080-h450-l90-rj-dckVWQDCIJ";
+    const artist = artistFrom(BOC, {
+      header: {
+        title: text("Sleep Token"),
+        thumbnail: { contents: [{ url: banner, width: 1080, height: 450 }] },
+      },
+    });
+    expect(artist.avatar[0]!.url).toBe("https://yt3.googleusercontent.com/abc=w544-h544-p-l90-rj");
   });
 });
 

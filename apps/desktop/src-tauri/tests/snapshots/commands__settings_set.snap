@@ -9,6 +9,7 @@ expression: changed
   "checkForUpdates": true,
   "closeToTray": false,
   "includePrereleases": false,
+  "keepListeningHistory": true,
   "pauseWatchHistory": true,
   "searchHistory": "youtube",
   "skipDisliked": false,

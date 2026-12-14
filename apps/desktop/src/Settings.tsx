@@ -8,6 +8,7 @@ import {
   autostartSet,
   cacheClear,
   cacheSize,
+  historyClear,
   isTauri,
   openLogsFolder,
   platformSummary,
@@ -194,6 +195,17 @@ export function SettingsView({ settings: { settings, update }, library, updates,
             />
           }
         />
+        <Row
+          label="Listening history on this device"
+          description="Every song you hear, from YouTube or your files, kept on this computer for Recap. Nothing leaves it."
+          control={
+            <Switch
+              checked={settings.keepListeningHistory}
+              onCheckedChange={(keepListeningHistory) => update({ keepListeningHistory })}
+            />
+          }
+        />
+        {isTauri && <ClearListeningHistoryRow />}
         <Row
           label="Search history"
           description={SEARCH_HISTORY_DETAIL[searchHistory]}
@@ -440,6 +452,46 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
           disabled={!props.supported || entry.data === undefined || setting.isPending}
           onCheckedChange={(next) => setting.mutate(next)}
         />
+      }
+    />
+  );
+}
+
+/**
+ * Empties the listening history Recap reads. The first click arms the button
+ * and the second, within a few seconds, clears.
+ */
+function ClearListeningHistoryRow() {
+  const [armed, setArmed] = useState(false);
+  const clear = useMutation({
+    mutationFn: historyClear,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["recap"] }),
+    onError: (error) => console.error("could not clear the listening history", error),
+    onSettled: () => setArmed(false),
+  });
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return (
+    <Row
+      label="Clear listening history"
+      action
+      description={
+        clear.isSuccess
+          ? "Cleared. Recap starts again from the next song."
+          : "Forgets every song on this device. Your YouTube history stays."
+      }
+      control={
+        <Button
+          variant={armed ? "destructive" : "outline"}
+          disabled={clear.isPending}
+          onClick={() => (armed ? clear.mutate() : setArmed(true))}
+        >
+          <IconTrash />
+          {armed ? "Clear for good" : "Clear"}
+        </Button>
       }
     />
   );

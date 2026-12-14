@@ -3,6 +3,7 @@ mod autostart;
 pub mod botguard;
 pub mod commands;
 pub mod files;
+pub mod history;
 pub mod http;
 pub mod images;
 pub mod library;
@@ -16,6 +17,7 @@ pub mod updates;
 pub mod volume;
 
 use account::{Account, OsKeyring};
+use history::History;
 use library::Library;
 use platform::media::MediaSession;
 use playback::Player;
@@ -63,6 +65,9 @@ macro_rules! ymusic_specta {
                 library_resolve,
                 library_open_folder,
                 library_reveal,
+                history_record,
+                history_recap,
+                history_clear,
                 account_cookie,
                 account_sign_in::<$r>,
                 account_browsers,
@@ -233,6 +238,7 @@ pub fn run() {
             app.manage(updates::Pending::default());
             app.manage(images::Images::new(cache_dir(app.handle()).join("images")));
             app.manage(open_library(app.handle()));
+            app.manage(open_history(app.handle()));
             app.manage(open_account(app.handle()));
             // Last, so nothing the page invokes finds its state missing. With
             // no mpv the window stays hidden behind the error dialog, and
@@ -329,6 +335,24 @@ fn open_library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Library {
     }
 
     Library::open_in_memory(art_dir).expect("an in-memory library cannot fail to open")
+}
+
+/// Opens the listening history, falling back to an in-memory one that is lost
+/// on quit if the data directory cannot be used or the file is from a newer
+/// build. The file is left alone in both cases.
+fn open_history<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> History {
+    match app.path().app_data_dir() {
+        Ok(dir) => match History::open(&dir.join("userdata.sqlite3")) {
+            Ok(history) => return history,
+            Err(err) => {
+                tracing::error!(error = %err, "falling back to an in-memory listening history")
+            }
+        },
+        Err(err) => {
+            tracing::error!(error = %err, "no app data directory, using an in-memory listening history")
+        }
+    }
+    History::open_in_memory().expect("an in-memory listening history cannot fail to open")
 }
 
 fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf {

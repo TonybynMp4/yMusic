@@ -10,6 +10,7 @@ expression: file
   "closeToTray": false,
   "fromTheFuture": 1,
   "includePrereleases": false,
+  "keepListeningHistory": true,
   "pauseWatchHistory": false,
   "searchHistory": "youtube",
   "skipDisliked": false,

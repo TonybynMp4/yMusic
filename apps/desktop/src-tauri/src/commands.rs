@@ -580,3 +580,24 @@ async fn clear_webview_cache<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Re
 async fn clear_webview_cache<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> Result<(), String> {
     Ok(())
 }
+
+use crate::history::{History, Listen, Recap, RecapRange};
+
+/// Adds a play to the listening history on this device.
+#[tauri::command]
+#[specta::specta]
+pub fn history_record(history: State<'_, History>, listen: Listen) -> Result<(), String> {
+    history.record(&listen).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn history_recap(history: State<'_, History>, range: RecapRange) -> Result<Recap, String> {
+    history.recap(&range).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn history_clear(history: State<'_, History>) -> Result<(), String> {
+    history.clear().map_err(|e| e.to_string())
+}

@@ -424,9 +424,9 @@ function Artist({
 const LIBRARY_ROWS = 5;
 
 /**
- * The artist in your library: the account's songs, then local files tagged
- * with the artist's name, then the albums and playlists of YouTube's own
- * "From your library" shelf. Hidden when there are none.
+ * The artist in your library: the albums and playlists of YouTube's own
+ * "From your library" shelf, then the account's songs, then local files
+ * tagged with the artist's name. Hidden when there are none.
  */
 function InYourLibrary({
   account,

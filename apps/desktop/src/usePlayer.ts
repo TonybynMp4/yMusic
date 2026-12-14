@@ -32,6 +32,7 @@ import { followPlaylist } from "./useBrowse.ts";
 import { usePlayback } from "./usePlayback.ts";
 import { useRatings } from "./useRatings.ts";
 import type { SettingsState } from "./useSettings.ts";
+import { useListenLog } from "./useListenLog.ts";
 import { useWatchHistory } from "./useWatchHistory.ts";
 
 /** The `attempt` the Rust log gives the reload on another player client. */
@@ -210,6 +211,7 @@ export function usePlayer(
     return from?.ids.has(id) ? from.playlistId : null;
   }, []);
   useWatchHistory(trackId, state.status, position, settings.pauseWatchHistory, playlistOf);
+  useListenLog(track, state.status, position, settings.keepListeningHistory);
 
   /**
    * Which track we last asked mpv to load. Without it, any re-render that

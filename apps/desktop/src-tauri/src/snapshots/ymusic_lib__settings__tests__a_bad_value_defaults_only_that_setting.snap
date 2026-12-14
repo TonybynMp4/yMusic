@@ -9,6 +9,7 @@ expression: settings
   "audioDevice": "pipewire/speakers",
   "skipDisliked": false,
   "pauseWatchHistory": false,
+  "keepListeningHistory": true,
   "searchHistory": "youtube",
   "closeToTray": true,
   "checkForUpdates": true,

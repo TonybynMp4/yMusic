@@ -19,7 +19,8 @@ import type {
 } from "@ymusic/core";
 import type { LocalTrack } from "@ymusic/ipc";
 
-import { useCallback, useState, type CSSProperties } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, useCallback, useState, type CSSProperties } from "react";
 
 import { Art } from "@/components/Art";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,15 @@ import {
 import { EditRadio } from "./RadioChips.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { useArtistLibrary } from "./useArtistLibrary.ts";
-import { useBrowse, type Route } from "./useBrowse.ts";
+import { engine } from "./engine.ts";
+import { errorMessage } from "./errors.ts";
+import {
+  useBrowse,
+  type ArtistLibraryView,
+  type DiscographyView,
+  type Route,
+  type View,
+} from "./useBrowse.ts";
 import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 import type { PlayFrom } from "./usePlayer.ts";
 
@@ -53,7 +62,7 @@ export interface BrowseActions {
    * `from` lets the queue keep growing, with the rest of a playlist or a radio.
    */
   onPlay: (tracks: Track[], id: TrackId | null, from?: PlayFrom) => void;
-  onOpen: (route: Route) => void;
+  onOpen: (view: View) => void;
 }
 
 export function BrowseView({
@@ -162,6 +171,10 @@ function Album({
         onOpen={actions.onOpen}
         hideAlbum
       />
+      {page.shelves.length > 0 && <div className="mt-6" />}
+      {page.shelves.map((shelf) => (
+        <Shelf key={shelf.title} title={shelf.title} cards={shelf.cards} onOpen={actions.onOpen} />
+      ))}
     </>
   );
 }
@@ -280,6 +293,21 @@ function Artist({
   local: readonly LocalTrack[];
 }) {
   const playlistId = page.topSongsPlaylistId;
+  // After the artist's own releases (Albums, Singles & EPs: the shelves of
+  // albums YouTube puts first), before Featured on and the like.
+  const firstOther = page.shelves.findIndex((s) => s.cards.some((c) => c.kind !== "album"));
+  const libraryAt = firstOther === -1 ? page.shelves.length : firstOther;
+  const library = (
+    <InYourLibrary
+      key={page.id}
+      account={account}
+      id={page.id}
+      name={page.name}
+      cards={page.library}
+      local={local}
+      actions={actions}
+    />
+  );
   return (
     <>
       {/* The banner is a backdrop of capped height rather than a full-width
@@ -346,49 +374,72 @@ function Artist({
         </section>
       )}
 
-      <InYourLibrary
-        key={page.id}
-        account={account}
-        id={page.id}
-        name={page.name}
-        local={local}
-        actions={actions}
-      />
-
-      {page.shelves.map((shelf) => (
-        <Shelf key={shelf.title} title={shelf.title} cards={shelf.cards} onOpen={actions.onOpen} />
-      ))}
+      {page.shelves.map((shelf, i) => {
+        const more = shelf.more;
+        return (
+          <Fragment key={shelf.title}>
+            {i === libraryAt && library}
+            <Shelf
+              title={shelf.title}
+              cards={shelf.cards}
+              onOpen={actions.onOpen}
+              action={
+                more && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() =>
+                      actions.onOpen({
+                        kind: "discography",
+                        id: more.browseId,
+                        params: more.params,
+                        artist: page.name,
+                        title: shelf.title,
+                      })
+                    }
+                  >
+                    Show all
+                  </Button>
+                )
+              }
+            />
+          </Fragment>
+        );
+      })}
+      {libraryAt === page.shelves.length && library}
     </>
   );
 }
 
-/** Rows "In your library" shows until Show all. */
+/** Rows "In your library" shows on the artist page; Show all opens the rest. */
 const LIBRARY_ROWS = 5;
 
 /**
- * The artist's songs in your library: the account's, then local files tagged
- * with the artist's name. Hidden when there are none.
+ * The artist in your library: the account's songs, then local files tagged
+ * with the artist's name, then the albums and playlists of YouTube's own
+ * "From your library" shelf. Hidden when there are none.
  */
 function InYourLibrary({
   account,
   id,
   name,
+  cards,
   local,
   actions,
 }: {
   account: string | null;
   id: string;
   name: string;
+  cards: BrowseCard[];
   local: readonly LocalTrack[];
   actions: BrowseActions;
 }) {
   const { tracks, loading } = useArtistLibrary(account, id, name, local);
-  const [all, setAll] = useState(false);
   // Nothing until there is something to show: most artists have no songs in
   // the library, and a heading over placeholders that then goes would move
   // the shelves under the pointer.
-  if (tracks.length === 0) return null;
-  const shown = all ? tracks : tracks.slice(0, LIBRARY_ROWS);
+  if (tracks.length === 0 && cards.length === 0) return null;
   return (
     <section className="mb-6">
       <ShelfHeader
@@ -400,17 +451,27 @@ function InYourLibrary({
               variant="outline"
               size="sm"
               className="rounded-full"
-              aria-expanded={all}
-              onClick={() => setAll((a) => !a)}
+              onClick={() => actions.onOpen({ kind: "artist-library", id, name })}
             >
-              {all ? "Show less" : "Show all"}
+              Show all
             </Button>
           )
         }
       />
+      {cards.length > 0 && (
+        <>
+          {tracks.length > 0 && <SubHeading>Albums and playlists</SubHeading>}
+          <div className="flex gap-4 overflow-x-auto px-3 pb-2">
+            {cards.map((card) => (
+              <Card key={`${card.kind}:${card.id}`} card={card} onOpen={actions.onOpen} />
+            ))}
+          </div>
+        </>
+      )}
+      {tracks.length > 0 && cards.length > 0 && <SubHeading className="mt-4">Songs</SubHeading>}
       {/* Local rows wait for the account's songs, which go above them, so
           they don't get pushed down under the pointer. */}
-      {loading ? (
+      {tracks.length === 0 ? null : loading ? (
         <div className="flex flex-col gap-2 px-3">
           {Array.from({ length: 2 }, (_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -418,7 +479,7 @@ function InYourLibrary({
         </div>
       ) : (
         <TrackList
-          tracks={shown}
+          tracks={tracks.slice(0, LIBRARY_ROWS)}
           currentId={actions.currentId}
           playing={actions.playing}
           onToggle={actions.onToggle}
@@ -428,6 +489,135 @@ function InYourLibrary({
         />
       )}
     </section>
+  );
+}
+
+/**
+ * Everything of the artist's in your library, on a page of its own: what
+ * Show all under "In your library" opens. The albums and playlists come from
+ * the artist page, which is cached from the visit that led here.
+ */
+export function ArtistLibraryPage({
+  view,
+  account,
+  local,
+  actions,
+}: {
+  view: ArtistLibraryView;
+  account: string | null;
+  local: readonly LocalTrack[];
+  actions: BrowseActions;
+}) {
+  const { tracks, loading } = useArtistLibrary(account, view.id, view.name, local);
+  const artist = useBrowse({ kind: "artist", id: view.id });
+  const page = artist.status === "ready" && artist.page.kind === "artist" ? artist.page.page : null;
+  const cards = page?.library ?? [];
+  const playing: BrowseActions = {
+    ...actions,
+    onPlay: (list, id) => actions.onPlay(list, id, { kind: "list", title: view.name }),
+  };
+  const openArtist = () => actions.onOpen({ kind: "artist", id: view.id });
+  return (
+    <>
+      <div className="mb-4 flex items-end gap-6 px-3 pt-2">
+        {/* Out of the tab order: the name beside it opens the same page. */}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden
+          onClick={openArtist}
+          className="shrink-0 cursor-pointer rounded-full transition-opacity hover:opacity-80"
+        >
+          <Art
+            thumbnails={page?.avatar ?? []}
+            width={144}
+            lazy={false}
+            className="size-36 rounded-full shadow-lg"
+            fallback={<IconUser size={48} stroke={1.25} />}
+          />
+        </button>
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-sm text-muted-foreground">In your library</p>
+          <h1 className="text-3xl font-bold tracking-tight">
+            <button
+              type="button"
+              onClick={openArtist}
+              className="cursor-pointer text-left outline-none hover:underline focus-visible:underline"
+            >
+              {view.name}
+            </button>
+          </h1>
+          {!loading && (
+            <p className="text-xs text-muted-foreground">
+              {tracks.length} {tracks.length === 1 ? "song" : "songs"}
+            </p>
+          )}
+          <PlayButtons tracks={loading ? [] : tracks} actions={playing} />
+        </div>
+      </div>
+      {cards.length > 0 && (
+        <Shelf title="Albums and playlists" cards={cards} onOpen={actions.onOpen} />
+      )}
+      {cards.length > 0 && tracks.length > 0 && <ShelfHeader title="Songs" />}
+      {loading ? (
+        <div className="flex flex-col gap-2 px-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="h-10 w-full" />
+          ))}
+        </div>
+      ) : (
+        <TrackList
+          tracks={tracks}
+          currentId={actions.currentId}
+          playing={actions.playing}
+          onToggle={actions.onToggle}
+          onPlay={(trackId) => playing.onPlay(tracks, trackId)}
+          onOpen={actions.onOpen}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * An artist's albums or singles in full, as a grid: what a shelf's Show all
+ * opens. Kept for the run like a browse page; a failed load asks again on the
+ * next visit.
+ */
+export function DiscographyPage({
+  view,
+  onOpen,
+}: {
+  view: DiscographyView;
+  onOpen: (route: Route) => void;
+}) {
+  const { data, error, isPending } = useQuery({
+    queryKey: ["discography", view.id, view.params],
+    queryFn: () => engine.discography(view.id, view.params),
+  });
+  return (
+    <div className="px-3 pt-2">
+      <p className="text-sm text-muted-foreground">{view.artist}</p>
+      <h1 className="mb-4 text-3xl font-bold tracking-tight">{view.title}</h1>
+      {isPending ? (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4">
+          {Array.from({ length: 12 }, (_, i) => (
+            <Skeleton key={i} className="size-40" />
+          ))}
+        </div>
+      ) : error ? (
+        <div className="flex flex-col items-center gap-1 px-8 py-24 text-center">
+          <p className="text-sm">Could not open this page</p>
+          <p className="text-xs text-muted-foreground">{errorMessage(error)}</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-6">
+          {data.map((card) => (
+            <Card key={`${card.kind}:${card.id}`} card={card} onOpen={onOpen} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -582,6 +772,15 @@ export function Shelf({
         ))}
       </div>
     </section>
+  );
+}
+
+/** Names a part of a section, such as the songs under "In your library". */
+function SubHeading({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <h3 className={cn("mb-2 px-3 text-sm font-medium text-muted-foreground", className)}>
+      {children}
+    </h3>
   );
 }
 

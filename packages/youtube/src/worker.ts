@@ -58,6 +58,7 @@ export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): 
     songYear: (videoId) => engine.songYear(videoId),
     album: (id) => engine.album(id),
     artist: (id) => engine.artist(id),
+    discography: (id, params) => engine.discography(id, params),
     playlist: (id) => engine.playlist(id),
     playlistMore: (handle) => engine.playlistMore(handle),
     libraryPlaylists: () => engine.libraryPlaylists(),

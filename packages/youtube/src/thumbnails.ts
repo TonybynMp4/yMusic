@@ -51,15 +51,19 @@ const AVATAR_SIZES = [544, 240, 120];
  * request (the `-p` flag), and an artist's banner and profile picture are one
  * image, so this is the avatar YouTube Music itself shows. Empty when the URL
  * is not in the resizable form.
+ *
+ * The banner's own options are replaced, not kept: some banners carry a `-dc…`
+ * flag, and the CDN answers 400 to a URL that has it next to `-p`.
  */
 export function squareCrop(thumbnails: readonly Thumbnail[]): Thumbnail[] {
   const source = thumbnails.find((t) => RESIZABLE.test(t.url));
   if (!source) return [];
   return AVATAR_SIZES.map((size) => ({
-    url: source.url.replace(RESIZABLE, `=w${size}-h${size}-p`),
+    url: source.url.replace(RESIZABLE, `=w${size}-h${size}-p-l90-rj`),
     width: size,
     height: size,
   }));
 }
 
-const RESIZABLE = /=w\d+-h\d+(-p)?/;
+/** The size and every option after it, to the end of the URL. */
+const RESIZABLE = /=w\d+-h\d+[-\w]*$/;

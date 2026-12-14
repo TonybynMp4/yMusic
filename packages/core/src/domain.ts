@@ -96,6 +96,18 @@ export const BrowseCard = z.object({
 });
 export type BrowseCard = z.infer<typeof BrowseCard>;
 
+/**
+ * A row of cards on an album or artist page. `more` is where YouTube's "More"
+ * button leads when it goes to the artist's full discography: a browse id
+ * (`MPAD…`) and the params that pick albums or singles.
+ */
+export const CardShelf = z.object({
+  title: z.string(),
+  cards: z.array(BrowseCard),
+  more: z.object({ browseId: z.string(), params: z.string().nullable() }).nullable().default(null),
+});
+export type CardShelf = z.infer<typeof CardShelf>;
+
 export const AlbumPage = z.object({
   id: z.string().min(1),
   title: z.string(),
@@ -110,6 +122,8 @@ export const AlbumPage = z.object({
   audioPlaylistId: z.string().nullable().default(null),
   /** Whether it is in the library. Null when YouTube does not say (signed out). */
   saved: z.boolean().nullable().default(null),
+  /** "Other versions", "Releases for you" and the like, under the tracks. */
+  shelves: z.array(CardShelf).default([]),
 });
 export type AlbumPage = z.infer<typeof AlbumPage>;
 
@@ -165,7 +179,13 @@ export const ArtistPage = z.object({
   /** Null when YouTube does not offer the button. */
   subscribed: z.boolean().nullable().default(null),
   /** Albums, singles, "fans might also like", in YouTube's order. */
-  shelves: z.array(z.object({ title: z.string(), cards: z.array(BrowseCard) })),
+  shelves: z.array(CardShelf),
+  /**
+   * The cards of YouTube's "From your library" shelf, signed in: albums and
+   * playlists of the artist's in your library. Shown with the songs under
+   * "In your library" rather than as a shelf of their own.
+   */
+  library: z.array(BrowseCard).default([]),
 });
 export type ArtistPage = z.infer<typeof ArtistPage>;
 

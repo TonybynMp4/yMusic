@@ -3,6 +3,7 @@ import {
   ArtistPage,
   type Artist,
   BrowseCard,
+  type CardShelf,
   PlaylistPage,
   PlaylistPrivacy,
   type Thumbnail,
@@ -28,7 +29,12 @@ export interface RawText {
 }
 
 export interface RawEndpoint {
-  payload?: { browseId?: unknown; playlistId?: unknown; videoId?: unknown } | null;
+  payload?: {
+    browseId?: unknown;
+    playlistId?: unknown;
+    videoId?: unknown;
+    params?: unknown;
+  } | null;
 }
 
 /** A header button: the library toggle, the play button, "Shuffle", "Mix". */
@@ -70,7 +76,11 @@ interface RawCard {
 interface RawSection {
   type?: unknown;
   title?: RawText | null;
-  header?: { title?: RawText | null } | null;
+  header?: {
+    title?: RawText | null;
+    /** The "More" button at the shelf's end. */
+    more_content?: { endpoint?: RawEndpoint | null } | null;
+  } | null;
   contents?: readonly unknown[] | null;
   endpoint?: RawEndpoint | null;
 }
@@ -84,6 +94,7 @@ export async function getAlbum(youtube: Innertube, id: string): Promise<AlbumPag
   const raw = (await youtube.music.getAlbum(id)) as unknown as {
     header?: RawHeader | null;
     contents?: readonly unknown[] | null;
+    sections?: readonly RawSection[] | null;
   };
   return albumFrom(id, raw);
 }
@@ -96,7 +107,11 @@ export async function getAlbum(youtube: Innertube, id: string): Promise<AlbumPag
  */
 export function albumFrom(
   id: string,
-  raw: { header?: RawHeader | null; contents?: readonly unknown[] | null },
+  raw: {
+    header?: RawHeader | null;
+    contents?: readonly unknown[] | null;
+    sections?: readonly RawSection[] | null;
+  },
 ): AlbumPage {
   const header = raw.header ?? {};
   const title = text(header.title) ?? "";
@@ -125,7 +140,51 @@ export function albumFrom(
     tracks,
     audioPlaylistId: playlistOf(button(header, "MusicPlayButton")),
     saved: savedIn(header),
+    shelves: (raw.sections ?? []).flatMap((section) => shelfOf(section) ?? []),
   });
+}
+
+/** A row of cards, or null for a section that is not one or holds nothing we can open. */
+function shelfOf(section: RawSection): CardShelf | null {
+  if (section.type !== "MusicCarouselShelf") return null;
+  const title = text(section.title) ?? text(section.header?.title) ?? "";
+  const cards = (section.contents ?? [])
+    .map((card) => toCard(card as RawCard))
+    .filter((card): card is BrowseCard => card !== null);
+  // A shelf of videos has no card kind we can open; it drops out here.
+  if (cards.length === 0) return null;
+  return { title, cards, more: discographyOf(section.header?.more_content?.endpoint) };
+}
+
+/** Where a shelf's "More" leads, when that is the artist's discography. */
+function discographyOf(endpoint: RawEndpoint | null | undefined): CardShelf["more"] {
+  const id = browseId(endpoint);
+  if (!id?.startsWith(DISCOGRAPHY_PREFIX)) return null;
+  const params = endpoint?.payload?.params;
+  return { browseId: id, params: typeof params === "string" && params ? params : null };
+}
+
+/** An artist's discography page is their channel id behind this prefix. */
+const DISCOGRAPHY_PREFIX = "MPAD";
+
+/**
+ * An artist's releases as their discography page lists them: what a shelf's
+ * "More" opens, every album or every single, newest first. `params` picks
+ * which; with none, both. Bounded like the library lists.
+ */
+export async function getDiscography(
+  youtube: Innertube,
+  id: string,
+  params: string | null,
+): Promise<BrowseCard[]> {
+  const first = await youtube.actions.execute("/browse", {
+    browseId: id,
+    ...(params ? { params: decodeURIComponent(params) } : {}),
+    client: "YTMUSIC",
+    parse: true,
+  });
+  const list = listIn(first.contents_memo?.getType(YTNodes.Grid, YTNodes.MusicShelf));
+  return cardsOf(await rowsAfter(youtube, list), "album");
 }
 
 /** The rest of a long playlist, a page of rows at a time. */
@@ -298,10 +357,10 @@ export function artistFrom(
   const header = raw.header ?? {};
   let topSongs: Track[] = [];
   let topSongsPlaylistId: string | null = null;
-  const shelves: ArtistPage["shelves"] = [];
+  const shelves: CardShelf[] = [];
+  let library: BrowseCard[] = [];
 
   for (const section of raw.sections ?? []) {
-    const title = text(section.title) ?? text(section.header?.title) ?? "";
     if (section.type === "MusicShelf" && topSongs.length === 0) {
       topSongs = (section.contents ?? [])
         .map((row) => toTrack(row as RawSong))
@@ -310,12 +369,10 @@ export function artistFrom(
       topSongsPlaylistId = more ? playlistIdFromBrowseId(more) : null;
       continue;
     }
-    if (section.type !== "MusicCarouselShelf") continue;
-    const cards = (section.contents ?? [])
-      .map((card) => toCard(card as RawCard))
-      .filter((card): card is BrowseCard => card !== null);
-    // A shelf of videos has no card kind we can open; it drops out here.
-    if (cards.length > 0) shelves.push({ title, cards });
+    const shelf = shelfOf(section);
+    if (shelf === null) continue;
+    if (isLibraryShelf(section, shelf)) library = shelf.cards;
+    else shelves.push(shelf);
   }
 
   const thumbnails = headerThumbnails(header);
@@ -334,7 +391,19 @@ export function artistFrom(
         ? header.subscription_button.subscribed
         : null,
     shelves,
+    library,
   });
+}
+
+/**
+ * YouTube's "From your library" shelf, which "In your library" takes in. Its
+ * "More" opens the library-only artist page; the title is the fallback for
+ * when it has none.
+ */
+function isLibraryShelf(section: RawSection, shelf: CardShelf): boolean {
+  const more = browseId(section.header?.more_content?.endpoint);
+  if (more?.startsWith(`${LIBRARY_ARTIST_PREFIX}UC`)) return true;
+  return shelf.title.toLowerCase() === "from your library";
 }
 
 /**
@@ -391,8 +460,13 @@ async function libraryItems(
   sort?: string,
 ): Promise<{ items: unknown[]; sorts: string[]; sort: string | null }> {
   const first = await libraryFirst(youtube, page, sort);
-  const items = [...rowsOf(first.list)];
-  let token = first.list?.continuation ?? null;
+  return { items: await rowsAfter(youtube, first.list), sorts: first.sorts, sort: first.sort };
+}
+
+/** The rows of `list` and of every page after it, up to `MAX_LIBRARY_PAGES`. */
+async function rowsAfter(youtube: Innertube, list: RawList | undefined): Promise<unknown[]> {
+  const items = [...rowsOf(list)];
+  let token = list?.continuation ?? null;
   for (let pages = 1; token && pages < MAX_LIBRARY_PAGES; pages++) {
     const next = await youtube.actions.execute("/browse", {
       continuation: token,
@@ -403,7 +477,7 @@ async function libraryItems(
     items.push(...rowsOf(more));
     token = more?.continuation ?? null;
   }
-  return { items, sorts: first.sorts, sort: first.sort };
+  return items;
 }
 
 /**

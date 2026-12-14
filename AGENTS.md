@@ -16,7 +16,7 @@ How the built parts work, and why, is in `docs/`, one file per area. What is pla
 
 ## Test-driving the app
 
-To see a change, or take before and after screenshots, run the app from a recording. It needs no account and makes no YouTube requests, though artwork still loads from Google's image hosts. `pnpm --filter @ymusic/desktop dev:replay` serves it to a browser; `app:replay` runs the real app with its Rust core, which `drive` controls over WebDriver. See `docs/replay.md`, including what to do when a screen needs data the recording lacks.
+To see a change, or take before and after screenshots, run the app from a recording. It needs no account and makes no YouTube requests, though artwork still loads from Google's image hosts. `pnpm --filter @ymusic/desktop dev:replay` serves it to a browser; `app:replay` runs the real app with its Rust core, which `drive` controls over WebDriver. See `docs/replay.md`, including what to do when a screen needs data the recording lacks. For before and after screenshots, follow the `app-screenshots` skill.
 
 ## UI
 

@@ -6,6 +6,7 @@ import {
   IconFolderPlus,
   IconHeart,
   IconLibrary,
+  IconChartBar,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconPlaylist,
@@ -29,6 +30,7 @@ import { folderName } from "./useLocalLibrary.ts";
 import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 
 const LIBRARY: View = { kind: "library", id: "" };
+const RECAP: View = { kind: "recap", id: "" };
 
 interface Props {
   collapsed: boolean;
@@ -130,6 +132,14 @@ export function Sidebar(props: Props) {
           onClick={() => props.onNavigate(LIBRARY)}
           title="Library"
           art={<IconLibrary size={18} stroke={1.75} />}
+          plain
+        />
+        <Item
+          collapsed={collapsed}
+          active={props.current === viewKey(RECAP)}
+          onClick={() => props.onNavigate(RECAP)}
+          title="Recap"
+          art={<IconChartBar size={18} stroke={1.75} />}
           plain
         />
       </div>
@@ -320,6 +330,7 @@ function subjectOf(view: View): Subject | null {
   if (
     view.kind === "settings" ||
     view.kind === "library" ||
+    view.kind === "recap" ||
     view.kind === "discography" ||
     view.kind === "artist-library"
   ) {

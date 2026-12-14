@@ -210,8 +210,9 @@ function playlistEntry(card: BrowseCard, icon?: ReactNode): Entry {
   return {
     view: { kind: "playlist", id: card.id },
     title: card.title,
-    // YouTube's own subtitle names the owner; the source goes in front.
-    subtitle: card.subtitle ? `YouTube Music • ${card.subtitle}` : "YouTube Music",
+    // YouTube's own subtitle (owner, song count). Folders say "Folder", so
+    // naming the source here would only push those details out of view.
+    subtitle: card.subtitle || "Playlist",
     art: icon ?? (
       <Art
         thumbnails={card.thumbnails}

@@ -39,9 +39,9 @@ import {
 import { EditRadio } from "./RadioChips.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { useArtistLibrary } from "./useArtistLibrary.ts";
-import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
 import {
+  discographyOptions,
   useBrowse,
   type ArtistLibraryView,
   type DiscographyView,
@@ -171,10 +171,18 @@ function Album({
         onOpen={actions.onOpen}
         hideAlbum
       />
-      {page.shelves.length > 0 && <div className="mt-6" />}
-      {page.shelves.map((shelf) => (
-        <Shelf key={shelf.title} title={shelf.title} cards={shelf.cards} onOpen={actions.onOpen} />
-      ))}
+      {page.shelves.length > 0 && (
+        <div className="mt-6">
+          {page.shelves.map((shelf) => (
+            <Shelf
+              key={shelf.title}
+              title={shelf.title}
+              cards={shelf.cards}
+              onOpen={actions.onOpen}
+            />
+          ))}
+        </div>
+      )}
     </>
   );
 }
@@ -438,8 +446,9 @@ function InYourLibrary({
   const { tracks, loading } = useArtistLibrary(account, id, name, local);
   // Nothing until there is something to show: most artists have no songs in
   // the library, and a heading over placeholders that then goes would move
-  // the shelves under the pointer.
-  if (tracks.length === 0 && cards.length === 0) return null;
+  // the shelves under the pointer. Cards alone wait for the account's songs
+  // too, since those bring the subheadings above the cards.
+  if (tracks.length === 0 && (cards.length === 0 || loading)) return null;
   return (
     <section className="mb-6">
       <ShelfHeader
@@ -461,11 +470,7 @@ function InYourLibrary({
       {cards.length > 0 && (
         <>
           {tracks.length > 0 && <SubHeading>Albums and playlists</SubHeading>}
-          <div className="flex gap-4 overflow-x-auto px-3 pb-2">
-            {cards.map((card) => (
-              <Card key={`${card.kind}:${card.id}`} card={card} onOpen={actions.onOpen} />
-            ))}
-          </div>
+          <CardRow cards={cards} onOpen={actions.onOpen} />
         </>
       )}
       {tracks.length > 0 && cards.length > 0 && <SubHeading className="mt-4">Songs</SubHeading>}
@@ -581,8 +586,8 @@ export function ArtistLibraryPage({
 
 /**
  * An artist's albums or singles in full, as a grid: what a shelf's Show all
- * opens. Kept for the run like a browse page; a failed load asks again on the
- * next visit.
+ * opens. Kept for the run like a browse page (`discographyOptions`); a failed
+ * load asks again on the next visit.
  */
 export function DiscographyPage({
   view,
@@ -591,10 +596,7 @@ export function DiscographyPage({
   view: DiscographyView;
   onOpen: (route: Route) => void;
 }) {
-  const { data, error, isPending } = useQuery({
-    queryKey: ["discography", view.id, view.params],
-    queryFn: () => engine.discography(view.id, view.params),
-  });
+  const { data, error, isPending } = useQuery(discographyOptions(view));
   return (
     <div className="px-3 pt-2">
       <p className="text-sm text-muted-foreground">{view.artist}</p>
@@ -610,6 +612,10 @@ export function DiscographyPage({
           <p className="text-sm">Could not open this page</p>
           <p className="text-xs text-muted-foreground">{errorMessage(error)}</p>
         </div>
+      ) : data.length === 0 ? (
+        <p className="px-8 py-24 text-center text-sm text-muted-foreground">
+          YouTube returned nothing for this list
+        </p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-6">
           {data.map((card) => (
@@ -766,12 +772,18 @@ export function Shelf({
   return (
     <section className="mb-6">
       <ShelfHeader title={title} action={action} />
-      <div className="flex gap-4 overflow-x-auto px-3 pb-2">
-        {cards.map((card) => (
-          <Card key={`${card.kind}:${card.id}`} card={card} onOpen={onOpen} />
-        ))}
-      </div>
+      <CardRow cards={cards} onOpen={onOpen} />
     </section>
+  );
+}
+
+function CardRow({ cards, onOpen }: { cards: BrowseCard[]; onOpen: (route: Route) => void }) {
+  return (
+    <div className="flex gap-4 overflow-x-auto px-3 pb-2">
+      {cards.map((card) => (
+        <Card key={`${card.kind}:${card.id}`} card={card} onOpen={onOpen} />
+      ))}
+    </div>
   );
 }
 

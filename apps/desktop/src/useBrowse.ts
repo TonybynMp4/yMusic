@@ -129,15 +129,29 @@ function browseOptions(route: Route) {
   });
 }
 
+/** Discographies, kept for the run like pages and capped the same way. */
+capQueries(["discography"], CACHE_LIMIT);
+
+export function discographyOptions(view: DiscographyView) {
+  return queryOptions({
+    queryKey: ["discography", view.id, view.params] as const,
+    queryFn: () => engine.discography(view.id, view.params),
+    // Dropped by `capQueries`, not by time.
+    gcTime: Infinity,
+  });
+}
+
 /**
- * Forgets every page nothing shows or follows, so the next visit fetches it
- * again.
+ * Forgets every page and discography nothing shows or follows, so the next
+ * visit fetches it again.
  */
 export function clearBrowseCache(): void {
-  queryClient.removeQueries({
-    queryKey: ["browse"],
-    predicate: (query) => query.getObserversCount() === 0,
-  });
+  for (const queryKey of [["browse"], ["discography"]]) {
+    queryClient.removeQueries({
+      queryKey,
+      predicate: (query) => query.getObserversCount() === 0,
+    });
+  }
 }
 
 async function load(route: Route): Promise<Loaded> {

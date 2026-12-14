@@ -63,6 +63,8 @@ export interface EngineWorkerApi {
   radioArtist: YouTubeEngine["radioArtist"];
   radioChips: YouTubeEngine["radioChips"];
   radioCover: YouTubeEngine["radioCover"];
+  shuffle: YouTubeEngine["shuffle"];
+  shuffleMore: YouTubeEngine["shuffleMore"];
   setSaved: YouTubeEngine["setSaved"];
   setSubscribed: YouTubeEngine["setSubscribed"];
   playlistTargets: YouTubeEngine["playlistTargets"];

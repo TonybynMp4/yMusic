@@ -24,8 +24,8 @@ function heard(play: Play): number {
  * Keeps every song heard in the listening history on this device, YouTube or
  * local, which is what Recap reads. A play starts at the song's first moment
  * playing and is written when it ends: another song, the end of the queue, or
- * the app closing. Only the time actually heard is sent, and Rust keeps the
- * play when that is enough to count as a listen. While `enabled` is off no new play starts.
+ * the app closing. Only the time actually heard is sent, and Rust decides
+ * whether that is enough to count as a listen. While `enabled` is off no new play starts.
  */
 export function useListenLog(
   track: Track | null,

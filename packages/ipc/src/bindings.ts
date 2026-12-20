@@ -459,14 +459,17 @@ export type QueuePosition = {
 };
 
 export type Recap = {
+	/**  Every play adds to the time, even one too short to count. */
 	listenedMs: number,
+	/**  Plays long enough to count, by `counts`. */
 	listens: number,
+	/**  Songs and artists with a play that counts, as in the top lists. */
 	songs: number,
 	artists: number,
 	topSongs: RecapSong[],
 	topArtists: RecapArtist[],
 	topAlbums: RecapAlbum[],
-	/**  Only the days with a listen, oldest first. */
+	/**  Only the days with something heard, oldest first. */
 	days: RecapDay[],
 	/**  Time listened in each hour of the day, midnight first. */
 	hours: number[],

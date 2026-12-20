@@ -61,16 +61,27 @@ fn youtube_and_local_songs_both_count() {
 }
 
 #[test]
-fn a_skip_is_not_kept() {
+fn a_skip_adds_time_but_not_a_listen() {
     let history = History::open_in_memory().unwrap();
-    let skipped = song("yt:skip", "Skipped", ("Someone", None), None);
+    let skipped = song("yt:skip", "Skipped", ("Someone", None), Some("Record"));
     history.record(&listen(&skipped, DAY, 10_000)).unwrap();
+    // Nothing heard at all is not kept.
     history.record(&listen(&skipped, DAY, 0)).unwrap();
 
     let recap = history.recap(&all_time()).unwrap();
     assert_eq!(recap.listens, 0);
-    assert_eq!(recap.listened_ms, 0);
-    assert_eq!(recap.first_listen_at, None);
+    assert_eq!(recap.songs, 0);
+    assert_eq!(recap.artists, 0);
+    assert_eq!(recap.listened_ms, 10_000);
+    assert!(recap.top_songs.is_empty());
+    assert!(recap.top_artists.is_empty());
+    assert!(recap.top_albums.is_empty());
+
+    // Once the song is heard properly, the skip's time is part of its total.
+    history.record(&listen(&skipped, DAY, 150_000)).unwrap();
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!(recap.top_songs[0].listens, 1);
+    assert_eq!(recap.top_songs[0].listened_ms, 160_000);
 }
 
 #[test]

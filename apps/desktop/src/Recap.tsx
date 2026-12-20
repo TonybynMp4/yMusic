@@ -94,7 +94,7 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
         <Empty text="Recap could not be read. The log has the details." />
       ) : data === undefined ? (
         <Loading />
-      ) : data.listens === 0 ? (
+      ) : data.listens === 0 && data.listenedMs === 0 ? (
         <Empty
           text={`Nothing heard ${period.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
         />

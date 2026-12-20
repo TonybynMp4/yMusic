@@ -12,9 +12,9 @@ The account's history is fed by `useWatchHistory`, keyed by the queue's track id
 
 ## Recording a listen
 
-`useListenLog` runs beside `useWatchHistory` in `usePlayer`. A play starts at the song's first moment playing. It ends when another song takes over, the queue ends, or the window closes. Then the hook sends `history_record` with the song, when the play started, and the time heard. The time heard comes from `Listened` in `@ymusic/core`, the same tracker YouTube's watch-time reports use, so seeks and pauses don't add to it.
+`useListenLog` runs beside `useWatchHistory` in `usePlayer`. A play starts at the song's first moment playing. It ends when another song takes over, the queue ends, or the window closes. Then the hook sends `history_record` with the song, when the play started, and the time heard. The time heard comes from `Listened` in `@ymusic/core`, the same tracker YouTube's watch-time reports use, so seeks and pauses don't add to it. A play with nothing heard is dropped.
 
-Rust keeps a play only if it counts as a listen (`history::counts`), and drops the rest. The rule is a scrobbler's: half the song or four minutes, whichever comes first. A song shorter than a minute needs thirty seconds, and one shorter than thirty seconds needs nine tenths of it. With no known length, thirty seconds. So a skip leaves no trace in Recap, in plays or in minutes. YouTube still gets told about it, as it would from its own player.
+Rust decides whether a play counts as a listen when it stores it (`history::counts`). The rule is a scrobbler's: half the song or four minutes, whichever comes first. A song shorter than a minute needs thirty seconds, and one shorter than thirty seconds needs nine tenths of it. With no known length, thirty seconds. Every play is kept, with the answer in `counted`. A skip adds its time to the minutes listened, but not to plays or the top lists. Keeping skips costs little (under 12 MB over five years at 500 songs a day), and one never stored could not be brought back for a "most skipped" list or a different rule.
 
 The **Listening history on this device** setting turns recording off. A play already underway still gets written when it ends, as with Pause watch history. **Clear listening history** deletes every row and leaves nothing readable on disk: `secure_delete` overwrites the rows, and the write-ahead log is emptied. The button needs a second click within four seconds.
 
@@ -28,8 +28,8 @@ The migrations are a dozen lines, written by hand rather than with `rusqlite_mig
 
 Five tables:
 
-- `listens` has one row per listen: the song, when it started, the time heard and the UTC offset at the time.
-- `songs`, keyed by track id, has the title, album and length.
+- `listens` has one row per play: the song, when it started, the time heard, the UTC offset at the time, and whether it counted.
+- `songs` has the track id, title, album and length. Plays point at its row number, so the track id is stored once.
 - `albums` has the title, YouTube's browse id if any, the artist and the cover.
 - `artists` has the name and, if any, the channel id.
 - `song_artists` links each song to its artists, in order.
@@ -42,13 +42,13 @@ An artist or album heard both on YouTube and from local files is one row, whiche
 
 A cover is one URL, the largest, and it belongs to the album. `songs.cover` is only filled for a song with no album, such as a music video. The images themselves live in the image cache and the local art cache, not here.
 
-Each listen updates the rows it touches, so a title fixed on YouTube shows fixed. Some YouTube lists leave a song's album out, and in that case the album already known stays.
+Each play updates the rows it touches, so a title fixed on YouTube shows fixed. Some YouTube lists leave a song's album out, and in that case the album already known stays.
 
 The length is kept because a song played from Recap goes back in the queue with it.
 
 ## The Recap page
 
-Recap opens from the account menu, as on YouTube Music, signed in or not: it reads only this device's history. Its chips pick the last 7 days, the last 30 (the default), each calendar year since the first listen, or all time. `recap.ts` turns the chip into a range in local time. Rust buckets days and hours by the UTC offset saved with each listen. That keeps a song heard at 8 in the morning at 8, across daylight saving and travel.
+Recap opens from the account menu, as on YouTube Music, signed in or not: it reads only this device's history. Its chips pick the last 7 days, the last 30 (the default), each calendar year since the first listen, or all time. `recap.ts` turns the chip into a range in local time. Rust buckets days and hours by the UTC offset saved with each play. That keeps a song heard at 8 in the morning at 8, across daylight saving and travel.
 
 `history_recap` returns, for the range:
 
@@ -57,6 +57,8 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 - Time heard per day, and per hour of the day.
 
 Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page. The chart shows a bar a day for the day ranges, a month for a year, and a year for all time.
+
+The query adds the range's plays up per song once, into a temporary table, and builds every total and top list from that. Titles, artists and covers are only looked up for the songs that make a list. Reading the plays again for each list took about 14 times as long on a year of 500 songs a day.
 
 Recording a listen invalidates the `recap` query, so an open Recap page picks up the song that just ended.
 

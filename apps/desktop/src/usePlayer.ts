@@ -211,7 +211,7 @@ export function usePlayer(
     return from?.ids.has(id) ? from.playlistId : null;
   }, []);
   useWatchHistory(trackId, state.status, position, settings.pauseWatchHistory, playlistOf);
-  useListenLog(track, state.status, position, settings.keepListeningHistory);
+  useListenLog(track, state.status, state.durationMs, position, settings.keepListeningHistory);
 
   /**
    * Which track we last asked mpv to load. Without it, any re-render that

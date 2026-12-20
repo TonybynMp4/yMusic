@@ -66,15 +66,21 @@ afterEach(() => {
 });
 
 describe("useListenLog", () => {
+  interface Props {
+    track: Track | null;
+    status: PlaybackStatus;
+    durationMs?: number | null;
+  }
+
   function render(enabled = true) {
     const position = positions();
-    const initialProps: { track: Track | null; status: PlaybackStatus } = {
+    const initialProps: Props = {
       track: song("local:a"),
       status: "loading",
     };
     const view = renderHook(
-      ({ track, status }: { track: Track | null; status: PlaybackStatus }) =>
-        useListenLog(track, status, position, enabled),
+      ({ track, status, durationMs = null }: Props) =>
+        useListenLog(track, status, durationMs, position, enabled),
       { initialProps },
     );
     return { position, ...view };
@@ -119,6 +125,16 @@ describe("useListenLog", () => {
     expect(historyRecord.mock.calls[2]![2]).toBe(24_000);
     const starts = new Set(historyRecord.mock.calls.map(([, startedAt]) => startedAt));
     expect(starts.size).toBe(1);
+  });
+
+  it("takes the length from the player when the song came without one", () => {
+    const { position, rerender } = render();
+    const track = { ...song("yt:a"), durationMs: null };
+    rerender({ track, status: "playing" });
+    rerender({ track, status: "playing", durationMs: 232_000 });
+    playTo(position, 40_000);
+    rerender({ track: song("yt:b"), status: "loading" });
+    expect(historyRecord.mock.calls[0]![0].durationMs).toBe(232_000);
   });
 
   it("records nothing while turned off", () => {

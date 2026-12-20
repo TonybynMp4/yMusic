@@ -11,6 +11,8 @@ const SAVE_EVERY_MS = 10_000;
 /** One play of one song, from its first moment playing to when it ends. */
 interface Play {
   track: Track;
+  /** From the player, for a song YouTube listed without its length. */
+  durationMs: number | null;
   startedAt: number;
   listened: Listened;
   /** The time heard so far, up to the last save. */
@@ -28,7 +30,8 @@ async function save(play: Play): Promise<void> {
   const more = play.listened.take().reduce((sum, [from, to]) => sum + (to - from), 0);
   if (more <= 0) return;
   play.heardMs += more;
-  await historyRecord(play.track, play.startedAt, play.heardMs).catch(logFailure);
+  const track = { ...play.track, durationMs: play.track.durationMs ?? play.durationMs };
+  await historyRecord(track, play.startedAt, play.heardMs).catch(logFailure);
 }
 
 /**
@@ -37,12 +40,14 @@ async function save(play: Play): Promise<void> {
  * playing and ends with another song, the end of the queue, or the app
  * closing. It is saved as it goes, because a quit from the tray ends the page
  * with no warning. Only the time actually heard is sent, and Rust decides
- * whether that is enough to count as a listen. While `enabled` is off no new
+ * whether that is enough to count as a listen. Search results come without a
+ * length, which that depends on, so `durationMs` is the one the player found. While `enabled` is off no new
  * play starts.
  */
 export function useListenLog(
   track: Track | null,
   status: PlaybackStatus,
+  durationMs: number | null,
   position: PositionStore,
   enabled: boolean,
 ): void {
@@ -68,7 +73,9 @@ export function useListenLog(
     if (track === null) return;
     if (play.current) {
       // The same song, perhaps with fuller details than when it started.
+      // The first length is kept: a later one may already be the next song's.
       play.current.track = track;
+      play.current.durationMs ??= durationMs;
       if (status === "paused") {
         play.current.listened.pause();
         void save(play.current);
@@ -79,13 +86,14 @@ export function useListenLog(
       const now = Date.now();
       play.current = {
         track,
+        durationMs,
         startedAt: now,
         listened: new Listened(),
         heardMs: 0,
         nextSaveAt: now + SAVE_EVERY_MS,
       };
     }
-  }, [track, trackId, status, enabled, finish]);
+  }, [track, trackId, status, durationMs, enabled, finish]);
 
   useEffect(
     () =>

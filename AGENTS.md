@@ -11,7 +11,7 @@ How the built parts work, and why, is in `docs/`, one file per area. What is pla
 
 ## Pull requests
 
-Use the `pull-request` skill (`.claude/skills/pull-request/SKILL.md`) before opening, updating or finishing a PR. It covers the description, diagrams, screenshots and GitHub PR artifacts. A PR that changes the UI stays a draft until it has before and after screenshots, or says why there are none.
+Use the `pull-request` skill (`.claude/skills/pull-request/SKILL.md`) before opening, updating or finishing a PR. It covers the description, diagrams, screenshots and GitHub PR artifacts. A PR that changes the UI stays a draft until it has before and after screenshots, or says why they can't be taken.
 
 ## Formatting
 

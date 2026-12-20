@@ -31,7 +31,7 @@ size or memory change, add the table described under Benchmarks in
 change best, with main and this branch in the same state. Put the other states,
 themes and recordings in a "ui-walkthrough" artifact (the Artifacts tab), say
 so here, and repeat them below the table in a collapsed <details> block as a
-backup. With nothing to see, replace the table with the reason. -->
+backup. Delete this section when the change has nothing to see. -->
 
 | Before | After |
 | ------ | ----- |

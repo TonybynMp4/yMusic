@@ -14,7 +14,7 @@ PR artifacts are Markdown or HTML documents in a pull request's Artifacts tab. T
 1. If the PR changes the UI or will have an artifact, open it as a draft, because an artifact needs a PR to attach to. Open any other PR ready for review.
 2. For a visible change, take the screenshots, put the main pair in the description and publish the rest as `ui-walkthrough`. Repeat the rest in the description as a backup, collapsed in a `<details>` block.
 3. For a performance or memory change, put the results table in the description and publish the runs as `benchmark`.
-4. Before marking the PR ready, check that the artifacts describe the current head commit. A PR that changes the UI stays a draft until it has screenshots, or a sentence under Screenshots saying why there are none. "Not attached yet" is not a reason.
+4. Before marking the PR ready, check that the artifacts describe the current head commit. A PR that changes the UI stays a draft until it has screenshots, or a sentence under Screenshots saying why they can't be taken. "Not attached yet" is not a reason.
 
 ## Diagrams
 
@@ -27,6 +27,8 @@ Add one to the Change section when the change isn't visible in the app and a pic
 Keep to one idea and about 10 nodes per diagram. Skip it for small fixes, refactors that keep behaviour, dependency bumps, docs-only changes, and anything where it would repeat the diff.
 
 ## Screenshots
+
+Delete this section from the description when the change has nothing to see in the app. Don't leave it empty or write that there are no screenshots.
 
 - Capture `main` and the branch in the same state: same song, same window size, both playing or both paused. Explain any difference that comes from the data and not from the change.
 - Cover the states the change is about, such as hover, disabled, loading, error and narrow windows. Capture light and dark when colours or contrast change.

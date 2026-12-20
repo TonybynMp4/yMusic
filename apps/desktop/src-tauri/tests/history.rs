@@ -256,3 +256,65 @@ fn the_history_survives_a_restart_and_clears() {
     drop(history);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_song_its_video_and_a_local_copy_are_one_song() {
+    let history = History::open_in_memory().unwrap();
+    let band = ("Band", Some("UCband"));
+    let with_cover = |song: HeardSong, cover: &str| HeardSong {
+        cover: Some(cover.into()),
+        ..song
+    };
+    let video = with_cover(
+        song("yt:video", "Band - Tune (Official Video)", band, None),
+        "still",
+    );
+    let audio = with_cover(song("yt:song", "Tune", band, Some("Record")), "sleeve");
+    let local = song("local:1", "tune", ("band", None), Some("Record"));
+    let live = song("yt:live", "Tune (Live)", band, Some("Record"));
+    let cover = song("yt:other", "Tune", ("Others", Some("UCothers")), None);
+    // The video is heard most, but the song is the one with an album.
+    for (i, heard) in [
+        &video, &video, &video, &audio, &audio, &local, &live, &cover,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = DAY + i as i64 * 10 * MINUTE;
+        history.record(&listen(heard, at, 200_000)).unwrap();
+    }
+
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!(recap.listens, 8);
+    assert_eq!(recap.songs, 3);
+    let top = &recap.top_songs[0];
+    assert_eq!(top.song.id, "yt:song");
+    assert_eq!(top.listens, 6);
+    assert_eq!(top.listened_ms, 1_200_000);
+    // The video's plays go to the album, and the artist shows its art.
+    assert_eq!(recap.top_albums[0].listens, 7);
+    assert_eq!(recap.top_artists[0].listens, 7);
+    assert_eq!(recap.top_artists[0].cover.as_deref(), Some("sleeve"));
+
+    // With only the video heard, it stands for itself.
+    let recap = history
+        .recap(&RecapRange {
+            to: DAY + 25 * MINUTE,
+            ..all_time()
+        })
+        .unwrap();
+    assert_eq!(recap.top_songs[0].song.id, "yt:video");
+    assert!(recap.top_albums.is_empty());
+}
+
+#[test]
+fn songs_with_no_artist_stay_apart() {
+    let history = History::open_in_memory().unwrap();
+    for (i, id) in ["local:1", "local:2"].into_iter().enumerate() {
+        let mut untagged = song(id, "Track 01", ("", None), None);
+        untagged.artists.clear();
+        let at = DAY + i as i64 * 10 * MINUTE;
+        history.record(&listen(&untagged, at, 200_000)).unwrap();
+    }
+    assert_eq!(history.recap(&all_time()).unwrap().songs, 2);
+}

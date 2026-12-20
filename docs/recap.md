@@ -38,7 +38,7 @@ Times are stored in whole seconds. The rest of the app counts in milliseconds, a
 
 Two artists are the same one when their channel ids match, or their names (case ignored) when there is no channel. Albums match on browse id, or on title and artist for local files. Unique indexes on those keys enforce it.
 
-An artist or album heard both on YouTube and from local files is one row, whichever came first. The local copy has no YouTube id, so it is matched by name (by title and artist for an album), and the row gets the id once YouTube supplies it. If two channels share a name, the local files stay apart from both. The song itself still counts as two, until links exist.
+An artist or album heard both on YouTube and from local files is one row, whichever came first. The local copy has no YouTube id, so it is matched by name (by title and artist for an album), and the row gets the id once YouTube supplies it. If two channels share a name, the local files stay apart from both.
 
 A cover is one URL, the largest, and it belongs to the album. `songs.cover` is only filled for a song with no album, such as a music video. The images themselves live in the image cache and the local art cache, not here.
 
@@ -59,6 +59,14 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page. The chart shows a bar a day for the day ranges, a month for a year, and a year for all time.
 
 The query adds the range's plays up per song once, into a temporary table, and builds every total and top list from that. Titles, artists and covers are only looked up for the songs that make a list. Reading the plays again for each list took about 14 times as long on a year of 500 songs a day.
+
+### One song, several ids
+
+YouTube Music has one id for a song and another for its official video, and a local copy has its own. Plays are stored under the id that played, but Recap adds them up as one song when the title and the main artist match. The row shows the version that has an album, then the most played, and its album gets all the plays. The match is made on each read, so nothing stored depends on it and a better rule applies to old plays too.
+
+`history/title.rs` compares titles without case, the artist in front ("Daft Punk - "), guest credits ("feat.") and labels such as "(Official Video)" or "(Audio)". Anything else in brackets names another recording and keeps it apart: "(Live)", "(Remix)", "(2022 Remaster)". Of 211 official videos by 30 artists, checked in December 2026, 171 matched a song this way, and most of the rest were live versions, remixes and covers. The rule misses a title written differently on the two, such as "群青 - Gunjō" and "群青". It also adds up two recordings whose titles differ only by the guest, or not at all, such as an "Intro" on two albums.
+
+YouTube does link the two itself, as the `counterpart` of a row in the up-next panel, but only for signed-in accounts. Signed out, no reply carries the link, so the rule doesn't depend on it.
 
 The history commands run off the main thread, so a long read or a clear never freezes the window. The end of a play invalidates the `recap` query, so an open Recap page picks up the song that just ended.
 

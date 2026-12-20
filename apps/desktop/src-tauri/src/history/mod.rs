@@ -8,11 +8,13 @@
 //! drops and rescans; this is user data, so it migrates (see `schema.rs`).
 
 mod schema;
+mod title;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -180,6 +182,15 @@ impl History {
 
     fn from_connection(mut conn: Connection) -> Result<Self> {
         schema::migrate(&mut conn)?;
+        conn.create_scalar_function(
+            "title_key",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                let artist = ctx.get::<Option<String>>(1)?.unwrap_or_default();
+                Ok(title::title_key(&ctx.get::<String>(0)?, &artist))
+            },
+        )?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -269,6 +280,12 @@ impl History {
     /// Everything Recap shows for `range`. The plays are added up per song once,
     /// and every total and top list is built from that: there are far fewer
     /// songs than plays, and only the songs that make a list are looked up.
+    ///
+    /// Songs with the same title and main artist are one song here, so a song,
+    /// its video and a local copy add up. `heard.shown` is the one that stands
+    /// for them: one with an album if any, then the most played. It is worked
+    /// out on every read, so the plays keep their own ids and a better rule in
+    /// `title_key` applies to the whole history.
     pub fn recap(&self, range: &RecapRange) -> Result<Recap> {
         let conn = self.conn();
         let (from, to) = (range.from / 1000, range.to / 1000);
@@ -276,16 +293,24 @@ impl History {
 
         conn.execute_batch(
             "DROP TABLE IF EXISTS temp.heard;
-             CREATE TEMP TABLE heard (song INTEGER PRIMARY KEY, n INTEGER, s INTEGER);",
+             CREATE TEMP TABLE heard (
+               song INTEGER PRIMARY KEY, n INTEGER, s INTEGER, shown INTEGER);",
         )?;
         conn.execute(
-            "INSERT INTO heard SELECT song, SUM(counted), SUM(listened_s) FROM listens
-             WHERE started_at >= ?1 AND started_at < ?2 GROUP BY song",
+            "INSERT INTO heard SELECT h.song, h.n, h.s, FIRST_VALUE(h.song) OVER (
+               PARTITION BY COALESCE(ar.id, -s.id), title_key(s.title, ar.name)
+               ORDER BY s.album IS NULL, h.n DESC, h.s DESC, h.song)
+             FROM (SELECT song, SUM(counted) AS n, SUM(listened_s) AS s FROM listens
+                   WHERE started_at >= ?1 AND started_at < ?2 GROUP BY song) h
+               JOIN songs s ON s.id = h.song
+               LEFT JOIN song_artists sa ON sa.song = h.song AND sa.position = 0
+               LEFT JOIN artists ar ON ar.id = sa.artist",
             [from, to],
         )?;
 
         let (listened_ms, listens, songs): (i64, u32, u32) = conn.query_row(
-            "SELECT COALESCE(SUM(s), 0) * 1000, COALESCE(SUM(n), 0), COUNT(*) FILTER (WHERE n > 0)
+            "SELECT COALESCE(SUM(s), 0) * 1000, COALESCE(SUM(n), 0),
+               COUNT(DISTINCT shown) FILTER (WHERE n > 0)
              FROM heard",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -301,7 +326,9 @@ impl History {
             .prepare(
                 "SELECT s.id, s.track_id, s.title, al.title, al.browse_id, s.duration_s * 1000,
                    COALESCE(al.cover, s.cover), h.n, h.s * 1000
-                 FROM (SELECT * FROM heard WHERE n > 0 ORDER BY n DESC, s DESC, song LIMIT ?1) h
+                 FROM (SELECT shown AS song, SUM(n) AS n, SUM(s) AS s FROM heard
+                       GROUP BY shown HAVING SUM(n) > 0
+                       ORDER BY n DESC, s DESC, song LIMIT ?1) h
                    JOIN songs s ON s.id = h.song LEFT JOIN albums al ON al.id = s.album
                  ORDER BY h.n DESC, h.s DESC, h.song",
             )?
@@ -366,7 +393,7 @@ impl History {
         let mut cover_of_artist = conn.prepare(
             "SELECT COALESCE(al.cover, s.cover) AS art
              FROM song_artists sa JOIN heard h ON h.song = sa.song
-               JOIN songs s ON s.id = sa.song LEFT JOIN albums al ON al.id = s.album
+               JOIN songs s ON s.id = h.shown LEFT JOIN albums al ON al.id = s.album
              WHERE sa.artist = ?1 AND art IS NOT NULL
              ORDER BY h.n DESC, h.s DESC, h.song LIMIT 1",
         )?;
@@ -381,7 +408,7 @@ impl History {
             .prepare(
                 "SELECT al.title, al.browse_id, ar.name, al.cover, t.n, t.s * 1000
                  FROM (SELECT s.album, SUM(h.n) AS n, SUM(h.s) AS s
-                       FROM heard h JOIN songs s ON s.id = h.song
+                       FROM heard h JOIN songs s ON s.id = h.shown
                        WHERE s.album IS NOT NULL
                        GROUP BY s.album HAVING SUM(h.n) > 0
                        ORDER BY n DESC, s DESC, s.album LIMIT ?1) t

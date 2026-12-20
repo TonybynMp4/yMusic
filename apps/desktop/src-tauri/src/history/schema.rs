@@ -11,7 +11,7 @@ const MIGRATIONS: &[&str] = &[
     // 1: songs, their artists and albums as last heard, and one row per listen.
     // The unique indexes are what makes two artists or albums the same one: the
     // YouTube id when there is one, the name otherwise (with its artist, for an
-    // album). A song has its own cover only when it has no album to take it from.
+    // album). Times are in whole seconds. A song has its own cover only when it has no album to take it from.
     "CREATE TABLE artists (
         id         INTEGER PRIMARY KEY,
         channel_id TEXT,
@@ -31,7 +31,7 @@ const MIGRATIONS: &[&str] = &[
         id          TEXT PRIMARY KEY,
         title       TEXT NOT NULL,
         album       INTEGER REFERENCES albums (id),
-        duration_ms INTEGER,
+        duration_s  INTEGER,
         cover       TEXT
     );
     CREATE TABLE song_artists (
@@ -44,7 +44,7 @@ const MIGRATIONS: &[&str] = &[
         id          INTEGER PRIMARY KEY,
         song        TEXT NOT NULL REFERENCES songs (id),
         started_at  INTEGER NOT NULL,
-        listened_ms INTEGER NOT NULL
+        listened_s  INTEGER NOT NULL
     );
     CREATE INDEX listens_started_at ON listens (started_at);",
 ];

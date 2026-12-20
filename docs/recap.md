@@ -34,6 +34,8 @@ Five tables:
 - `artists` has the name and, if any, the channel id.
 - `song_artists` links each song to its artists, in order.
 
+Times are stored in whole seconds. The rest of the app counts in milliseconds, and `history/mod.rs` converts on the way in and out. Whether a play counts is decided before rounding.
+
 Two artists are the same one when their channel ids match, or their names (case ignored) when there is no channel. Albums match on browse id, or on title and artist for local files. Unique indexes on those keys enforce it.
 
 A cover is one URL, the largest, and it belongs to the album. `songs.cover` is only filled for a song with no album, such as a music video. The images themselves live in the image cache and the local art cache, not here.

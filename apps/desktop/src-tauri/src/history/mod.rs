@@ -148,6 +148,12 @@ pub fn counts(duration_ms: Option<u32>, listened_ms: u32) -> bool {
     listened_ms > 0 && listened_ms >= threshold
 }
 
+/// The app counts in milliseconds and the tables in whole seconds, which is all
+/// Recap needs. Only this module converts.
+fn to_seconds(ms: u32) -> u32 {
+    ms.saturating_add(500) / 1000
+}
+
 const IN_RANGE: &str = "l.started_at >= :from AND l.started_at < :to";
 
 pub struct History {
@@ -198,14 +204,20 @@ impl History {
         };
         // Some lists leave a song's album out, so one already known is kept.
         tx.execute(
-            "INSERT INTO songs (id, title, album, duration_ms, cover)
+            "INSERT INTO songs (id, title, album, duration_s, cover)
              VALUES (?1, ?2, ?3, ?4, CASE WHEN ?3 IS NULL THEN ?5 END)
              ON CONFLICT (id) DO UPDATE SET title = excluded.title,
                album = COALESCE(excluded.album, album),
-               duration_ms = COALESCE(excluded.duration_ms, duration_ms),
+               duration_s = COALESCE(excluded.duration_s, duration_s),
                cover = CASE WHEN COALESCE(excluded.album, album) IS NULL
                  THEN COALESCE(excluded.cover, cover) END",
-            params![song.id, song.title, album, song.duration_ms, song.cover],
+            params![
+                song.id,
+                song.title,
+                album,
+                song.duration_ms.map(to_seconds),
+                song.cover
+            ],
         )?;
         tx.execute("DELETE FROM song_artists WHERE song = ?1", [&song.id])?;
         for (position, artist) in artists.iter().enumerate() {
@@ -215,8 +227,12 @@ impl History {
             )?;
         }
         tx.execute(
-            "INSERT INTO listens (song, started_at, listened_ms) VALUES (?1, ?2, ?3)",
-            params![song.id, listen.started_at, listen.listened_ms],
+            "INSERT INTO listens (song, started_at, listened_s) VALUES (?1, ?2, ?3)",
+            params![
+                song.id,
+                listen.started_at / 1000,
+                to_seconds(listen.listened_ms)
+            ],
         )?;
         tx.commit()?;
         Ok(())
@@ -233,12 +249,13 @@ impl History {
 
     pub fn recap(&self, range: &RecapRange) -> Result<Recap> {
         let conn = self.conn();
-        let offset_ms = i64::from(range.utc_offset_minutes) * 60_000;
-        let bounds = rusqlite::named_params! { ":from": range.from, ":to": range.to };
+        let offset = i64::from(range.utc_offset_minutes) * 60;
+        let (from, to) = (range.from / 1000, range.to / 1000);
+        let bounds = rusqlite::named_params! { ":from": from, ":to": to };
 
         let (listened_ms, listens, songs): (i64, u32, u32) = conn.query_row(
             &format!(
-                "SELECT COALESCE(SUM(l.listened_ms), 0), COUNT(*), COUNT(DISTINCT l.song)
+                "SELECT COALESCE(SUM(l.listened_s) * 1000, 0), COUNT(*), COUNT(DISTINCT l.song)
                  FROM listens l WHERE {IN_RANGE}"
             ),
             bounds,
@@ -256,13 +273,13 @@ impl History {
         )?;
 
         let limited = rusqlite::named_params! {
-            ":from": range.from, ":to": range.to, ":limit": range.limit
+            ":from": from, ":to": to, ":limit": range.limit
         };
 
         let mut top_songs = conn
             .prepare(&format!(
-                "SELECT s.id, s.title, al.title, al.browse_id, s.duration_ms,
-                   COALESCE(al.cover, s.cover), COUNT(*) AS n, SUM(l.listened_ms) AS ms
+                "SELECT s.id, s.title, al.title, al.browse_id, s.duration_s * 1000,
+                   COALESCE(al.cover, s.cover), COUNT(*) AS n, SUM(l.listened_s) * 1000 AS ms
                  FROM listens l JOIN songs s ON s.id = l.song
                    LEFT JOIN albums al ON al.id = s.album
                  WHERE {IN_RANGE}
@@ -301,7 +318,7 @@ impl History {
 
         let mut top_artists = conn
             .prepare(&format!(
-                "SELECT ar.id, ar.name, ar.channel_id, COUNT(*) AS n, SUM(l.listened_ms) AS ms
+                "SELECT ar.id, ar.name, ar.channel_id, COUNT(*) AS n, SUM(l.listened_s) * 1000 AS ms
                  FROM listens l JOIN song_artists sa ON sa.song = l.song
                    JOIN artists ar ON ar.id = sa.artist
                  WHERE {IN_RANGE}
@@ -325,12 +342,12 @@ impl History {
              FROM listens l JOIN song_artists sa ON sa.song = l.song
                JOIN songs s ON s.id = l.song LEFT JOIN albums al ON al.id = s.album
              WHERE {IN_RANGE} AND sa.artist = :artist AND art IS NOT NULL
-             GROUP BY s.id ORDER BY COUNT(*) DESC, SUM(l.listened_ms) DESC LIMIT 1"
+             GROUP BY s.id ORDER BY COUNT(*) DESC, SUM(l.listened_s) * 1000 DESC LIMIT 1"
         ))?;
         for (id, artist) in &mut top_artists {
             artist.cover = cover_of_artist
                 .query_row(
-                    rusqlite::named_params! { ":from": range.from, ":to": range.to, ":artist": *id },
+                    rusqlite::named_params! { ":from": from, ":to": to, ":artist": *id },
                     |row| row.get(0),
                 )
                 .optional()?;
@@ -340,7 +357,7 @@ impl History {
         let top_albums = conn
             .prepare(&format!(
                 "SELECT al.title, al.browse_id, ar.name, al.cover,
-                   COUNT(*) AS n, SUM(l.listened_ms) AS ms
+                   COUNT(*) AS n, SUM(l.listened_s) * 1000 AS ms
                  FROM listens l JOIN songs s ON s.id = l.song JOIN albums al ON al.id = s.album
                    LEFT JOIN artists ar ON ar.id = al.artist
                  WHERE {IN_RANGE}
@@ -360,11 +377,11 @@ impl History {
 
         let days = conn
             .prepare(&format!(
-                "SELECT (l.started_at + :offset) / 86400000 AS d, SUM(l.listened_ms)
+                "SELECT (l.started_at + :offset) / 86400 AS d, SUM(l.listened_s) * 1000
                  FROM listens l WHERE {IN_RANGE} GROUP BY d ORDER BY d"
             ))?
             .query_map(
-                rusqlite::named_params! { ":from": range.from, ":to": range.to, ":offset": offset_ms },
+                rusqlite::named_params! { ":from": from, ":to": to, ":offset": offset },
                 |row| {
                     Ok(RecapDay {
                         day: row.get(0)?,
@@ -376,11 +393,11 @@ impl History {
 
         let mut hours = vec![0i64; 24];
         let mut by_hour = conn.prepare(&format!(
-            "SELECT ((l.started_at + :offset) / 3600000) % 24 AS h, SUM(l.listened_ms)
+            "SELECT ((l.started_at + :offset) / 3600) % 24 AS h, SUM(l.listened_s) * 1000
              FROM listens l WHERE {IN_RANGE} GROUP BY h"
         ))?;
         let rows = by_hour.query_map(
-            rusqlite::named_params! { ":from": range.from, ":to": range.to, ":offset": offset_ms },
+            rusqlite::named_params! { ":from": from, ":to": to, ":offset": offset },
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )?;
         for row in rows {
@@ -391,7 +408,9 @@ impl History {
         }
 
         let first_listen_at: Option<i64> =
-            conn.query_row("SELECT MIN(started_at) FROM listens", [], |row| row.get(0))?;
+            conn.query_row("SELECT MIN(started_at) * 1000 FROM listens", [], |row| {
+                row.get(0)
+            })?;
 
         Ok(Recap {
             listened_ms,

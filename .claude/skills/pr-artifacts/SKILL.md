@@ -1,6 +1,6 @@
 ---
 name: pr-artifacts
-description: Commands for publishing, listing and updating GitHub pull request artifacts (the Artifacts tab) with the gh-pr-artifact extension. Use when you need to publish or update one and don't already know the commands. Not for files uploaded by GitHub Actions.
+description: Commands for publishing, listing, reading and updating GitHub pull request artifacts (the Artifacts tab) with the gh-pr-artifact extension. Use when you need to publish, read or update one and don't already know the commands. Not for files uploaded by GitHub Actions.
 ---
 
 # PR artifact commands
@@ -29,6 +29,15 @@ gh pr-artifact publish <number> --name ui-walkthrough --body-file report.md \
 gh pr-artifact list <number>               # artifacts for the current head
 gh pr-artifact list <number> --commit all  # every artifact, whatever its commit
 ```
+
+## Read
+
+```sh
+gh pr-artifact view <number> <artifact number>                         # metadata and body
+gh pr-artifact view <number> <artifact number> --json body --jq .body  # the Markdown alone
+```
+
+`view` takes the number from `list`, not the name. Images and videos are links in the body: download them with `curl -L` to look at them.
 
 ## Move to another commit
 

@@ -11,7 +11,7 @@ How the built parts work, and why, is in `docs/`, one file per area. What is pla
 
 - Commit subjects and PR titles follow Conventional Commits (`feat: ...`, `fix: ...`). PRs are squashed, so the title becomes the release note: write it for someone reading what changed.
 - Prefer several small commits with no description over one with a long message. Explanations go in `docs/`.
-- Use the `pull-request` skill before opening, updating or finishing a PR. A PR that changes the UI stays a draft until it has before and after screenshots, or says why they can't be taken.
+- Use the `pull-request` skill before opening, updating, reviewing or finishing a PR. A PR that changes the UI stays a draft until it has before and after screenshots, or says why they can't be taken.
 - The pre-commit hook lints and formats staged files, but only in a worktree where `pnpm install` has run. It does not run typecheck, clippy or the tests. See `docs/git-hooks.md`.
 
 ## UI

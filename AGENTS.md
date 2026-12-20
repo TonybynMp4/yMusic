@@ -9,6 +9,10 @@ How the built parts work, and why, is in `docs/`, one file per area. What is pla
 - Never use emojis, anywhere: UI, copy, commits, docs, replies. In the UI, use a Tabler icon (`@tabler/icons-react`) or nothing at all, if an icon would be needed but tabler doesn't provide one appropriate, ask the user to choose an alternative.
 - Use the `unslop` skill whenever writing prose for a person to read: replies, plans, summaries, docs, commit messages, PR descriptions.
 
+## Pull requests
+
+Use the `pull-request` skill (`.claude/skills/pull-request/SKILL.md`) before opening, updating or finishing a PR. It covers the description, diagrams, screenshots and GitHub PR artifacts. A PR that changes the UI stays a draft until it has before and after screenshots, or says why there are none.
+
 ## Formatting
 
 oxfmt formats TypeScript, JSON, CSS and Markdown, with its settings in `.oxfmtrc.json`. Run `pnpm format` before committing: CI runs `pnpm format:check` and fails on any unformatted file. Rust goes through `cargo fmt`.

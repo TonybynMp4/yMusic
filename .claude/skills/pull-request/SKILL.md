@@ -31,9 +31,8 @@ Keep to one idea and about 10 nodes per diagram. Skip it for small fixes, refact
 - Capture `main` and the branch in the same state: same song, same window size, both playing or both paused. Explain any difference that comes from the data and not from the change.
 - Cover the states the change is about, such as hover, disabled, loading, error and narrow windows. Capture light and dark when colours or contrast change.
 - Record a short video when the change is about motion or timing, such as scrolling, dragging or transitions.
-- Crop to the component with a small margin, and look at every image before uploading it.
 - Blur names, email addresses, avatars and private playlists. The repository is public, so anything uploaded is too.
-- Name files `before-<surface>.png` and `after-<surface>.png`. Keep them outside the repository and never commit them.
+- Never commit screenshots or recordings.
 
 Skip the artifact and the collapsed block when the main pair shows the whole change.
 

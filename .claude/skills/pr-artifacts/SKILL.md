@@ -13,12 +13,15 @@ Write the report as Markdown, reference the images by relative path, and pass ea
 
 ```sh
 gh pr-artifact publish <number> --name ui-walkthrough --body-file report.md \
+  --commit <full id of the captured commit> \
   --attach ./before-sidebar.png --attach ./after-sidebar.png
 ```
 
-- Publishing under the same name adds a new version of your artifact. A new name adds a second artifact.
+- `--commit` defaults to the PR's head on GitHub, which can be newer than your checkout. Pass the commit you captured.
+- A name only finds your own artifacts. Publishing under the same name adds a new version of yours, and never touches one that another account published. Use the number from `list` to edit someone else's.
 - Only Markdown artifacts accept `--attach`, not HTML ones.
-- Images can be PNG, JPG, GIF, WebP or SVG up to 10 MB. Videos can be MP4, MOV or WebM up to 100 MB. One command takes up to 50 files.
+- Images can be PNG, JPG, GIF, WebP or SVG up to 10 MB. Videos can be MP4, MOV or WebM up to 100 MB, or 10 MB when the repository owner is on GitHub's free plan. One command takes up to 50 files.
+- Put a video reference, such as `![](./after.mp4)`, alone in its own paragraph. In a table or a sentence it becomes a link instead of a player.
 
 ## List
 

@@ -11,7 +11,7 @@ mod schema;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -160,8 +160,10 @@ fn to_seconds(ms: u32) -> u32 {
     ms.saturating_add(500) / 1000
 }
 
+/// Cheap to clone: every clone shares the one connection.
+#[derive(Clone)]
 pub struct History {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl History {
@@ -179,7 +181,7 @@ impl History {
     fn from_connection(mut conn: Connection) -> Result<Self> {
         schema::migrate(&mut conn)?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
@@ -190,7 +192,8 @@ impl History {
     }
 
     /// Keeps a play, marked with whether it `counts` as a listen. One with
-    /// nothing heard is dropped.
+    /// nothing heard is dropped. A play is sent again as more of it is heard,
+    /// so one already kept takes the longer time, in whatever order they land.
     pub fn record(&self, listen: &Listen) -> Result<()> {
         let song = &listen.song;
         if listen.listened_ms == 0 {
@@ -235,7 +238,10 @@ impl History {
         }
         tx.execute(
             "INSERT INTO listens (song, started_at, listened_s, utc_offset_minutes, counted)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (started_at, song) DO UPDATE SET
+               listened_s = MAX(listened_s, excluded.listened_s),
+               counted = MAX(counted, excluded.counted)",
             params![
                 song_id,
                 listen.started_at / 1000,

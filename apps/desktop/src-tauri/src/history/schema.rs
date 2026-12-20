@@ -53,7 +53,7 @@ const MIGRATIONS: &[&str] = &[
         utc_offset_minutes INTEGER NOT NULL,
         counted     INTEGER NOT NULL
     );
-    CREATE INDEX listens_started_at ON listens (started_at);",
+    CREATE UNIQUE INDEX listens_play ON listens (started_at, song);",
 ];
 
 /// Brings `conn` up to the latest schema. A database from a newer build is

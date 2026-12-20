@@ -61,6 +61,7 @@ function playTo(position: ReturnType<typeof positions>, to: number): void {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -101,6 +102,23 @@ describe("useListenLog", () => {
     rerender({ track: null, status: "ended" });
     const [, , listenedMs] = historyRecord.mock.calls[0]!;
     expect(listenedMs).toBe(14_000);
+  });
+
+  it("saves a play as it goes, so a sudden quit keeps it", () => {
+    vi.useFakeTimers();
+    const { position, rerender } = render();
+    rerender({ track: song("local:a"), status: "playing" });
+    for (let ms = 1000; ms <= 25_000; ms += 1000) {
+      vi.advanceTimersByTime(1000);
+      position.set(ms);
+    }
+    expect(historyRecord.mock.calls.map(([, , heard]) => heard)).toEqual([9000, 19_000]);
+
+    // A pause saves at once, and the play carries on from there.
+    rerender({ track: song("local:a"), status: "paused" });
+    expect(historyRecord.mock.calls[2]![2]).toBe(24_000);
+    const starts = new Set(historyRecord.mock.calls.map(([, startedAt]) => startedAt));
+    expect(starts.size).toBe(1);
   });
 
   it("records nothing while turned off", () => {

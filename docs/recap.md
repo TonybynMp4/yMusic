@@ -12,11 +12,11 @@ The account's history is fed by `useWatchHistory`, keyed by the queue's track id
 
 ## Recording a listen
 
-`useListenLog` runs beside `useWatchHistory` in `usePlayer`. A play starts at the song's first moment playing. It ends when another song takes over, the queue ends, or the window closes. Then the hook sends `history_record` with the song, when the play started, and the time heard. The time heard comes from `Listened` in `@ymusic/core`, the same tracker YouTube's watch-time reports use, so seeks and pauses don't add to it. A play with nothing heard is dropped.
+`useListenLog` runs beside `useWatchHistory` in `usePlayer`. A play starts at the song's first moment playing. It ends when another song takes over, the queue ends, or the window closes. The hook sends `history_record` with the song, when the play started, and the time heard so far: every ten seconds, on a pause, and at the end. Rust keeps one row per play (one start time and song) and raises its time, so quitting from the tray or a crash loses ten seconds at most. The time heard comes from `Listened` in `@ymusic/core`, the same tracker YouTube's watch-time reports use, so seeks and pauses don't add to it. A play with nothing heard is dropped.
 
 Rust decides whether a play counts as a listen when it stores it (`history::counts`). The rule is a scrobbler's: half the song or four minutes, whichever comes first. A song shorter than a minute needs thirty seconds, and one shorter than thirty seconds needs nine tenths of it. With no known length, thirty seconds. Every play is kept, with the answer in `counted`. A skip adds its time to the minutes listened, but not to plays or the top lists. Keeping skips costs little (under 12 MB over five years at 500 songs a day), and one never stored could not be brought back for a "most skipped" list or a different rule.
 
-The **Listening history on this device** setting turns recording off. A play already underway still gets written when it ends, as with Pause watch history. **Clear listening history** deletes every row and leaves nothing readable on disk: `secure_delete` overwrites the rows, and the write-ahead log is emptied. The button needs a second click within four seconds.
+The **Listening history on this device** setting turns recording off. A play already underway is still saved to its end, as with Pause watch history. **Clear listening history** deletes every row and leaves nothing readable on disk: `secure_delete` overwrites the rows, and the write-ahead log is emptied. The button needs a second click within four seconds. A song playing at that moment comes back with its next save.
 
 ## The database
 
@@ -60,7 +60,7 @@ Clicking a top song plays the top songs from it. Artists and albums with a YouTu
 
 The query adds the range's plays up per song once, into a temporary table, and builds every total and top list from that. Titles, artists and covers are only looked up for the songs that make a list. Reading the plays again for each list took about 14 times as long on a year of 500 songs a day.
 
-Recording a listen invalidates the `recap` query, so an open Recap page picks up the song that just ended.
+The history commands run off the main thread, so a long read or a clear never freezes the window. The end of a play invalidates the `recap` query, so an open Recap page picks up the song that just ended.
 
 ## Not built yet
 

@@ -539,21 +539,38 @@ async fn clear_webview_cache<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> R
 
 use crate::history::{History, Listen, Recap, RecapRange};
 
-/// Adds a play to the listening history on this device.
+/// Adds a play to the listening history on this device, or brings one already
+/// there up to the time now heard.
 #[tauri::command]
 #[specta::specta]
-pub fn history_record(history: State<'_, History>, listen: Listen) -> Result<(), String> {
-    history.record(&listen).map_err(|e| e.to_string())
+pub async fn history_record(history: State<'_, History>, listen: Listen) -> Result<(), String> {
+    with_history(&history, move |history| history.record(&listen)).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn history_recap(history: State<'_, History>, range: RecapRange) -> Result<Recap, String> {
-    history.recap(&range).map_err(|e| e.to_string())
+pub async fn history_recap(
+    history: State<'_, History>,
+    range: RecapRange,
+) -> Result<Recap, String> {
+    with_history(&history, move |history| history.recap(&range)).await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn history_clear(history: State<'_, History>) -> Result<(), String> {
-    history.clear().map_err(|e| e.to_string())
+pub async fn history_clear(history: State<'_, History>) -> Result<(), String> {
+    with_history(&history, |history| history.clear()).await
+}
+
+/// Runs `work` off the main thread: years of plays take a while to read or to
+/// wipe, and the window would hang for it.
+async fn with_history<T: Send + 'static>(
+    history: &History,
+    work: impl FnOnce(&History) -> crate::history::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    let history = history.clone();
+    tauri::async_runtime::spawn_blocking(move || work(&history))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }

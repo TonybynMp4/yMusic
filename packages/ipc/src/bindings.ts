@@ -122,7 +122,10 @@ export const commands = {
 	 *  id rather than a path for the same reason as `library_open_folder`.
 	 */
 	libraryReveal: (id: string) => __TAURI_INVOKE<null>("library_reveal", { id }),
-	/**  Adds a play to the listening history on this device. */
+	/**
+	 *  Adds a play to the listening history on this device, or brings one already
+	 *  there up to the time now heard.
+	 */
 	historyRecord: (listen: Listen) => __TAURI_INVOKE<null>("history_record", { listen }),
 	historyRecap: (range: RecapRange) => __TAURI_INVOKE<Recap>("history_recap", { range }),
 	historyClear: () => __TAURI_INVOKE<null>("history_clear"),

@@ -52,7 +52,10 @@ export function heardTrack(song: HeardSong): Track {
   };
 }
 
-/** Adds a play to the listening history on this device. Rust decides whether it counts. */
+/**
+ * Adds a play to the listening history on this device, or updates the one with
+ * the same start. Rust decides whether it counts.
+ */
 export async function historyRecord(
   track: Track,
   startedAt: number,

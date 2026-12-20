@@ -78,10 +78,26 @@ fn a_skip_adds_time_but_not_a_listen() {
     assert!(recap.top_albums.is_empty());
 
     // Once the song is heard properly, the skip's time is part of its total.
-    history.record(&listen(&skipped, DAY, 150_000)).unwrap();
+    history
+        .record(&listen(&skipped, DAY + MINUTE, 150_000))
+        .unwrap();
     let recap = history.recap(&all_time()).unwrap();
     assert_eq!(recap.top_songs[0].listens, 1);
     assert_eq!(recap.top_songs[0].listened_ms, 160_000);
+}
+
+#[test]
+fn a_play_grows_as_it_is_heard() {
+    let history = History::open_in_memory().unwrap();
+    let song = song("yt:1", "One", ("Band", None), None);
+    // Saved as it plays, with the last two landing out of order.
+    for ms in [10_000, 50_000, 130_000, 120_000] {
+        history.record(&listen(&song, DAY, ms)).unwrap();
+    }
+
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!(recap.listens, 1);
+    assert_eq!(recap.listened_ms, 130_000);
 }
 
 #[test]
@@ -93,13 +109,17 @@ fn an_album_gives_its_songs_their_cover() {
     let mut video = song("yt:2", "Video", ("Other", None), None);
     video.cover = Some("frame.jpg".into());
     history.record(&listen(&one, DAY, 150_000)).unwrap();
-    history.record(&listen(&one, DAY, 150_000)).unwrap();
+    history
+        .record(&listen(&one, DAY + MINUTE, 150_000))
+        .unwrap();
     history.record(&listen(&video, DAY, 150_000)).unwrap();
     // Heard again from a list that leaves the album out.
     one.album = None;
     one.album_id = None;
     one.cover = Some("other.jpg".into());
-    history.record(&listen(&one, DAY, 150_000)).unwrap();
+    history
+        .record(&listen(&one, DAY + 2 * MINUTE, 150_000))
+        .unwrap();
 
     let recap = history.recap(&all_time()).unwrap();
     let top = &recap.top_songs[0].song;

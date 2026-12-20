@@ -55,19 +55,21 @@ pub struct Listen {
     pub song: HeardSong,
     /// Milliseconds since the Unix epoch.
     pub started_at: i64,
+    /// The listener's time zone when it started, as minutes east of UTC. Kept
+    /// with the play, so daylight saving and travel don't move it to another
+    /// hour or day later.
+    pub utc_offset_minutes: i32,
     /// The time actually spent listening: seeks and pauses do not count.
     pub listened_ms: u32,
 }
 
 /// What Recap covers: listens that started in `[from, to)`, in milliseconds
-/// since the Unix epoch. `utc_offset_minutes` puts days and hours in the
-/// listener's time zone.
+/// since the Unix epoch.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RecapRange {
     pub from: i64,
     pub to: i64,
-    pub utc_offset_minutes: i32,
     /// How many songs, artists and albums each top list holds.
     pub limit: u32,
 }
@@ -102,8 +104,8 @@ pub struct RecapAlbum {
     pub listened_ms: i64,
 }
 
-/// Time listened on one day, counted in days since the Unix epoch in the
-/// listener's time zone.
+/// Time listened on one day, counted in days since the Unix epoch in the time
+/// zone each play was heard in.
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct RecapDay {
@@ -227,29 +229,33 @@ impl History {
             )?;
         }
         tx.execute(
-            "INSERT INTO listens (song, started_at, listened_s) VALUES (?1, ?2, ?3)",
+            "INSERT INTO listens (song, started_at, listened_s, utc_offset_minutes)
+             VALUES (?1, ?2, ?3, ?4)",
             params![
                 song.id,
                 listen.started_at / 1000,
-                to_seconds(listen.listened_ms)
+                to_seconds(listen.listened_ms),
+                listen.utc_offset_minutes,
             ],
         )?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Forgets every listen.
+    /// Forgets every listen, on disk as well: `secure_delete` overwrites the
+    /// rows, and the checkpoint empties the write-ahead log that still has them.
     pub fn clear(&self) -> Result<()> {
-        self.conn().execute_batch(
+        let conn = self.conn();
+        conn.execute_batch(
             "BEGIN; DELETE FROM listens; DELETE FROM song_artists; DELETE FROM songs;
-             DELETE FROM albums; DELETE FROM artists; COMMIT;",
+             DELETE FROM albums; DELETE FROM artists; COMMIT; VACUUM;",
         )?;
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 
     pub fn recap(&self, range: &RecapRange) -> Result<Recap> {
         let conn = self.conn();
-        let offset = i64::from(range.utc_offset_minutes) * 60;
         let (from, to) = (range.from / 1000, range.to / 1000);
         let bounds = rusqlite::named_params! { ":from": from, ":to": to };
 
@@ -377,11 +383,11 @@ impl History {
 
         let days = conn
             .prepare(&format!(
-                "SELECT (l.started_at + :offset) / 86400 AS d, SUM(l.listened_s) * 1000
+                "SELECT (l.started_at + l.utc_offset_minutes * 60) / 86400 AS d, SUM(l.listened_s) * 1000
                  FROM listens l WHERE {IN_RANGE} GROUP BY d ORDER BY d"
             ))?
             .query_map(
-                rusqlite::named_params! { ":from": from, ":to": to, ":offset": offset },
+                rusqlite::named_params! { ":from": from, ":to": to },
                 |row| {
                     Ok(RecapDay {
                         day: row.get(0)?,
@@ -393,11 +399,11 @@ impl History {
 
         let mut hours = vec![0i64; 24];
         let mut by_hour = conn.prepare(&format!(
-            "SELECT ((l.started_at + :offset) / 3600) % 24 AS h, SUM(l.listened_s) * 1000
+            "SELECT ((l.started_at + l.utc_offset_minutes * 60) / 3600) % 24 AS h, SUM(l.listened_s) * 1000
              FROM listens l WHERE {IN_RANGE} GROUP BY h"
         ))?;
         let rows = by_hour.query_map(
-            rusqlite::named_params! { ":from": from, ":to": to, ":offset": offset },
+            rusqlite::named_params! { ":from": from, ":to": to },
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
         )?;
         for row in rows {
@@ -428,7 +434,32 @@ impl History {
 }
 
 /// The artist's row, added or brought up to date.
+///
+/// Local files only have a name, so an artist heard both ways is matched by
+/// it: a name takes the one channel called that, and a channel takes over the
+/// row its name already had. Two channels sharing a name stay apart, and then
+/// a bare name belongs to neither.
 fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i64> {
+    if let Some(channel_id) = &artist.channel_id {
+        conn.execute(
+            "UPDATE artists SET channel_id = ?1
+             WHERE channel_id IS NULL AND lower(name) = lower(?2)
+               AND NOT EXISTS (SELECT 1 FROM artists WHERE channel_id = ?1)",
+            params![channel_id, artist.name],
+        )?;
+    } else {
+        let channel: Option<i64> = conn
+            .query_row(
+                "SELECT MIN(id) FROM artists
+                 WHERE channel_id IS NOT NULL AND lower(name) = lower(?1) HAVING COUNT(*) = 1",
+                [&artist.name],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = channel {
+            return Ok(id);
+        }
+    }
     conn.query_row(
         "INSERT INTO artists (channel_id, name) VALUES (?1, ?2)
          ON CONFLICT (COALESCE(channel_id, lower(name))) DO UPDATE SET name = excluded.name
@@ -440,12 +471,38 @@ fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i6
 
 /// The album's row, added or brought up to date. Its artist is the first one
 /// of the first song heard from it, and stays that when later songs differ.
+/// Local and YouTube copies match by title and artist, as artists do by name.
 fn upsert_album(
     conn: &Connection,
     song: &HeardSong,
     title: &str,
     artist: Option<i64>,
 ) -> rusqlite::Result<i64> {
+    if let Some(browse_id) = &song.album_id {
+        conn.execute(
+            "UPDATE albums SET browse_id = ?1
+             WHERE browse_id IS NULL AND lower(title) = lower(?2) AND artist IS ?3
+               AND NOT EXISTS (SELECT 1 FROM albums WHERE browse_id = ?1)",
+            params![browse_id, title, artist],
+        )?;
+    } else {
+        let online: Option<i64> = conn
+            .query_row(
+                "SELECT MIN(id) FROM albums
+                 WHERE browse_id IS NOT NULL AND lower(title) = lower(?1) AND artist IS ?2
+                 HAVING COUNT(*) = 1",
+                params![title, artist],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = online {
+            conn.execute(
+                "UPDATE albums SET cover = COALESCE(cover, ?2) WHERE id = ?1",
+                params![id, song.cover],
+            )?;
+            return Ok(id);
+        }
+    }
     conn.query_row(
         "INSERT INTO albums (browse_id, title, artist, cover) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (COALESCE(browse_id, lower(title) || char(31) || COALESCE(artist, '')))

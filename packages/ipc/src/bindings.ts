@@ -324,6 +324,12 @@ export type Listen = {
 	song: HeardSong,
 	/**  Milliseconds since the Unix epoch. */
 	startedAt: number,
+	/**
+	 *  The listener's time zone when it started, as minutes east of UTC. Kept
+	 *  with the play, so daylight saving and travel don't move it to another
+	 *  hour or day later.
+	 */
+	utcOffsetMinutes: number,
 	/**  The time actually spent listening: seeks and pauses do not count. */
 	listenedMs: number,
 };
@@ -487,8 +493,8 @@ export type RecapArtist = {
 };
 
 /**
- *  Time listened on one day, counted in days since the Unix epoch in the
- *  listener's time zone.
+ *  Time listened on one day, counted in days since the Unix epoch in the time
+ *  zone each play was heard in.
  */
 export type RecapDay = {
 	day: number,
@@ -497,13 +503,11 @@ export type RecapDay = {
 
 /**
  *  What Recap covers: listens that started in `[from, to)`, in milliseconds
- *  since the Unix epoch. `utc_offset_minutes` puts days and hours in the
- *  listener's time zone.
+ *  since the Unix epoch.
  */
 export type RecapRange = {
 	from: number,
 	to: number,
-	utcOffsetMinutes: number,
 	/**  How many songs, artists and albums each top list holds. */
 	limit: number,
 };

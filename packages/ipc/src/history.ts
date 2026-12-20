@@ -62,6 +62,7 @@ export async function historyRecord(
   await call("historyRecord", {
     song: heardSong(track),
     startedAt: Math.round(startedAt),
+    utcOffsetMinutes: -new Date(startedAt).getTimezoneOffset(),
     listenedMs: Math.round(listenedMs),
   });
 }

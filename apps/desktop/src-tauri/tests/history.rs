@@ -24,6 +24,7 @@ fn listen(song: &HeardSong, started_at: i64, listened_ms: u32) -> Listen {
     Listen {
         song: song.clone(),
         started_at,
+        utc_offset_minutes: 0,
         listened_ms,
     }
 }
@@ -32,7 +33,6 @@ fn all_time() -> RecapRange {
     RecapRange {
         from: 0,
         to: i64::MAX,
-        utc_offset_minutes: 0,
         limit: 5,
     }
 }
@@ -135,24 +135,57 @@ fn artists_and_albums_group_across_songs() {
 }
 
 #[test]
+fn local_and_youtube_copies_share_their_artist_and_album() {
+    let yt = |id: &str, channel: &str| {
+        let mut song = song(id, "Online", ("Band", Some(channel)), Some("Record"));
+        song.album_id = Some(format!("MPREb_{channel}"));
+        song.cover = Some("online.jpg".into());
+        song
+    };
+    let mut local = song("local:1", "On disk", ("band", None), Some("record"));
+    local.cover = Some("disk.jpg".into());
+
+    // Whichever is heard first.
+    for order in [[&yt("yt:1", "UC1"), &local], [&local, &yt("yt:1", "UC1")]] {
+        let history = History::open_in_memory().unwrap();
+        for song in order {
+            history.record(&listen(song, DAY, 120_000)).unwrap();
+        }
+        let recap = history.recap(&all_time()).unwrap();
+        assert_eq!(recap.artists, 1);
+        assert_eq!(recap.top_artists[0].listens, 2);
+        assert_eq!(recap.top_artists[0].channel_id.as_deref(), Some("UC1"));
+        assert_eq!(recap.top_albums.len(), 1);
+        assert_eq!(recap.top_albums[0].album_id.as_deref(), Some("MPREb_UC1"));
+        assert_eq!(recap.top_albums[0].cover.as_deref(), Some("online.jpg"));
+    }
+
+    // Two channels with one name: the file can't tell which is meant.
+    let history = History::open_in_memory().unwrap();
+    for song in [&yt("yt:1", "UC1"), &yt("yt:2", "UC2"), &local] {
+        history.record(&listen(song, DAY, 120_000)).unwrap();
+    }
+    assert_eq!(history.recap(&all_time()).unwrap().artists, 3);
+}
+
+#[test]
 fn the_range_and_time_zone_are_respected() {
     let history = History::open_in_memory().unwrap();
     let song = song("yt:1", "One", ("Band", None), None);
     // 23:30 UTC on day 10, which is 00:30 on day 11 an hour east.
-    history
-        .record(&listen(
-            &song,
-            10 * DAY + 23 * 60 * MINUTE + 30 * MINUTE,
-            120_000,
-        ))
-        .unwrap();
-    history.record(&listen(&song, 20 * DAY, 120_000)).unwrap();
+    let mut late = listen(&song, 10 * DAY + 23 * 60 * MINUTE + 30 * MINUTE, 120_000);
+    late.utc_offset_minutes = 60;
+    history.record(&late).unwrap();
+    // The same clock time after the clocks went forward.
+    let mut summer = listen(&song, 20 * DAY + 22 * 60 * MINUTE + 30 * MINUTE, 120_000);
+    summer.utc_offset_minutes = 120;
+    history.record(&summer).unwrap();
+    assert_eq!(history.recap(&all_time()).unwrap().hours[0], 240_000);
 
     let early = history
         .recap(&RecapRange {
             from: 0,
             to: 15 * DAY,
-            utc_offset_minutes: 60,
             limit: 5,
         })
         .unwrap();
@@ -177,12 +210,17 @@ fn the_history_survives_a_restart_and_clears() {
     let _ = std::fs::remove_dir_all(&dir);
     {
         let history = History::open(&path).unwrap();
-        let song = song("yt:1", "One", ("Band", None), None);
+        let song = song("yt:1", "Private title", ("Band", None), None);
         history.record(&listen(&song, DAY, 120_000)).unwrap();
     }
     let history = History::open(&path).unwrap();
     assert_eq!(history.recap(&all_time()).unwrap().listens, 1);
     history.clear().unwrap();
+    // Nothing is left to read in the files either, with the app still open.
+    for file in ["userdata.sqlite3", "userdata.sqlite3-wal"] {
+        let bytes = std::fs::read(dir.join(file)).unwrap();
+        assert!(!bytes.windows(13).any(|window| window == b"Private title"));
+    }
     assert_eq!(history.recap(&all_time()).unwrap().listens, 0);
     drop(history);
     let _ = std::fs::remove_dir_all(&dir);

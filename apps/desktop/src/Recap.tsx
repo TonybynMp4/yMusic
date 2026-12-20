@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   IconDisc,
   IconMusic,
@@ -47,11 +47,13 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   const [now] = useState(() => new Date());
   const recap = useQuery({
     queryKey: ["recap", periodKey(period)],
-    queryFn: () => historyRecap(rangeOf(period, now, TOP)),
+    queryFn: async () => ({ period, summary: await historyRecap(rangeOf(period, now, TOP)) }),
+    // The last period stays up until the new one is read, so nothing jumps.
+    placeholderData: keepPreviousData,
     enabled: isTauri,
     staleTime: 0,
   });
-  const data = recap.data;
+  const data = recap.data?.summary;
   const choices = periods(now, data?.firstListenAt ?? null);
 
   return (
@@ -97,7 +99,12 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
           text={`Nothing heard ${period.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
         />
       ) : (
-        <Summary recap={data} period={period} now={now} actions={props.actions} />
+        <Summary
+          recap={data}
+          period={recap.data?.period ?? period}
+          now={now}
+          actions={props.actions}
+        />
       )}
     </div>
   );

@@ -16,7 +16,7 @@ The account's history is fed by `useWatchHistory`, keyed by the queue's track id
 
 Rust keeps a play only if it counts as a listen (`history::counts`), and drops the rest. The rule is a scrobbler's: half the song or four minutes, whichever comes first. A song shorter than a minute needs thirty seconds, and one shorter than thirty seconds needs nine tenths of it. With no known length, thirty seconds. So a skip leaves no trace in Recap, in plays or in minutes. YouTube still gets told about it, as it would from its own player.
 
-The **Listening history on this device** setting turns recording off. A play already underway still gets written when it ends, as with Pause watch history. **Clear listening history** deletes every row. The button needs a second click within four seconds.
+The **Listening history on this device** setting turns recording off. A play already underway still gets written when it ends, as with Pause watch history. **Clear listening history** deletes every row and leaves nothing readable on disk: `secure_delete` overwrites the rows, and the write-ahead log is emptied. The button needs a second click within four seconds.
 
 ## The database
 
@@ -28,7 +28,7 @@ The migrations are a dozen lines, written by hand rather than with `rusqlite_mig
 
 Five tables:
 
-- `listens` has one row per listen: the song, when it started and the time heard.
+- `listens` has one row per listen: the song, when it started, the time heard and the UTC offset at the time.
 - `songs`, keyed by track id, has the title, album and length.
 - `albums` has the title, YouTube's browse id if any, the artist and the cover.
 - `artists` has the name and, if any, the channel id.
@@ -38,6 +38,8 @@ Times are stored in whole seconds. The rest of the app counts in milliseconds, a
 
 Two artists are the same one when their channel ids match, or their names (case ignored) when there is no channel. Albums match on browse id, or on title and artist for local files. Unique indexes on those keys enforce it.
 
+An artist or album heard both on YouTube and from local files is one row, whichever came first. The local copy has no YouTube id, so it is matched by name (by title and artist for an album), and the row gets the id once YouTube supplies it. If two channels share a name, the local files stay apart from both. The song itself still counts as two, until links exist.
+
 A cover is one URL, the largest, and it belongs to the album. `songs.cover` is only filled for a song with no album, such as a music video. The images themselves live in the image cache and the local art cache, not here.
 
 Each listen updates the rows it touches, so a title fixed on YouTube shows fixed. Some YouTube lists leave a song's album out, and in that case the album already known stays.
@@ -46,7 +48,7 @@ The length is kept because a song played from Recap goes back in the queue with 
 
 ## The Recap page
 
-Recap opens from the account menu, as on YouTube Music, signed in or not: it reads only this device's history. Its chips pick the last 7 days, the last 30 (the default), each calendar year since the first listen, or all time. `recap.ts` turns the chip into a range in local time and passes the UTC offset, so Rust buckets days and hours where you are.
+Recap opens from the account menu, as on YouTube Music, signed in or not: it reads only this device's history. Its chips pick the last 7 days, the last 30 (the default), each calendar year since the first listen, or all time. `recap.ts` turns the chip into a range in local time. Rust buckets days and hours by the UTC offset saved with each listen. That keeps a song heard at 8 in the morning at 8, across daylight saving and travel.
 
 `history_recap` returns, for the range:
 

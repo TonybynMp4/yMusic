@@ -44,7 +44,8 @@ const MIGRATIONS: &[&str] = &[
         id          INTEGER PRIMARY KEY,
         song        TEXT NOT NULL REFERENCES songs (id),
         started_at  INTEGER NOT NULL,
-        listened_s  INTEGER NOT NULL
+        listened_s  INTEGER NOT NULL,
+        utc_offset_minutes INTEGER NOT NULL
     );
     CREATE INDEX listens_started_at ON listens (started_at);",
 ];
@@ -54,6 +55,8 @@ const MIGRATIONS: &[&str] = &[
 pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    // Deleted rows are overwritten, so a cleared history is gone from the file.
+    conn.pragma_update(None, "secure_delete", "ON")?;
 
     let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let found = usize::try_from(found).unwrap_or(0);

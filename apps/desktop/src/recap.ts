@@ -46,24 +46,23 @@ export function periods(now: Date, firstListenAt: number | null): Period[] {
 
 /** The range Rust reads for `period`, in the local time zone. */
 export function rangeOf(period: Period, now: Date, limit: number): RecapRange {
-  const utcOffsetMinutes = -now.getTimezoneOffset();
   const open = Number.MAX_SAFE_INTEGER;
   switch (period.kind) {
     case "days": {
       const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       const from = new Date(today);
       from.setDate(today.getDate() - (period.days - 1));
-      return { from: from.getTime(), to: open, utcOffsetMinutes, limit };
+      return { from: from.getTime(), to: open, limit };
     }
     case "year":
       return {
         from: new Date(period.year, 0, 1).getTime(),
         to: new Date(period.year + 1, 0, 1).getTime(),
-        utcOffsetMinutes,
+
         limit,
       };
     case "all":
-      return { from: 0, to: open, utcOffsetMinutes, limit };
+      return { from: 0, to: open, limit };
   }
 }
 
@@ -87,8 +86,8 @@ const LONG_MONTH = new Intl.DateTimeFormat(undefined, {
 /**
  * The days Rust returned, laid out for a chart: one bar a day for the last
  * few days, one a month for a year, and one a year for all time. Days and
- * months with nothing heard still get a bar. Rust counts days in the local
- * time zone, so a day number read back as UTC gives the local date.
+ * months with nothing heard still get a bar. Rust counts days in the time
+ * zone each song was heard in, so a day number read back as UTC gives the local date.
  */
 export function bars(period: Period, days: readonly RecapDay[], now: Date): Bar[] {
   const heard = (from: number, to: number) =>

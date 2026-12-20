@@ -22,14 +22,16 @@ when it explains a flow, a state machine or a data shape better than prose. -->
 
 <!-- The tests added and the manual checks you ran, with what you saw. Say
 what you could not check. "Tests pass" on its own is not enough. For a speed,
-size or memory change, add a before and after table with units and run count. -->
+size or memory change, add the table described under Benchmarks in
+.claude/skills/pull-request/SKILL.md. -->
 
 ## Screenshots
 
 <!-- For anything visible in the app: the before and after pair that shows the
 change best, with main and this branch in the same state. Put the other states,
-themes and recordings in a "ui-walkthrough" artifact (the Artifacts tab) and
-say so here. With nothing to see, replace the table with the reason. -->
+themes and recordings in a "ui-walkthrough" artifact (the Artifacts tab), say
+so here, and repeat them below the table in a collapsed <details> block as a
+backup. With nothing to see, replace the table with the reason. -->
 
 | Before | After |
 | ------ | ----- |

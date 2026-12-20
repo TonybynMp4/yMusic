@@ -11,8 +11,8 @@ PR artifacts are Markdown or HTML documents in a pull request's Artifacts tab. T
 
 ## Steps
 
-1. Open the PR as a draft. An artifact needs a PR to attach to.
-2. For a visible change, take the screenshots, put the main pair in the description and publish the rest as `ui-walkthrough`.
+1. If the PR changes the UI or will have an artifact, open it as a draft, because an artifact needs a PR to attach to. Open any other PR ready for review.
+2. For a visible change, take the screenshots, put the main pair in the description and publish the rest as `ui-walkthrough`. Repeat the rest in the description as a backup, collapsed in a `<details>` block.
 3. For a performance or memory change, put the results table in the description and publish the runs as `benchmark`.
 4. Before marking the PR ready, check that the artifacts describe the current head commit. A PR that changes the UI stays a draft until it has screenshots, or a sentence under Screenshots saying why there are none. "Not attached yet" is not a reason.
 
@@ -35,51 +35,27 @@ Keep to one idea and about 10 nodes per diagram. Skip it for small fixes, refact
 - Blur names, email addresses, avatars and private playlists. The repository is public, so anything uploaded is too.
 - Name files `before-<surface>.png` and `after-<surface>.png`. Keep them outside the repository and never commit them.
 
-Add the main pair to the description with `gh pr edit --attach`. Reference each file by its local path in the body, and `gh` replaces the path with the uploaded URL:
+Skip the artifact and the collapsed block when the main pair shows the whole change.
 
-```sh
-gh pr edit <number> --body-file body.md \
-  --attach ./before-sidebar.png --attach ./after-sidebar.png
-```
+## Artifacts
 
-Skip the artifact when that one pair shows the whole change.
+The `pr-artifacts` skill has the commands. Load it only if you don't already know them.
 
-## Publishing artifacts
-
-Install the extension once with `gh extension install github/gh-pr-artifact`. Write the report as Markdown, reference the images by relative path, and pass each one to `--attach`:
-
-```sh
-gh pr-artifact publish <number> --name ui-walkthrough --body-file report.md \
-  --attach ./before-sidebar.png --attach ./after-sidebar.png
-```
-
-- Use the fixed names `ui-walkthrough` and `benchmark`. Publishing under the same name adds a new version of your artifact. A new name adds a second artifact.
-- Use Markdown, not HTML. Only Markdown artifacts accept `--attach`.
+- Use the fixed names `ui-walkthrough` and `benchmark`, and write them in Markdown.
 - In `ui-walkthrough`, give each surface a heading and a before and after table, then list what you did not check.
-- Images can be PNG, JPG, GIF, WebP or SVG up to 10 MB. Videos can be MP4, MOV or WebM up to 100 MB. One command takes up to 50 files.
 - Name the artifact in the description, so reviewers know to open the tab.
-
-If publishing fails, put the screenshots in the description and say in your reply what failed.
+- If publishing fails, say so in your reply. The collapsed block still has the screenshots.
 
 ## After a push
 
 Each artifact version belongs to the commit that was the PR's head when it was published. By default the API and `gh pr-artifact list` leave out versions for older commits, so a push hides them. This includes the commits Pullfrog pushes.
 
-```sh
-gh pr-artifact list <number>               # artifacts for the current head
-gh pr-artifact list <number> --commit all  # every artifact, whatever its commit
-```
+List the artifacts for the current head, then for all commits. When one is missing from the first list, read what changed since its commit. If the push could change what it shows, take the screenshots or run the benchmark again, then publish under the same name. If it could not, move the artifact to the new head.
 
-When one is missing from the first list, read what changed since its commit. If the push could change what it shows, take the screenshots or run the benchmark again, then publish under the same name. If it could not, move the artifact to the new head:
-
-```sh
-gh pr-artifact edit <number> ui-walkthrough --commit <full head commit id>
-```
-
-Never move it without reading the diff, because the commit tells reviewers which code the evidence describes. Replace outdated images in the description too.
+Never move it without reading the diff, because the commit tells reviewers which code the evidence describes. Replace outdated images in the description too, including the collapsed ones.
 
 ## Benchmarks
 
 Put a before and after table in Verification with units, run count, medians and the range, and say how you measured. Mark a change smaller than the range as within noise.
 
-Publish the individual runs and charts as the `benchmark` artifact. Results that a page in `docs/` cites still go in the repository, such as `docs/memory/<change>/`, because GitHub's docs don't say how long artifacts are kept.
+Publish the individual runs as the `benchmark` artifact. When a reviewer needs a chart to judge the change, have a script write it as an SVG into a folder for the change under `docs/`, commit it, and embed it in the description by a commit-pinned blob URL ending in `?raw=true`. Other results that a page in `docs/` cites still go in the repository, such as `docs/memory/<change>/`, because GitHub's docs don't say how long artifacts are kept.

@@ -192,12 +192,13 @@ impl History {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Keeps a play, marked with whether it `counts` as a listen. One with
-    /// nothing heard is dropped. A play is sent again as more of it is heard,
-    /// so one already kept takes the longer time, in whatever order they land.
+    /// Keeps a play, marked with whether it `counts` as a listen. One under half
+    /// a second is dropped, since it would be stored as nothing heard. A play is
+    /// sent again as more of it is heard, so one already kept takes the longer
+    /// time, in whatever order they land.
     pub fn record(&self, listen: &Listen) -> Result<()> {
         let song = &listen.song;
-        if listen.listened_ms == 0 {
+        if to_seconds(listen.listened_ms) == 0 {
             return Ok(());
         }
         let mut conn = self.conn();
@@ -506,15 +507,18 @@ fn prefer_album_version(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 ///
 /// Local files only have a name, so an artist heard both ways is matched by
 /// it: a name takes the one channel called that, and a channel takes over the
-/// row its name already had. Two channels sharing a name stay apart, and then
-/// a bare name belongs to neither. Lookups by id go through the expression the
+/// row its name already had, unless another channel has that name too. Two
+/// channels sharing a name stay apart, and then a bare name belongs to none of
+/// them, including any heard later. Lookups by id go through the expression the
 /// unique index is on, so they don't read the whole table.
 fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i64> {
     if let Some(channel_id) = &artist.channel_id {
         conn.execute(
             "UPDATE artists SET channel_id = ?1
              WHERE channel_id IS NULL AND lower(name) = lower(?2)
-               AND NOT EXISTS (SELECT 1 FROM artists WHERE COALESCE(channel_id, lower(name)) = ?1)",
+               AND NOT EXISTS (SELECT 1 FROM artists WHERE COALESCE(channel_id, lower(name)) = ?1)
+               AND NOT EXISTS (SELECT 1 FROM artists
+                 WHERE channel_id IS NOT NULL AND lower(name) = lower(?2))",
             params![channel_id, artist.name],
         )?;
     } else {
@@ -541,7 +545,8 @@ fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i6
 
 /// The album's row, added or brought up to date. Its artist is the first one
 /// of the first song heard from it, and stays that when later songs differ.
-/// Local and YouTube copies match by title and artist, as artists do by name.
+/// Local and YouTube copies match by title and artist, as artists do by name,
+/// and an album on YouTube under two ids leaves the local copy apart from both.
 fn upsert_album(
     conn: &Connection,
     song: &HeardSong,
@@ -553,7 +558,9 @@ fn upsert_album(
             "UPDATE albums SET browse_id = ?1
              WHERE browse_id IS NULL AND lower(title) = lower(?2) AND artist IS ?3
                AND NOT EXISTS (SELECT 1 FROM albums WHERE
-                 COALESCE(browse_id, lower(title) || char(31) || COALESCE(artist, '')) = ?1)",
+                 COALESCE(browse_id, lower(title) || char(31) || COALESCE(artist, '')) = ?1)
+               AND NOT EXISTS (SELECT 1 FROM albums
+                 WHERE browse_id IS NOT NULL AND lower(title) = lower(?2) AND artist IS ?3)",
             params![browse_id, title, artist],
         )?;
     } else {

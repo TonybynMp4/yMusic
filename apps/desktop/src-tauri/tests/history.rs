@@ -65,14 +65,16 @@ fn a_skip_adds_time_but_not_a_listen() {
     let history = History::open_in_memory().unwrap();
     let skipped = song("yt:skip", "Skipped", ("Someone", None), Some("Record"));
     history.record(&listen(&skipped, DAY, 10_000)).unwrap();
-    // Nothing heard at all is not kept.
+    // Nothing heard at all is not kept, nor a moment too short to round to a second.
     history.record(&listen(&skipped, DAY, 0)).unwrap();
+    history.record(&listen(&skipped, 3 * DAY, 400)).unwrap();
 
     let recap = history.recap(&all_time()).unwrap();
     assert_eq!(recap.listens, 0);
     assert_eq!(recap.songs, 0);
     assert_eq!(recap.artists, 0);
     assert_eq!(recap.listened_ms, 10_000);
+    assert_eq!(recap.days.len(), 1);
     assert!(recap.top_songs.is_empty());
     assert!(recap.top_artists.is_empty());
     assert!(recap.top_albums.is_empty());
@@ -197,6 +199,41 @@ fn local_and_youtube_copies_share_their_artist_and_album() {
         history.record(&listen(song, DAY, 120_000)).unwrap();
     }
     assert_eq!(history.recap(&all_time()).unwrap().artists, 3);
+    // Nor can a third channel by that name, heard later, claim the file.
+    history
+        .record(&listen(&yt("yt:3", "UC3"), DAY + MINUTE, 120_000))
+        .unwrap();
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!(recap.artists, 4);
+    assert!(recap.top_artists.iter().any(|a| a.channel_id.is_none()));
+}
+
+#[test]
+fn an_album_under_two_ids_keeps_the_local_copy_apart() {
+    let history = History::open_in_memory().unwrap();
+    let edition = |id: &str, browse_id: &str| {
+        // Titles apart, so the songs don't link as versions of one another.
+        let mut song = song(id, id, ("Band", Some("UCband")), Some("Record"));
+        song.album_id = Some(browse_id.into());
+        song
+    };
+    let local = song("local:1", "On disk", ("band", None), Some("record"));
+    for (i, song) in [
+        &edition("yt:1", "MPREb_1"),
+        &edition("yt:2", "MPREb_2"),
+        &local,
+        &edition("yt:3", "MPREb_3"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = DAY + i as i64 * 10 * MINUTE;
+        history.record(&listen(song, at, 120_000)).unwrap();
+    }
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!(recap.artists, 1);
+    assert_eq!(recap.top_albums.len(), 4);
+    assert!(recap.top_albums.iter().any(|a| a.album_id.is_none()));
 }
 
 #[test]

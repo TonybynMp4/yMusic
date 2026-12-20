@@ -12,9 +12,9 @@ The account's history is fed by `useWatchHistory`, keyed by the queue's track id
 
 ## Recording a listen
 
-`useListenLog` runs beside `useWatchHistory` in `usePlayer`. A play starts at the song's first moment playing. It ends when another song takes over, the queue ends, or the window closes. Then the hook sends `history_record` with the song, when the play started, and the time heard. The time heard comes from `Listened` in `@ymusic/core`, the same tracker YouTube's watch-time reports use, so seeks and pauses don't add to it. A play with nothing heard is dropped.
+`useListenLog` runs beside `useWatchHistory` in `usePlayer`. A play starts at the song's first moment playing. It ends when another song takes over, the queue ends, or the window closes. Then the hook sends `history_record` with the song, when the play started, and the time heard. The time heard comes from `Listened` in `@ymusic/core`, the same tracker YouTube's watch-time reports use, so seeks and pauses don't add to it.
 
-Rust decides whether a play counts as a listen when it stores it (`history::counts`). The rule is a scrobbler's: half the song or four minutes, whichever comes first. A song shorter than a minute needs thirty seconds, and one shorter than thirty seconds needs nine tenths of it. With no known length, thirty seconds. Every play adds its time to the minutes listened, so a skip still counts as time, just not as a play.
+Rust keeps a play only if it counts as a listen (`history::counts`), and drops the rest. The rule is a scrobbler's: half the song or four minutes, whichever comes first. A song shorter than a minute needs thirty seconds, and one shorter than thirty seconds needs nine tenths of it. With no known length, thirty seconds. So a skip leaves no trace in Recap, in plays or in minutes. YouTube still gets told about it, as it would from its own player.
 
 The **Listening history on this device** setting turns recording off. A play already underway still gets written when it ends, as with Pause watch history. **Clear listening history** deletes every row. The button needs a second click within four seconds.
 
@@ -26,10 +26,21 @@ The history lives in `userdata.sqlite3` in the app data directory, apart from `l
 
 The migrations are a dozen lines, written by hand rather than with `rusqlite_migration`. That crate pins one rusqlite minor version per release, and the app already moved rusqlite twice.
 
-Two tables:
+Five tables:
 
-- `songs`, keyed by track id, holds the song as it was last heard: title, artists as JSON (name and channel id), album, album id, length and thumbnails. A song heard again overwrites its row, so a title fixed on YouTube shows fixed.
-- `listens` has one row per play: the song, when it started, the time heard, and whether it counted.
+- `listens` has one row per listen: the song, when it started and the time heard.
+- `songs`, keyed by track id, has the title, album and length.
+- `albums` has the title, YouTube's browse id if any, the artist and the cover.
+- `artists` has the name and, if any, the channel id.
+- `song_artists` links each song to its artists, in order.
+
+Two artists are the same one when their channel ids match, or their names (case ignored) when there is no channel. Albums match on browse id, or on title and artist for local files. Unique indexes on those keys enforce it.
+
+A cover is one URL, the largest, and it belongs to the album. `songs.cover` is only filled for a song with no album, such as a music video. The images themselves live in the image cache and the local art cache, not here.
+
+Each listen updates the rows it touches, so a title fixed on YouTube shows fixed. Some YouTube lists leave a song's album out, and in that case the album already known stays.
+
+The length is kept because a song played from Recap goes back in the queue with it.
 
 ## The Recap page
 

@@ -16,7 +16,7 @@ fn song(id: &str, title: &str, artist: (&str, Option<&str>), album: Option<&str>
         album: album.map(Into::into),
         album_id: None,
         duration_ms: Some(200_000),
-        thumbnails: Vec::new(),
+        cover: None,
     }
 }
 
@@ -61,18 +61,46 @@ fn youtube_and_local_songs_both_count() {
 }
 
 #[test]
-fn a_skip_adds_time_but_not_a_listen() {
+fn a_skip_is_not_kept() {
     let history = History::open_in_memory().unwrap();
     let skipped = song("yt:skip", "Skipped", ("Someone", None), None);
     history.record(&listen(&skipped, DAY, 10_000)).unwrap();
-    // Nothing heard at all is not kept.
     history.record(&listen(&skipped, DAY, 0)).unwrap();
 
     let recap = history.recap(&all_time()).unwrap();
     assert_eq!(recap.listens, 0);
-    assert_eq!(recap.listened_ms, 10_000);
-    assert!(recap.top_songs.is_empty());
-    assert!(recap.top_artists.is_empty());
+    assert_eq!(recap.listened_ms, 0);
+    assert_eq!(recap.first_listen_at, None);
+}
+
+#[test]
+fn an_album_gives_its_songs_their_cover() {
+    let history = History::open_in_memory().unwrap();
+    let mut one = song("yt:1", "One", ("Band", None), Some("Record"));
+    one.album_id = Some("MPREb_1".into());
+    one.cover = Some("record.jpg".into());
+    let mut video = song("yt:2", "Video", ("Other", None), None);
+    video.cover = Some("frame.jpg".into());
+    history.record(&listen(&one, DAY, 150_000)).unwrap();
+    history.record(&listen(&one, DAY, 150_000)).unwrap();
+    history.record(&listen(&video, DAY, 150_000)).unwrap();
+    // Heard again from a list that leaves the album out.
+    one.album = None;
+    one.album_id = None;
+    one.cover = Some("other.jpg".into());
+    history.record(&listen(&one, DAY, 150_000)).unwrap();
+
+    let recap = history.recap(&all_time()).unwrap();
+    let top = &recap.top_songs[0].song;
+    assert_eq!(top.album.as_deref(), Some("Record"));
+    assert_eq!(top.album_id.as_deref(), Some("MPREb_1"));
+    assert_eq!(top.cover.as_deref(), Some("record.jpg"));
+    assert_eq!(top.artists[0].name, "Band");
+    assert_eq!(recap.top_songs[1].song.cover.as_deref(), Some("frame.jpg"));
+    assert_eq!(recap.top_albums.len(), 1);
+    assert_eq!(recap.top_albums[0].listens, 3);
+    assert_eq!(recap.top_albums[0].cover.as_deref(), Some("record.jpg"));
+    assert_eq!(recap.top_artists[0].cover.as_deref(), Some("record.jpg"));
 }
 
 #[test]

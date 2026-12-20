@@ -1,10 +1,9 @@
-import { type Track, TrackId } from "@ymusic/core";
+import { type Thumbnail, type Track, TrackId } from "@ymusic/core";
 
 import type { HeardSong, Recap, RecapRange } from "./bindings.ts";
 import { call, isTauri } from "./tauri.ts";
 
 export type {
-  Artwork,
   HeardArtist,
   HeardSong,
   Recap,
@@ -15,6 +14,9 @@ export type {
   RecapSong,
 } from "./bindings.ts";
 
+/** The size covers are asked for at. It only drives layout, so local art may differ. */
+const COVER_SIZE = 544;
+
 /** What the listening history keeps of a track. */
 export function heardSong(track: Track): HeardSong {
   return {
@@ -24,8 +26,14 @@ export function heardSong(track: Track): HeardSong {
     album: track.album,
     albumId: track.albumId,
     durationMs: track.durationMs,
-    thumbnails: track.thumbnails,
+    // Thumbnails come largest first.
+    cover: track.thumbnails[0]?.url ?? null,
   };
+}
+
+/** A cover kept by the history, as the art components take it. */
+export function coverThumbnails(cover: string | null): Thumbnail[] {
+  return cover === null ? [] : [{ url: cover, width: COVER_SIZE, height: COVER_SIZE }];
 }
 
 /** A song from the history as a track the queue can play. */
@@ -37,14 +45,14 @@ export function heardTrack(song: HeardSong): Track {
     album: song.album,
     albumId: song.albumId,
     durationMs: song.durationMs,
-    thumbnails: song.thumbnails,
+    thumbnails: coverThumbnails(song.cover),
     isExplicit: false,
     year: null,
     availability: "available",
   };
 }
 
-/** Adds a play to the listening history on this device. */
+/** Adds a play to the listening history on this device. Rust drops one too short to count. */
 export async function historyRecord(
   track: Track,
   startedAt: number,

@@ -8,22 +8,43 @@
 use rusqlite::Connection;
 
 const MIGRATIONS: &[&str] = &[
-    // 1: one row per song heard, and the song as it was last heard.
-    "CREATE TABLE songs (
+    // 1: songs, their artists and albums as last heard, and one row per listen.
+    // The unique indexes are what makes two artists or albums the same one: the
+    // YouTube id when there is one, the name otherwise (with its artist, for an
+    // album). A song has its own cover only when it has no album to take it from.
+    "CREATE TABLE artists (
+        id         INTEGER PRIMARY KEY,
+        channel_id TEXT,
+        name       TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX artists_key ON artists (COALESCE(channel_id, lower(name)));
+    CREATE TABLE albums (
+        id        INTEGER PRIMARY KEY,
+        browse_id TEXT,
+        title     TEXT NOT NULL,
+        artist    INTEGER REFERENCES artists (id),
+        cover     TEXT
+    );
+    CREATE UNIQUE INDEX albums_key
+        ON albums (COALESCE(browse_id, lower(title) || char(31) || COALESCE(artist, '')));
+    CREATE TABLE songs (
         id          TEXT PRIMARY KEY,
         title       TEXT NOT NULL,
-        artists     TEXT NOT NULL,
-        album       TEXT,
-        album_id    TEXT,
+        album       INTEGER REFERENCES albums (id),
         duration_ms INTEGER,
-        thumbnails  TEXT NOT NULL
+        cover       TEXT
     );
+    CREATE TABLE song_artists (
+        song     TEXT NOT NULL REFERENCES songs (id),
+        artist   INTEGER NOT NULL REFERENCES artists (id),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (song, artist)
+    ) WITHOUT ROWID;
     CREATE TABLE listens (
         id          INTEGER PRIMARY KEY,
         song        TEXT NOT NULL REFERENCES songs (id),
         started_at  INTEGER NOT NULL,
-        listened_ms INTEGER NOT NULL,
-        counted     INTEGER NOT NULL
+        listened_ms INTEGER NOT NULL
     );
     CREATE INDEX listens_started_at ON listens (started_at);",
 ];

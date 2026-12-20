@@ -209,13 +209,6 @@ export const commands = {
 export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
 /* Types */
-/**  Mirrors `Thumbnail` in `@ymusic/core`. */
-export type Artwork = {
-	url: string,
-	width: number,
-	height: number,
-};
-
 /**
  *  The codec a file holds, the local half of `AudioCodec` in `@ymusic/core`.
  *  Stored in SQLite by its serde name.
@@ -296,7 +289,8 @@ export type HeardSong = {
 	album: string | null,
 	albumId: string | null,
 	durationMs: number | null,
-	thumbnails: Artwork[],
+	/**  The URL of the largest cover. Kept on the album when there is one. */
+	cover: string | null,
 };
 
 /**  What the app can do with an update. */
@@ -460,14 +454,13 @@ export type QueuePosition = {
 
 export type Recap = {
 	listenedMs: number,
-	/**  Plays long enough to count, by `counts`. */
 	listens: number,
 	songs: number,
 	artists: number,
 	topSongs: RecapSong[],
 	topArtists: RecapArtist[],
 	topAlbums: RecapAlbum[],
-	/**  Only the days with something heard, oldest first. */
+	/**  Only the days with a listen, oldest first. */
 	days: RecapDay[],
 	/**  Time listened in each hour of the day, midnight first. */
 	hours: number[],
@@ -479,7 +472,7 @@ export type RecapAlbum = {
 	title: string,
 	albumId: string | null,
 	artist: string | null,
-	thumbnails: Artwork[],
+	cover: string | null,
 	listens: number,
 	listenedMs: number,
 };
@@ -487,8 +480,8 @@ export type RecapAlbum = {
 export type RecapArtist = {
 	name: string,
 	channelId: string | null,
-	/**  The art of the artist's most played song, for want of a picture of them. */
-	thumbnails: Artwork[],
+	/**  The cover of the artist's most played song, for want of a picture of them. */
+	cover: string | null,
 	listens: number,
 	listenedMs: number,
 };

@@ -8,6 +8,7 @@ import {
   IconUser,
 } from "@tabler/icons-react";
 import {
+  coverThumbnails,
   heardTrack,
   historyRecap,
   isTauri,
@@ -91,7 +92,7 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
         <Empty text="Recap could not be read. The log has the details." />
       ) : data === undefined ? (
         <Loading />
-      ) : data.listens === 0 && data.listenedMs === 0 ? (
+      ) : data.listens === 0 ? (
         <Empty
           text={`Nothing heard ${period.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
         />
@@ -282,7 +283,7 @@ function ArtistCard(props: { artist: RecapArtist; onOpen: BrowseActions["onOpen"
       subtitle={formatListens(artist.listens)}
       art={
         <Art
-          thumbnails={artist.thumbnails}
+          thumbnails={coverThumbnails(artist.cover)}
           width={144}
           className="aspect-square w-full rounded-full object-cover"
           fallback={<IconUser size={32} stroke={1.5} />}
@@ -303,7 +304,7 @@ function AlbumCard(props: { album: RecapAlbum; onOpen: BrowseActions["onOpen"] }
       subtitle={subtitle}
       art={
         <Art
-          thumbnails={album.thumbnails}
+          thumbnails={coverThumbnails(album.cover)}
           width={144}
           className="aspect-square w-full rounded-md object-cover"
           fallback={<IconDisc size={32} stroke={1.5} />}

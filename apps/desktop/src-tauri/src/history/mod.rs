@@ -1,5 +1,5 @@
-//! The listening history kept on this device: every song heard, YouTube or
-//! local, with how long it was listened to. Recap is built from it.
+//! The listening history kept on this device: every listen, YouTube or
+//! local, with how long it lasted. Recap is built from it.
 //!
 //! YouTube keeps its own history on the account (see `useWatchHistory`), but
 //! that one never sees local files, stops while watch history is paused, and
@@ -19,22 +19,11 @@ use serde::{Deserialize, Serialize};
 pub enum HistoryError {
     #[error("listening history database error: {0}")]
     Db(#[from] rusqlite::Error),
-    #[error("listening history data error: {0}")]
-    Json(#[from] serde_json::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }
 
 pub type Result<T> = std::result::Result<T, HistoryError>;
-
-/// Mirrors `Thumbnail` in `@ymusic/core`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Artwork {
-    pub url: String,
-    pub width: u32,
-    pub height: u32,
-}
 
 /// Mirrors `Artist` in `@ymusic/core`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -55,7 +44,8 @@ pub struct HeardSong {
     pub album: Option<String>,
     pub album_id: Option<String>,
     pub duration_ms: Option<u32>,
-    pub thumbnails: Vec<Artwork>,
+    /// The URL of the largest cover. Kept on the album when there is one.
+    pub cover: Option<String>,
 }
 
 /// One play of one song, from its first moment playing to when it ended.
@@ -95,8 +85,8 @@ pub struct RecapSong {
 pub struct RecapArtist {
     pub name: String,
     pub channel_id: Option<String>,
-    /// The art of the artist's most played song, for want of a picture of them.
-    pub thumbnails: Vec<Artwork>,
+    /// The cover of the artist's most played song, for want of a picture of them.
+    pub cover: Option<String>,
     pub listens: u32,
     pub listened_ms: i64,
 }
@@ -107,7 +97,7 @@ pub struct RecapAlbum {
     pub title: String,
     pub album_id: Option<String>,
     pub artist: Option<String>,
-    pub thumbnails: Vec<Artwork>,
+    pub cover: Option<String>,
     pub listens: u32,
     pub listened_ms: i64,
 }
@@ -125,14 +115,13 @@ pub struct RecapDay {
 #[serde(rename_all = "camelCase")]
 pub struct Recap {
     pub listened_ms: i64,
-    /// Plays long enough to count, by `counts`.
     pub listens: u32,
     pub songs: u32,
     pub artists: u32,
     pub top_songs: Vec<RecapSong>,
     pub top_artists: Vec<RecapArtist>,
     pub top_albums: Vec<RecapAlbum>,
-    /// Only the days with something heard, oldest first.
+    /// Only the days with a listen, oldest first.
     pub days: Vec<RecapDay>,
     /// Time listened in each hour of the day, midnight first.
     pub hours: Vec<i64>,
@@ -158,15 +147,6 @@ pub fn counts(duration_ms: Option<u32>, listened_ms: u32) -> bool {
     };
     listened_ms > 0 && listened_ms >= threshold
 }
-
-/// The key two artist entries share when they are the same artist: the
-/// channel when there is one, the name otherwise.
-const ARTIST_KEY: &str =
-    "COALESCE(json_extract(a.value, '$.channelId'), lower(json_extract(a.value, '$.name')))";
-
-/// The key two songs share when they are on the same album.
-const ALBUM_KEY: &str = "COALESCE(s.album_id, lower(s.album) || char(31) || \
-     lower(COALESCE(json_extract(s.artists, '$[0].name'), '')))";
 
 const IN_RANGE: &str = "l.started_at >= :from AND l.started_at < :to";
 
@@ -199,38 +179,44 @@ impl History {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Adds a play. A play with nothing heard is dropped.
+    /// Keeps a play that `counts` as a listen, and drops any other.
     pub fn record(&self, listen: &Listen) -> Result<()> {
-        if listen.listened_ms == 0 {
+        let song = &listen.song;
+        if !counts(song.duration_ms, listen.listened_ms) {
             return Ok(());
         }
-        let song = &listen.song;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+
+        let mut artists = Vec::with_capacity(song.artists.len());
+        for artist in &song.artists {
+            artists.push(upsert_artist(&tx, artist)?);
+        }
+        let album = match &song.album {
+            Some(title) => Some(upsert_album(&tx, song, title, artists.first().copied())?),
+            None => None,
+        };
+        // Some lists leave a song's album out, so one already known is kept.
         tx.execute(
-            "INSERT INTO songs (id, title, artists, album, album_id, duration_ms, thumbnails)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT (id) DO UPDATE SET title = excluded.title, artists = excluded.artists,
-               album = excluded.album, album_id = excluded.album_id,
-               duration_ms = excluded.duration_ms, thumbnails = excluded.thumbnails",
-            params![
-                song.id,
-                song.title,
-                serde_json::to_string(&song.artists)?,
-                song.album,
-                song.album_id,
-                song.duration_ms,
-                serde_json::to_string(&song.thumbnails)?,
-            ],
+            "INSERT INTO songs (id, title, album, duration_ms, cover)
+             VALUES (?1, ?2, ?3, ?4, CASE WHEN ?3 IS NULL THEN ?5 END)
+             ON CONFLICT (id) DO UPDATE SET title = excluded.title,
+               album = COALESCE(excluded.album, album),
+               duration_ms = COALESCE(excluded.duration_ms, duration_ms),
+               cover = CASE WHEN COALESCE(excluded.album, album) IS NULL
+                 THEN COALESCE(excluded.cover, cover) END",
+            params![song.id, song.title, album, song.duration_ms, song.cover],
         )?;
+        tx.execute("DELETE FROM song_artists WHERE song = ?1", [&song.id])?;
+        for (position, artist) in artists.iter().enumerate() {
+            tx.execute(
+                "INSERT OR IGNORE INTO song_artists (song, artist, position) VALUES (?1, ?2, ?3)",
+                params![song.id, artist, position as i64],
+            )?;
+        }
         tx.execute(
-            "INSERT INTO listens (song, started_at, listened_ms, counted) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                song.id,
-                listen.started_at,
-                listen.listened_ms,
-                counts(song.duration_ms, listen.listened_ms),
-            ],
+            "INSERT INTO listens (song, started_at, listened_ms) VALUES (?1, ?2, ?3)",
+            params![song.id, listen.started_at, listen.listened_ms],
         )?;
         tx.commit()?;
         Ok(())
@@ -238,8 +224,10 @@ impl History {
 
     /// Forgets every listen.
     pub fn clear(&self) -> Result<()> {
-        self.conn()
-            .execute_batch("DELETE FROM listens; DELETE FROM songs;")?;
+        self.conn().execute_batch(
+            "BEGIN; DELETE FROM listens; DELETE FROM song_artists; DELETE FROM songs;
+             DELETE FROM albums; DELETE FROM artists; COMMIT;",
+        )?;
         Ok(())
     }
 
@@ -250,8 +238,7 @@ impl History {
 
         let (listened_ms, listens, songs): (i64, u32, u32) = conn.query_row(
             &format!(
-                "SELECT COALESCE(SUM(l.listened_ms), 0), COALESCE(SUM(l.counted), 0),
-                   COUNT(DISTINCT CASE WHEN l.counted THEN l.song END)
+                "SELECT COALESCE(SUM(l.listened_ms), 0), COUNT(*), COUNT(DISTINCT l.song)
                  FROM listens l WHERE {IN_RANGE}"
             ),
             bounds,
@@ -260,130 +247,116 @@ impl History {
 
         let artists: u32 = conn.query_row(
             &format!(
-                "SELECT COUNT(DISTINCT {ARTIST_KEY})
-                 FROM listens l JOIN songs s ON s.id = l.song, json_each(s.artists) a
-                 WHERE {IN_RANGE} AND l.counted"
+                "SELECT COUNT(DISTINCT sa.artist)
+                 FROM listens l JOIN song_artists sa ON sa.song = l.song
+                 WHERE {IN_RANGE}"
             ),
             bounds,
             |row| row.get(0),
         )?;
 
-        let top_songs = conn
-            .prepare(&format!(
-                "SELECT s.id, s.title, s.artists, s.album, s.album_id, s.duration_ms, s.thumbnails,
-                   SUM(l.counted) AS n, SUM(l.listened_ms) AS ms
-                 FROM listens l JOIN songs s ON s.id = l.song
-                 WHERE {IN_RANGE}
-                 GROUP BY s.id HAVING n > 0 ORDER BY n DESC, ms DESC LIMIT :limit"
-            ))?
-            .query_map(
-                rusqlite::named_params! { ":from": range.from, ":to": range.to, ":limit": range.limit },
-                |row| {
-                    Ok((
-                        HeardSongRow {
-                            id: row.get(0)?,
-                            title: row.get(1)?,
-                            artists: row.get(2)?,
-                            album: row.get(3)?,
-                            album_id: row.get(4)?,
-                            duration_ms: row.get(5)?,
-                            thumbnails: row.get(6)?,
-                        },
-                        row.get::<_, u32>(7)?,
-                        row.get::<_, i64>(8)?,
-                    ))
-                },
-            )?
-            .map(|row| {
-                let (song, listens, listened_ms) = row?;
-                Ok(RecapSong {
-                    song: song.parse()?,
-                    listens,
-                    listened_ms,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let limited = rusqlite::named_params! {
+            ":from": range.from, ":to": range.to, ":limit": range.limit
+        };
 
-        let artist_rows = conn
+        let mut top_songs = conn
             .prepare(&format!(
-                "SELECT {ARTIST_KEY} AS k, json_extract(a.value, '$.name'),
-                   json_extract(a.value, '$.channelId'), SUM(l.counted) AS n, SUM(l.listened_ms) AS ms
-                 FROM listens l JOIN songs s ON s.id = l.song, json_each(s.artists) a
+                "SELECT s.id, s.title, al.title, al.browse_id, s.duration_ms,
+                   COALESCE(al.cover, s.cover), COUNT(*) AS n, SUM(l.listened_ms) AS ms
+                 FROM listens l JOIN songs s ON s.id = l.song
+                   LEFT JOIN albums al ON al.id = s.album
                  WHERE {IN_RANGE}
-                 GROUP BY k HAVING n > 0 ORDER BY n DESC, ms DESC LIMIT :limit"
+                 GROUP BY s.id ORDER BY n DESC, ms DESC LIMIT :limit"
             ))?
-            .query_map(
-                rusqlite::named_params! { ":from": range.from, ":to": range.to, ":limit": range.limit },
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                        row.get::<_, u32>(3)?,
-                        row.get::<_, i64>(4)?,
-                    ))
-                },
-            )?
+            .query_map(limited, |row| {
+                Ok(RecapSong {
+                    song: HeardSong {
+                        id: row.get(0)?,
+                        title: row.get(1)?,
+                        artists: Vec::new(),
+                        album: row.get(2)?,
+                        album_id: row.get(3)?,
+                        duration_ms: row.get(4)?,
+                        cover: row.get(5)?,
+                    },
+                    listens: row.get(6)?,
+                    listened_ms: row.get(7)?,
+                })
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut art_of_artist = conn.prepare(&format!(
-            "SELECT s.thumbnails FROM listens l JOIN songs s ON s.id = l.song, json_each(s.artists) a
-             WHERE {IN_RANGE} AND {ARTIST_KEY} = :key
-             GROUP BY s.id ORDER BY SUM(l.counted) DESC, SUM(l.listened_ms) DESC LIMIT 1"
+        let mut artists_of_song = conn.prepare(
+            "SELECT ar.name, ar.channel_id FROM song_artists sa JOIN artists ar ON ar.id = sa.artist
+             WHERE sa.song = ?1 ORDER BY sa.position",
+        )?;
+        for top in &mut top_songs {
+            top.song.artists = artists_of_song
+                .query_map([&top.song.id], |row| {
+                    Ok(HeardArtist {
+                        name: row.get(0)?,
+                        channel_id: row.get(1)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+        }
+
+        let mut top_artists = conn
+            .prepare(&format!(
+                "SELECT ar.id, ar.name, ar.channel_id, COUNT(*) AS n, SUM(l.listened_ms) AS ms
+                 FROM listens l JOIN song_artists sa ON sa.song = l.song
+                   JOIN artists ar ON ar.id = sa.artist
+                 WHERE {IN_RANGE}
+                 GROUP BY ar.id ORDER BY n DESC, ms DESC LIMIT :limit"
+            ))?
+            .query_map(limited, |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    RecapArtist {
+                        name: row.get(1)?,
+                        channel_id: row.get(2)?,
+                        cover: None,
+                        listens: row.get(3)?,
+                        listened_ms: row.get(4)?,
+                    },
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut cover_of_artist = conn.prepare(&format!(
+            "SELECT COALESCE(al.cover, s.cover) AS art
+             FROM listens l JOIN song_artists sa ON sa.song = l.song
+               JOIN songs s ON s.id = l.song LEFT JOIN albums al ON al.id = s.album
+             WHERE {IN_RANGE} AND sa.artist = :artist AND art IS NOT NULL
+             GROUP BY s.id ORDER BY COUNT(*) DESC, SUM(l.listened_ms) DESC LIMIT 1"
         ))?;
-        let mut top_artists = Vec::with_capacity(artist_rows.len());
-        for (key, name, channel_id, listens, listened_ms) in artist_rows {
-            let art: Option<String> = art_of_artist
+        for (id, artist) in &mut top_artists {
+            artist.cover = cover_of_artist
                 .query_row(
-                    rusqlite::named_params! { ":from": range.from, ":to": range.to, ":key": key },
+                    rusqlite::named_params! { ":from": range.from, ":to": range.to, ":artist": *id },
                     |row| row.get(0),
                 )
                 .optional()?;
-            top_artists.push(RecapArtist {
-                name,
-                channel_id,
-                thumbnails: match art {
-                    Some(json) => serde_json::from_str(&json)?,
-                    None => Vec::new(),
-                },
-                listens,
-                listened_ms,
-            });
         }
+        let top_artists = top_artists.into_iter().map(|(_, artist)| artist).collect();
 
         let top_albums = conn
             .prepare(&format!(
-                "SELECT {ALBUM_KEY} AS k, MAX(s.album), MAX(s.album_id),
-                   MAX(json_extract(s.artists, '$[0].name')), MAX(s.thumbnails),
-                   SUM(l.counted) AS n, SUM(l.listened_ms) AS ms
-                 FROM listens l JOIN songs s ON s.id = l.song
-                 WHERE {IN_RANGE} AND s.album IS NOT NULL
-                 GROUP BY k HAVING n > 0 ORDER BY n DESC, ms DESC LIMIT :limit"
+                "SELECT al.title, al.browse_id, ar.name, al.cover,
+                   COUNT(*) AS n, SUM(l.listened_ms) AS ms
+                 FROM listens l JOIN songs s ON s.id = l.song JOIN albums al ON al.id = s.album
+                   LEFT JOIN artists ar ON ar.id = al.artist
+                 WHERE {IN_RANGE}
+                 GROUP BY al.id ORDER BY n DESC, ms DESC LIMIT :limit"
             ))?
-            .query_map(
-                rusqlite::named_params! { ":from": range.from, ":to": range.to, ":limit": range.limit },
-                |row| {
-                    Ok((
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                        row.get::<_, String>(4)?,
-                        row.get::<_, u32>(5)?,
-                        row.get::<_, i64>(6)?,
-                    ))
-                },
-            )?
-            .map(|row| {
-                let (title, album_id, artist, thumbnails, listens, listened_ms) = row?;
+            .query_map(limited, |row| {
                 Ok(RecapAlbum {
-                    title,
-                    album_id,
-                    artist,
-                    thumbnails: serde_json::from_str(&thumbnails)?,
-                    listens,
-                    listened_ms,
+                    title: row.get(0)?,
+                    album_id: row.get(1)?,
+                    artist: row.get(2)?,
+                    cover: row.get(3)?,
+                    listens: row.get(4)?,
+                    listened_ms: row.get(5)?,
                 })
-            })
-            .collect::<Result<Vec<_>>>()?;
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let days = conn
             .prepare(&format!(
@@ -435,29 +408,33 @@ impl History {
     }
 }
 
-/// A `songs` row before its JSON columns are read.
-struct HeardSongRow {
-    id: String,
-    title: String,
-    artists: String,
-    album: Option<String>,
-    album_id: Option<String>,
-    duration_ms: Option<u32>,
-    thumbnails: String,
+/// The artist's row, added or brought up to date.
+fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "INSERT INTO artists (channel_id, name) VALUES (?1, ?2)
+         ON CONFLICT (COALESCE(channel_id, lower(name))) DO UPDATE SET name = excluded.name
+         RETURNING id",
+        params![artist.channel_id, artist.name],
+        |row| row.get(0),
+    )
 }
 
-impl HeardSongRow {
-    fn parse(self) -> Result<HeardSong> {
-        Ok(HeardSong {
-            id: self.id,
-            title: self.title,
-            artists: serde_json::from_str(&self.artists)?,
-            album: self.album,
-            album_id: self.album_id,
-            duration_ms: self.duration_ms,
-            thumbnails: serde_json::from_str(&self.thumbnails)?,
-        })
-    }
+/// The album's row, added or brought up to date. Its artist is the first one
+/// of the first song heard from it, and stays that when later songs differ.
+fn upsert_album(
+    conn: &Connection,
+    song: &HeardSong,
+    title: &str,
+    artist: Option<i64>,
+) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "INSERT INTO albums (browse_id, title, artist, cover) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (COALESCE(browse_id, lower(title) || char(31) || COALESCE(artist, '')))
+         DO UPDATE SET title = excluded.title, cover = COALESCE(excluded.cover, cover)
+         RETURNING id",
+        params![song.album_id, title, artist, song.cover],
+        |row| row.get(0),
+    )
 }
 
 #[cfg(test)]

@@ -54,6 +54,8 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
     staleTime: 0,
   });
   const data = recap.data?.summary;
+  // The period `data` is for, which lags the chip picked while the next loads.
+  const shown = recap.data?.period ?? period;
   const choices = periods(now, data?.firstListenAt ?? null);
 
   return (
@@ -96,15 +98,10 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
         <Loading />
       ) : data.listens === 0 && data.listenedMs === 0 ? (
         <Empty
-          text={`Nothing heard ${period.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
+          text={`Nothing heard ${shown.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
         />
       ) : (
-        <Summary
-          recap={data}
-          period={recap.data?.period ?? period}
-          now={now}
-          actions={props.actions}
-        />
+        <Summary recap={data} period={shown} now={now} actions={props.actions} />
       )}
     </div>
   );

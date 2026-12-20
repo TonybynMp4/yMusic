@@ -75,6 +75,11 @@ export interface Bar {
 }
 
 const SHORT_DAY = new Intl.DateTimeFormat(undefined, { weekday: "narrow", timeZone: "UTC" });
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
 const LONG_DAY = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const SHORT_MONTH = new Intl.DateTimeFormat(undefined, { month: "narrow", timeZone: "UTC" });
 const LONG_MONTH = new Intl.DateTimeFormat(undefined, {
@@ -86,8 +91,10 @@ const LONG_MONTH = new Intl.DateTimeFormat(undefined, {
 /**
  * The days Rust returned, laid out for a chart: one bar a day for the last
  * few days, one a month for a year, and one a year for all time. Days and
- * months with nothing heard still get a bar. Rust counts days in the time
- * zone each song was heard in, so a day number read back as UTC gives the local date.
+ * months with nothing heard still get a bar. A week's bars are labelled by
+ * weekday, and longer stretches by the date once a week, ending today. Rust
+ * counts days in the time zone each song was heard in, so a day number read
+ * back as UTC gives the local date.
  */
 export function bars(period: Period, days: readonly RecapDay[], now: Date): Bar[] {
   const heard = (from: number, to: number) =>
@@ -101,8 +108,9 @@ export function bars(period: Period, days: readonly RecapDay[], now: Date): Bar[
       return Array.from({ length: period.days }, (_, i) => {
         const day = last - (period.days - 1) + i;
         const date = new Date(day * DAY_MS);
+        const weekly = (period.days - 1 - i) % 7 === 0;
         return {
-          label: period.days <= 7 ? SHORT_DAY.format(date) : "",
+          label: period.days <= 7 ? SHORT_DAY.format(date) : weekly ? SHORT_DATE.format(date) : "",
           title: LONG_DAY.format(date),
           listenedMs: heard(day, day + 1),
         };

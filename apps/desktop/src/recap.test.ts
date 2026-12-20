@@ -58,4 +58,11 @@ describe("bars", () => {
     expect(week.at(-1)?.listenedMs).toBe(60_000);
     expect(week.slice(0, 6).every((b) => b.listenedMs === 0)).toBe(true);
   });
+
+  it("labels a month's bars by date once a week, ending today", () => {
+    const month = bars({ kind: "days", days: 30 }, [], new Date(2026, 5, 30, 12));
+    const labelled = month.flatMap((b, i) => (b.label === "" ? [] : [i]));
+    expect(labelled).toEqual([1, 8, 15, 22, 29]);
+    expect(month[29]!.label).not.toBe(month[22]!.label);
+  });
 });

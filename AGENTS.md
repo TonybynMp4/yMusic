@@ -1,31 +1,21 @@
 # Working on yMusic
 
-How the built parts work, and why, is in `docs/`, one file per area. What is planned is in `PLAN.md`. Read both before starting a new area, and when an area gets built, move its design from `PLAN.md` into `docs/`. `PROGRESS.md` tracks what is built and what is left: tick items off in the commit that finishes them.
+How the built parts work, and why, is in `docs/`, one file per area. What is planned is in `PLAN.md`. Read both before starting a new area, and when an area gets built, move its design from `PLAN.md` into `docs/`. `PROGRESS.md` tracks what is built and what is left: tick items off in the commit that finishes them. `CONTEXT.md` defines the terms to use for YouTube's side of playback.
 
 ## Writing
 
-- Never use em dashes. Use a comma, a colon, parentheses, a different sentence structure, or a new sentence. This covers code comments, commit messages, UI copy, docs, plans and replies.
-- Avoid writing commit descriptions, keep commits concise and focused on the changes made, make more commits and proper documentation instead of bloating the git history. Commit subjects follow Conventional Commits (`feat: ...`, `fix: ...`, `docs: ...`) and become the GitHub release notes, so write them for someone reading what changed.
-- Never use emojis, anywhere: UI, copy, commits, docs, replies. In the UI, use a Tabler icon (`@tabler/icons-react`) or nothing at all, if an icon would be needed but tabler doesn't provide one appropriate, ask the user to choose an alternative.
-- Use the `unslop` skill whenever writing prose for a person to read: replies, plans, summaries, docs, commit messages, PR descriptions.
+- Never use em dashes or emojis, anywhere: code comments, UI copy, commits, docs, plans and replies.
+- Use the `unslop` skill whenever writing prose for a person to read.
 
-## Formatting
+## Commits and pull requests
 
-oxfmt formats TypeScript, JSON, CSS and Markdown, with its settings in `.oxfmtrc.json`. Run `pnpm format` before committing: CI runs `pnpm format:check` and fails on any unformatted file. Rust goes through `cargo fmt`.
-
-## Git hooks
-
-lefthook runs the hooks in `lefthook.yml`. `pnpm install` installs them through lefthook's postinstall, which `allowBuilds` in `pnpm-workspace.yaml` lets run and which does nothing when `CI` is set. Worktrees share one hooks directory, so installing in any of them covers all, and each commit uses the `lefthook.yml` and `node_modules` of the worktree it is made in. A worktree without `node_modules`, or on a branch from before lefthook, commits with no checks.
-
-- pre-commit runs on staged files only, in parallel: oxlint, oxfmt (formats and re-stages), and rustfmt (formats and re-stages) when `.rs` files are staged. rustfmt also formats the child modules of a staged `lib.rs` or `mod.rs`. Without rustfmt installed, the Rust job prints a message and passes.
-- commit-msg rejects a subject that is not a Conventional Commit. Git's own `Merge`, `Revert "` and `fixup!` subjects pass.
-
-Typecheck, clippy and the tests take too long for every commit, so they run in CI only. Skip the hooks for one commit with `git commit --no-verify`, or for a whole shell with `LEFTHOOK=0`.
-
-GitHub skips the commits in `.git-blame-ignore-revs` when showing blame. For local `git blame` to skip them too, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once. Add the squash commit of any future bulk reformat there.
+- Commit subjects and PR titles follow Conventional Commits (`feat: ...`, `fix: ...`). PRs are squashed, so the title becomes the release note: write it for someone reading what changed.
+- Prefer several small commits with no description over one with a long message. Explanations go in `docs/`.
+- Use the `pull-request` skill before opening, updating or finishing a PR. A PR that changes the UI stays a draft until it has before and after screenshots, or says why they can't be taken.
+- The pre-commit hook lints and formats staged files, but only in a worktree where `pnpm install` has run. It does not run typecheck, clippy or the tests. See `docs/git-hooks.md`.
 
 ## UI
 
 - Follow YouTube Music, not Spotify, for layout and behaviour.
 - Components are shadcn on Base UI, not Radix.
-- Volume is perceptual: mpv applies the cubic curve. Send the slider position as a linear fraction and do not apply the curve again.
+- Icons come from Tabler (`@tabler/icons-react`). If it has no suitable one, ask the user to choose an alternative.

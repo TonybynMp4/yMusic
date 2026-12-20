@@ -1,5 +1,5 @@
-# Git hooks, installed by lefthook's postinstall on `pnpm install`. See the
-# "Git hooks" section of AGENTS.md. Only fast checks on staged files run here:
+# Git hooks, installed by lefthook's postinstall on `pnpm install`. See
+# docs/git-hooks.md. Only fast checks on staged files run here:
 # typecheck, clippy and the tests stay in CI.
 
 pre-commit:

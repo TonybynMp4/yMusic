@@ -1,4 +1,4 @@
-import { Listened, type PlaybackStatus, type Track } from "@ymusic/core";
+import { Listened, type PlaybackStatus, type Track, type TrackId } from "@ymusic/core";
 import { historyRecord } from "@ymusic/ipc";
 import { useCallback, useEffect, useRef } from "react";
 
@@ -41,11 +41,17 @@ async function save(play: Play): Promise<void> {
  * closing. It is saved as it goes, because a quit from the tray ends the page
  * with no warning. Only the time actually heard is sent, and Rust decides
  * whether that is enough to count as a listen. Search results come without a
- * length, which that depends on, so `durationMs` is the one the player found. While `enabled` is off no new
- * play starts.
+ * length, which that depends on, so `durationMs` is the one the player found.
+ * While `enabled` is off no new play starts.
+ *
+ * A play follows `heardId`, the song mpv has, not the queue's `track`. Picking
+ * another song moves the queue at once, but mpv plays on, with the old song's
+ * status, position and length, until the new one's stream resolves. Until
+ * `track` is the song mpv has, it is not what you hear.
  */
 export function useListenLog(
   track: Track | null,
+  heardId: TrackId | null,
   status: PlaybackStatus,
   durationMs: number | null,
   position: PositionStore,
@@ -62,26 +68,27 @@ export function useListenLog(
     void save(current).then(() => queryClient.invalidateQueries({ queryKey: ["recap"] }));
   }, []);
 
-  const trackId = track?.id ?? null;
   useEffect(() => {
-    if (play.current && play.current.track.id !== trackId) finish();
+    if (play.current && play.current.track.id !== heardId) finish();
     playing.current = status === "playing";
     if (status === "ended") {
       finish();
       return;
     }
-    if (track === null) return;
     if (play.current) {
       // The same song, perhaps with fuller details than when it started.
       // The first length is kept: a later one may already be the next song's.
-      play.current.track = track;
-      play.current.durationMs ??= durationMs;
+      if (track?.id === heardId) {
+        play.current.track = track;
+        play.current.durationMs ??= durationMs;
+      }
       if (status === "paused") {
         play.current.listened.pause();
         void save(play.current);
       }
       return;
     }
+    if (track === null || track.id !== heardId) return;
     if (status === "playing" && enabled) {
       const now = Date.now();
       play.current = {
@@ -93,7 +100,7 @@ export function useListenLog(
         nextSaveAt: now + SAVE_EVERY_MS,
       };
     }
-  }, [track, trackId, status, durationMs, enabled, finish]);
+  }, [track, heardId, status, durationMs, enabled, finish]);
 
   useEffect(
     () =>

@@ -211,7 +211,6 @@ export function usePlayer(
     return from?.ids.has(id) ? from.playlistId : null;
   }, []);
   useWatchHistory(trackId, state.status, position, settings.pauseWatchHistory, playlistOf);
-  useListenLog(track, state.status, state.durationMs, position, settings.keepListeningHistory);
 
   /**
    * Which track we last asked mpv to load. Without it, any re-render that
@@ -236,6 +235,19 @@ export function usePlayer(
    * `loadedId` moves as soon as a load starts, before mpv knows about it.
    */
   const inMpv = useRef<TrackId | null>(null);
+  /**
+   * `inMpv` as state, for what follows the song you hear rather than the queue:
+   * the queue moves at once, while mpv plays on until the next lease resolves.
+   */
+  const [heardId, setHeardId] = useState<TrackId | null>(null);
+  useListenLog(
+    track,
+    heardId,
+    state.status,
+    state.durationMs,
+    position,
+    settings.keepListeningHistory,
+  );
   /** The lease mpv is playing, for the degraded badge and stats for nerds. */
   const [streaming, setStreaming] = useState<StreamLease | null>(null);
 
@@ -263,6 +275,7 @@ export function usePlayer(
       if (loadedId.current !== null) {
         loadedId.current = null;
         inMpv.current = null;
+        setHeardId(null);
         setStreaming(null);
         void engine.stop().catch(logPlaybackFailure);
       }
@@ -293,6 +306,7 @@ export function usePlayer(
       queued.current = null;
       await load(lease, paused, resumeAt.current?.ms);
       inMpv.current = trackId;
+      setHeardId(trackId);
       setStreaming(lease);
       if (!paused) await engine.play();
     })().catch((error: unknown) => {
@@ -383,6 +397,7 @@ export function usePlayer(
           const startMs = resumeAt.current?.trackId === failed ? resumeAt.current.ms : undefined;
           await load(lease, paused, startMs, RETRY_ATTEMPT);
           inMpv.current = failed;
+          setHeardId(failed);
           setStreaming(lease);
           if (!paused) await engine.play();
         })().catch((error: unknown) => {
@@ -418,6 +433,7 @@ export function usePlayer(
         // load replaces what mpv started, so the queue stays on it.
         if (inMpv.current !== currentId()) return;
         inMpv.current = event.trackId;
+        setHeardId(event.trackId);
         loadedId.current = event.trackId;
         setStreaming(
           queryClient.getQueryData<StreamLease>(leaseKey(quality.current, event.trackId)) ?? null,

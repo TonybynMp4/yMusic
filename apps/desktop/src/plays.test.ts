@@ -70,6 +70,8 @@ describe("useListenLog", () => {
     track: Track | null;
     status: PlaybackStatus;
     durationMs?: number | null;
+    /** The song mpv has. The queue's track when left out. */
+    heardId?: TrackId | null;
   }
 
   function render(enabled = true) {
@@ -79,8 +81,8 @@ describe("useListenLog", () => {
       status: "loading",
     };
     const view = renderHook(
-      ({ track, status, durationMs = null }: Props) =>
-        useListenLog(track, status, durationMs, position, enabled),
+      ({ track, status, durationMs = null, heardId = track?.id ?? null }: Props) =>
+        useListenLog(track, heardId, status, durationMs, position, enabled),
       { initialProps },
     );
     return { position, ...view };
@@ -135,6 +137,36 @@ describe("useListenLog", () => {
     playTo(position, 40_000);
     rerender({ track: song("yt:b"), status: "loading" });
     expect(historyRecord.mock.calls[0]![0].durationMs).toBe(232_000);
+  });
+
+  it("gives the song still playing what is heard while the next one resolves", () => {
+    const { position, rerender } = render();
+    const a = song("yt:a");
+    rerender({ track: a, status: "playing", durationMs: 200_000 });
+    playTo(position, 20_000);
+
+    // The queue is on the next song, but mpv still plays the first, with its
+    // status, position and length.
+    const b = { ...song("yt:b"), durationMs: null };
+    rerender({ track: b, heardId: a.id, status: "playing", durationMs: 200_000 });
+    playTo(position, 25_000);
+    expect(historyRecord).not.toHaveBeenCalled();
+
+    rerender({ track: b, status: "loading" });
+    expect(historyRecord).toHaveBeenCalledTimes(1);
+    expect(historyRecord.mock.calls[0]![0].id).toBe("yt:a");
+    expect(historyRecord.mock.calls[0]![2]).toBe(24_000);
+
+    // The next song starts once mpv has it, with its own length.
+    position.set(0);
+    rerender({ track: b, status: "playing", durationMs: 180_000 });
+    playTo(position, 10_000);
+    rerender({ track: null, status: "ended" });
+    expect(historyRecord).toHaveBeenCalledTimes(2);
+    const [next, , heard] = historyRecord.mock.calls[1]!;
+    expect(next.id).toBe("yt:b");
+    expect(next.durationMs).toBe(180_000);
+    expect(heard).toBe(9000);
   });
 
   it("records nothing while turned off", () => {

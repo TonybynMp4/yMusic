@@ -29,7 +29,7 @@ The migrations are a dozen lines, written by hand rather than with `rusqlite_mig
 Five tables:
 
 - `listens` has one row per play: the song, when it started, the time heard, the UTC offset at the time, and whether it counted.
-- `songs` has the track id, title, album and length. Plays point at its row number, so the track id is stored once.
+- `songs` has the track id, title, album, length and, for another version of a known song, the link to it. Plays point at its row number, so the track id is stored once.
 - `albums` has the title, YouTube's browse id if any, the artist and the cover.
 - `artists` has the name and, if any, the channel id.
 - `song_artists` links each song to its artists, in order.
@@ -62,11 +62,11 @@ The query adds the range's plays up per song once, into a temporary table, and b
 
 ### One song, several ids
 
-YouTube Music has one id for a song and another for its official video, and a local copy has its own. Plays are stored under the id that played, but Recap adds them up as one song when the title and the main artist match. The row shows the version that has an album, then the most played, and its album gets all the plays. The match is made on each read, so nothing stored depends on it and a better rule applies to old plays too.
+YouTube Music has one id for a song and another for its official video, and a local copy has its own. Plays are stored under the id that played. The first time a song is heard, `link_version` looks for one already known with the same title and main artist, and stores the link in `songs.version_of`. It is done once per song and never worked out again. Recap adds the plays of every version to the song they link to, which supplies the title, cover and album. That is the version with an album, whichever was heard first.
 
 `history/title.rs` compares titles without case, the artist in front ("Daft Punk - "), guest credits ("feat.") and labels such as "(Official Video)" or "(Audio)". Anything else in brackets names another recording and keeps it apart: "(Live)", "(Remix)", "(2022 Remaster)". Of 211 official videos by 30 artists, checked in December 2026, 171 matched a song this way, and most of the rest were live versions, remixes and covers. The rule misses a title written differently on the two, such as "群青 - Gunjō" and "群青". It also adds up two recordings whose titles differ only by the guest, or not at all, such as an "Intro" on two albums.
 
-YouTube does link the two itself, as the `counterpart` of a row in the up-next panel, but only for signed-in accounts. Signed out, no reply carries the link, so the rule doesn't depend on it.
+YouTube does link the two itself, as the `counterpart` of a row in the up-next panel, but only for signed-in accounts. Signed out, no reply carries the link, so the rule doesn't depend on it. A link read from there could go in the same column.
 
 The history commands run off the main thread, so a long read or a clear never freezes the window. The end of a play invalidates the `recap` query, so an open Recap page picks up the song that just ended.
 

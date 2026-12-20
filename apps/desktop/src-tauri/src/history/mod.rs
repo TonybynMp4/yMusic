@@ -14,7 +14,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -182,15 +181,6 @@ impl History {
 
     fn from_connection(mut conn: Connection) -> Result<Self> {
         schema::migrate(&mut conn)?;
-        conn.create_scalar_function(
-            "title_key",
-            2,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |ctx| {
-                let artist = ctx.get::<Option<String>>(1)?.unwrap_or_default();
-                Ok(title::title_key(&ctx.get::<String>(0)?, &artist))
-            },
-        )?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -222,6 +212,9 @@ impl History {
             None => None,
         };
         // Some lists leave a song's album out, so one already known is kept.
+        let known = tx
+            .prepare("SELECT 1 FROM songs WHERE track_id = ?1")?
+            .exists([&song.id])?;
         let song_id: i64 = tx.query_row(
             "INSERT INTO songs (track_id, title, album, duration_s, cover)
              VALUES (?1, ?2, ?3, ?4, CASE WHEN ?3 IS NULL THEN ?5 END)
@@ -247,6 +240,10 @@ impl History {
                 params![song_id, artist, position as i64],
             )?;
         }
+        if !known {
+            link_version(&tx, song_id, song, artists.first().copied())?;
+        }
+        prefer_album_version(&tx, song_id)?;
         tx.execute(
             "INSERT INTO listens (song, started_at, listened_s, utc_offset_minutes, counted)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -280,12 +277,7 @@ impl History {
     /// Everything Recap shows for `range`. The plays are added up per song once,
     /// and every total and top list is built from that: there are far fewer
     /// songs than plays, and only the songs that make a list are looked up.
-    ///
-    /// Songs with the same title and main artist are one song here, so a song,
-    /// its video and a local copy add up. `heard.shown` is the one that stands
-    /// for them: one with an album if any, then the most played. It is worked
-    /// out on every read, so the plays keep their own ids and a better rule in
-    /// `title_key` applies to the whole history.
+    /// Plays of a linked version go to the song it is a version of.
     pub fn recap(&self, range: &RecapRange) -> Result<Recap> {
         let conn = self.conn();
         let (from, to) = (range.from / 1000, range.to / 1000);
@@ -293,24 +285,19 @@ impl History {
 
         conn.execute_batch(
             "DROP TABLE IF EXISTS temp.heard;
-             CREATE TEMP TABLE heard (
-               song INTEGER PRIMARY KEY, n INTEGER, s INTEGER, shown INTEGER);",
+             CREATE TEMP TABLE heard (song INTEGER PRIMARY KEY, n INTEGER, s INTEGER);",
         )?;
         conn.execute(
-            "INSERT INTO heard SELECT h.song, h.n, h.s, FIRST_VALUE(h.song) OVER (
-               PARTITION BY COALESCE(ar.id, -s.id), title_key(s.title, ar.name)
-               ORDER BY s.album IS NULL, h.n DESC, h.s DESC, h.song)
+            "INSERT INTO heard SELECT COALESCE(s.version_of, s.id), SUM(h.n), SUM(h.s)
              FROM (SELECT song, SUM(counted) AS n, SUM(listened_s) AS s FROM listens
                    WHERE started_at >= ?1 AND started_at < ?2 GROUP BY song) h
                JOIN songs s ON s.id = h.song
-               LEFT JOIN song_artists sa ON sa.song = h.song AND sa.position = 0
-               LEFT JOIN artists ar ON ar.id = sa.artist",
+             GROUP BY 1",
             [from, to],
         )?;
 
         let (listened_ms, listens, songs): (i64, u32, u32) = conn.query_row(
-            "SELECT COALESCE(SUM(s), 0) * 1000, COALESCE(SUM(n), 0),
-               COUNT(DISTINCT shown) FILTER (WHERE n > 0)
+            "SELECT COALESCE(SUM(s), 0) * 1000, COALESCE(SUM(n), 0), COUNT(*) FILTER (WHERE n > 0)
              FROM heard",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -326,9 +313,7 @@ impl History {
             .prepare(
                 "SELECT s.id, s.track_id, s.title, al.title, al.browse_id, s.duration_s * 1000,
                    COALESCE(al.cover, s.cover), h.n, h.s * 1000
-                 FROM (SELECT shown AS song, SUM(n) AS n, SUM(s) AS s FROM heard
-                       GROUP BY shown HAVING SUM(n) > 0
-                       ORDER BY n DESC, s DESC, song LIMIT ?1) h
+                 FROM (SELECT * FROM heard WHERE n > 0 ORDER BY n DESC, s DESC, song LIMIT ?1) h
                    JOIN songs s ON s.id = h.song LEFT JOIN albums al ON al.id = s.album
                  ORDER BY h.n DESC, h.s DESC, h.song",
             )?
@@ -393,7 +378,7 @@ impl History {
         let mut cover_of_artist = conn.prepare(
             "SELECT COALESCE(al.cover, s.cover) AS art
              FROM song_artists sa JOIN heard h ON h.song = sa.song
-               JOIN songs s ON s.id = h.shown LEFT JOIN albums al ON al.id = s.album
+               JOIN songs s ON s.id = sa.song LEFT JOIN albums al ON al.id = s.album
              WHERE sa.artist = ?1 AND art IS NOT NULL
              ORDER BY h.n DESC, h.s DESC, h.song LIMIT 1",
         )?;
@@ -408,7 +393,7 @@ impl History {
             .prepare(
                 "SELECT al.title, al.browse_id, ar.name, al.cover, t.n, t.s * 1000
                  FROM (SELECT s.album, SUM(h.n) AS n, SUM(h.s) AS s
-                       FROM heard h JOIN songs s ON s.id = h.shown
+                       FROM heard h JOIN songs s ON s.id = h.song
                        WHERE s.album IS NOT NULL
                        GROUP BY s.album HAVING SUM(h.n) > 0
                        ORDER BY n DESC, s DESC, s.album LIMIT ?1) t
@@ -463,6 +448,58 @@ impl History {
             first_listen_at,
         })
     }
+}
+
+/// Links a song heard for the first time to one already known with the same
+/// title and main artist, so a song, its video and a local copy are one song
+/// in Recap. Done once per song: the link is kept, not worked out again.
+fn link_version(
+    conn: &Connection,
+    id: i64,
+    song: &HeardSong,
+    artist: Option<i64>,
+) -> rusqlite::Result<()> {
+    let (Some(artist), Some(named)) = (artist, song.artists.first()) else {
+        return Ok(());
+    };
+    let key = title::title_key(&song.title, &named.name);
+    let mut others = conn.prepare(
+        "SELECT COALESCE(s.version_of, s.id), s.title
+         FROM song_artists sa JOIN songs s ON s.id = sa.song
+         WHERE sa.artist = ?1 AND sa.position = 0 AND s.id <> ?2 ORDER BY s.id",
+    )?;
+    let mut rows = others.query([artist, id])?;
+    while let Some(row) = rows.next()? {
+        if title::title_key(&row.get::<_, String>(1)?, &named.name) == key {
+            conn.execute(
+                "UPDATE songs SET version_of = ?1 WHERE id = ?2",
+                [row.get::<_, i64>(0)?, id],
+            )?;
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Makes `id` the song its versions link to when it has an album and the one
+/// they link to has none: the song stands for its video, not the reverse.
+fn prefer_album_version(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    let main: Option<i64> = conn
+        .query_row(
+            "SELECT main.id FROM songs s JOIN songs main ON main.id = s.version_of
+             WHERE s.id = ?1 AND s.album IS NOT NULL AND main.album IS NULL",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(main) = main {
+        conn.execute(
+            "UPDATE songs SET version_of = NULLIF(?1, id)
+             WHERE id IN (?1, ?2) OR version_of = ?2",
+            [id, main],
+        )?;
+    }
+    Ok(())
 }
 
 /// The artist's row, added or brought up to date.

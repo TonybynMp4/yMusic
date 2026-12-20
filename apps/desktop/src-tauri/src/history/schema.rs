@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     // The unique indexes are what makes two artists or albums the same one: the
     // YouTube id when there is one, the name otherwise (with its artist, for an
     // album). Times are in whole seconds. A song has its own cover only when it has no album to take it from.
+    // `version_of` links a video or a local copy to the song it is a version of.
     "CREATE TABLE artists (
         id         INTEGER PRIMARY KEY,
         channel_id TEXT,
@@ -36,8 +37,10 @@ const MIGRATIONS: &[&str] = &[
         title       TEXT NOT NULL,
         album       INTEGER REFERENCES albums (id),
         duration_s  INTEGER,
-        cover       TEXT
+        cover       TEXT,
+        version_of  INTEGER REFERENCES songs (id)
     );
+    CREATE INDEX songs_version_of ON songs (version_of);
     CREATE TABLE song_artists (
         song     INTEGER NOT NULL REFERENCES songs (id),
         artist   INTEGER NOT NULL REFERENCES artists (id),

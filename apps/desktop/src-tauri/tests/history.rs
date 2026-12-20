@@ -296,15 +296,15 @@ fn a_song_its_video_and_a_local_copy_are_one_song() {
     assert_eq!(recap.top_artists[0].listens, 7);
     assert_eq!(recap.top_artists[0].cover.as_deref(), Some("sleeve"));
 
-    // With only the video heard, it stands for itself.
+    // The link holds for a range where only the video was heard.
     let recap = history
         .recap(&RecapRange {
             to: DAY + 25 * MINUTE,
             ..all_time()
         })
         .unwrap();
-    assert_eq!(recap.top_songs[0].song.id, "yt:video");
-    assert!(recap.top_albums.is_empty());
+    assert_eq!(recap.top_songs[0].song.id, "yt:song");
+    assert_eq!(recap.top_songs[0].listens, 3);
 }
 
 #[test]
@@ -317,4 +317,31 @@ fn songs_with_no_artist_stay_apart() {
         history.record(&listen(&untagged, at, 200_000)).unwrap();
     }
     assert_eq!(history.recap(&all_time()).unwrap().songs, 2);
+}
+
+#[test]
+fn a_version_takes_over_once_its_album_is_known() {
+    let history = History::open_in_memory().unwrap();
+    let band = ("Band", Some("UCband"));
+    let video = song("yt:video", "Tune (Video)", band, None);
+    let bare = song("yt:song", "Tune", band, None);
+    let full = song("yt:song", "Tune", band, Some("Record"));
+    let top = |history: &History| history.recap(&all_time()).unwrap().top_songs;
+
+    history.record(&listen(&video, DAY, 200_000)).unwrap();
+    history
+        .record(&listen(&bare, DAY + 10 * MINUTE, 200_000))
+        .unwrap();
+    assert_eq!(top(&history).len(), 1);
+    assert_eq!(top(&history)[0].song.id, "yt:video");
+
+    history
+        .record(&listen(&full, DAY + 20 * MINUTE, 200_000))
+        .unwrap();
+    assert_eq!(top(&history).len(), 1);
+    assert_eq!(top(&history)[0].song.id, "yt:song");
+    assert_eq!(top(&history)[0].listens, 3);
+
+    history.clear().unwrap();
+    assert!(top(&history).is_empty());
 }

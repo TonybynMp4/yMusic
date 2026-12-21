@@ -26,6 +26,7 @@ fn listen(song: &HeardSong, started_at: i64, listened_ms: u32) -> Listen {
         started_at,
         utc_offset_minutes: 0,
         listened_ms,
+        counterpart: None,
     }
 }
 
@@ -381,4 +382,30 @@ fn a_version_takes_over_once_its_album_is_known() {
 
     history.clear().unwrap();
     assert!(top(&history).is_empty());
+}
+
+#[test]
+fn youtube_naming_the_counterpart_links_titles_that_differ() {
+    let history = History::open_in_memory().unwrap();
+    let band = ("Band", Some("UCband"));
+    // Titles the rule can't match: a video renamed, a song in another language.
+    let video = song("yt:video", "Tune, the film", band, None);
+    let tune = song("yt:song", "Melodie", band, Some("Record"));
+    let other = song("yt:other", "Other", band, None);
+    let top = |history: &History| history.recap(&all_time()).unwrap().top_songs;
+
+    history.record(&listen(&video, DAY, 200_000)).unwrap();
+    let mut named = listen(&tune, DAY + 10 * MINUTE, 200_000);
+    named.counterpart = Some("yt:video".into());
+    history.record(&named).unwrap();
+    // A counterpart not heard yet links nothing.
+    let mut unheard = listen(&other, DAY + 20 * MINUTE, 200_000);
+    unheard.counterpart = Some("yt:never".into());
+    history.record(&unheard).unwrap();
+
+    let top = top(&history);
+    assert_eq!(top.len(), 2);
+    assert_eq!(top[0].song.id, "yt:song");
+    assert_eq!(top[0].listens, 2);
+    assert_eq!(top[1].song.id, "yt:other");
 }

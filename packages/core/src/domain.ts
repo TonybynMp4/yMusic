@@ -76,6 +76,11 @@ export const Track = z.object({
   year: z.number().int().nullable().default(null),
   /** Whether the listener can play it, as YouTube Music says on list rows. */
   availability: Availability.default("available"),
+  /**
+   * The same song as the other kind, a song's music video or a video's song,
+   * when YouTube Music names it. Only up-next rows of a signed-in account do.
+   */
+  counterpart: TrackId.optional(),
 });
 export type Track = z.infer<typeof Track>;
 

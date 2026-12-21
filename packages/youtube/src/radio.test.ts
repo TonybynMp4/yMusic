@@ -42,4 +42,24 @@ describe("radioFrom", () => {
     );
     expect(tracks.map((t) => t.title)).toEqual(["One"]);
   });
+
+  it("keeps the counterpart YouTube names on a wrapped row", () => {
+    const tracks = radioFrom(
+      {
+        contents: [
+          {
+            type: "PlaylistPanelVideoWrapper",
+            primary: row("song", "One"),
+            counterpart: [row("video", "One (Official Video)")],
+          },
+          row("two", "Two"),
+        ],
+      },
+      null,
+    );
+    expect(tracks.map((t) => [t.id, t.counterpart])).toEqual([
+      ["yt:song", "yt:video"],
+      ["yt:two", undefined],
+    ]);
+  });
 });

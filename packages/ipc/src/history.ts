@@ -67,6 +67,7 @@ export async function historyRecord(
     startedAt: Math.round(startedAt),
     utcOffsetMinutes: -new Date(startedAt).getTimezoneOffset(),
     listenedMs: Math.round(listenedMs),
+    counterpart: track.counterpart ?? null,
   });
 }
 

@@ -335,6 +335,11 @@ export type Listen = {
 	utcOffsetMinutes: number,
 	/**  The time actually spent listening: seeks and pauses do not count. */
 	listenedMs: number,
+	/**
+	 *  The track id of the song's music video, or the video's song, when
+	 *  YouTube Music named it. Only a signed-in account's up-next rows do.
+	 */
+	counterpart?: string | null,
 };
 
 export type LoadRequest = {

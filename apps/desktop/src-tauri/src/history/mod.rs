@@ -63,6 +63,10 @@ pub struct Listen {
     pub utc_offset_minutes: i32,
     /// The time actually spent listening: seeks and pauses do not count.
     pub listened_ms: u32,
+    /// The track id of the song's music video, or the video's song, when
+    /// YouTube Music named it. Only a signed-in account's up-next rows do.
+    #[serde(default)]
+    pub counterpart: Option<String>,
 }
 
 /// What Recap covers: listens that started in `[from, to)`, in milliseconds
@@ -243,6 +247,9 @@ impl History {
         }
         if !known {
             link_version(&tx, song_id, song, artists.first().copied())?;
+        }
+        if let Some(counterpart) = &listen.counterpart {
+            link_counterpart(&tx, song_id, counterpart)?;
         }
         prefer_album_version(&tx, song_id)?;
         tx.execute(
@@ -478,6 +485,28 @@ fn link_version(
             )?;
             break;
         }
+    }
+    Ok(())
+}
+
+/// Links `id` to the song YouTube Music named as its counterpart, when that
+/// one has been heard: YouTube's own word beats a title match. The two groups
+/// become one, under the counterpart's main song. Done once: after that they
+/// already share it.
+fn link_counterpart(conn: &Connection, id: i64, counterpart: &str) -> rusqlite::Result<()> {
+    let roots: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT COALESCE(s.version_of, s.id), COALESCE(c.version_of, c.id)
+             FROM songs s, songs c WHERE s.id = ?1 AND c.track_id = ?2",
+            params![id, counterpart],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((mine, theirs)) = roots.filter(|(mine, theirs)| mine != theirs) {
+        conn.execute(
+            "UPDATE songs SET version_of = ?2 WHERE id = ?1 OR version_of = ?1",
+            [mine, theirs],
+        )?;
     }
     Ok(())
 }

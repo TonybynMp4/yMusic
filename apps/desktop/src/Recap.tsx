@@ -51,7 +51,11 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
     // The last period stays up until the new one is read, so nothing jumps.
     placeholderData: keepPreviousData,
     enabled: isTauri,
-    staleTime: 0,
+    // A period read once stays good while the page is open: the end of a play
+    // and clearing the history invalidate "recap". Opening the page again
+    // reads afresh, since its `now` has moved on.
+    staleTime: Infinity,
+    refetchOnMount: "always",
   });
   const data = recap.data?.summary;
   // The period `data` is for, which lags the chip picked while the next loads.
@@ -101,7 +105,15 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
           text={`Nothing heard ${shown.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
         />
       ) : (
-        <Summary recap={data} period={shown} now={now} actions={props.actions} />
+        <div
+          aria-busy={recap.isPlaceholderData}
+          className={cn(
+            "flex flex-col gap-8 transition-opacity",
+            recap.isPlaceholderData && "pointer-events-none opacity-50 delay-150",
+          )}
+        >
+          <Summary recap={data} period={shown} now={now} actions={props.actions} />
+        </div>
       )}
     </div>
   );

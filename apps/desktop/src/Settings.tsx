@@ -50,6 +50,7 @@ import { queryClient } from "./query.ts";
 import { errorMessage } from "./errors.ts";
 import type { UpdatesState } from "./useUpdates.ts";
 import type { SettingsState } from "./useSettings.ts";
+import { RECAP_LAYOUTS, RECAP_LOADINGS, setRecapPreview, useRecapPreview } from "./recapPreview.ts";
 
 interface Props {
   settings: SettingsState;
@@ -220,6 +221,8 @@ export function SettingsView({ settings: { settings, update }, library, updates,
           }
         />
       </Section>
+
+      <RecapPreviewSection />
 
       <Section title="App">
         {isTauri && (
@@ -625,6 +628,40 @@ function Choice<T extends string>(props: {
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/**
+ * Temporary: picks among the Recap designs being compared. It goes away with
+ * the designs not chosen.
+ */
+function RecapPreviewSection() {
+  const preview = useRecapPreview();
+  return (
+    <Section title="Recap preview">
+      <Row
+        label="Layout"
+        description="A temporary choice while Recap's design is settled. The ones not picked will go."
+        control={
+          <Choice
+            value={preview.layout}
+            options={[...RECAP_LAYOUTS]}
+            onChange={(layout) => setRecapPreview({ layout })}
+          />
+        }
+      />
+      <Row
+        label="Loading"
+        description="What Recap shows while a period it hasn't read yet loads."
+        control={
+          <Choice
+            value={preview.loading}
+            options={[...RECAP_LOADINGS]}
+            onChange={(loading) => setRecapPreview({ loading })}
+          />
+        }
+      />
+    </Section>
   );
 }
 

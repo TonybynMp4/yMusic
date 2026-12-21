@@ -156,6 +156,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Search history, local or the account's
 - [x] Playback errors shown as a snackbar with Retry or Skip, not red text over the player bar
 - [x] Listening history on this device, YouTube and local songs alike, with a Recap page for any week, month, year or all time
+- [ ] Pick one Recap layout and loading style from the preview, and remove the rest
 - [ ] Scrobbling to Last.fm or ListenBrainz
 - [ ] Import past plays from Spotify's streaming history
 - [ ] Import past plays from Google Takeout's YouTube history

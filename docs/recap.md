@@ -56,7 +56,11 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 - The top ten songs, artists and albums, ranked by plays, then by time. Artists with a channel id group by it, and the rest group by name with case ignored. Albums group by album id, or by title and first artist for local files. An artist's picture is the art of their most played song, since the history has no artist images.
 - Time heard per day, and per hour of the day.
 
-Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page. The chart shows a bar a day for the day ranges, a month for a year, and a year for all time.
+Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page. The chart shows a bar a day for the day ranges, a month for a year, and a year for all time. The chart card switches between that and the hours of the day, and between bars and an area. Its y axis steps by 1, 2 or 5 times a power of ten, in minutes or past ten hours in hours (`axisFor` in `recap.ts`), and hovering a bar shows its exact time.
+
+### Preview
+
+Settings has a temporary Recap preview group to compare designs in the app before one is kept. Layout picks Classic (the totals, lists, then the chart), Spotlight (the top song large with a sentence for the totals), Grid (tiles and cards on one grid) or Story (one figure or top item per section). Loading picks what shows while a period not read yet loads, once it has taken 150 ms: Fade, Skeleton, a spinner in the chip, a progress bar under the chips, or nothing. The choice is kept in `localStorage` under `recapPreview` rather than in `settings.json`, so dropping it later leaves nothing in Rust. Once a layout and a loading style are chosen, the others, the group and `recapPreview.ts` go.
 
 The query adds the range's plays up per song once, into a temporary table, and builds every total and top list from that. Titles, artists and covers are only looked up for the songs that make a list. Reading the plays again for each list took about 14 times as long on a year of 500 songs a day.
 

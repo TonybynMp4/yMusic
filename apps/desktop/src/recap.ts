@@ -151,3 +151,52 @@ export function formatMinutes(ms: number): string {
 export function formatListens(listens: number): string {
   return `${listens.toLocaleString()} play${listens === 1 ? "" : "s"}`;
 }
+
+/** The hours of the day as bars, labelled every six hours. */
+export function hourBars(hours: readonly number[]): Bar[] {
+  return hours.map((listenedMs, hour) => ({
+    label: hour % 6 === 0 ? `${hour}:00` : "",
+    title: `${hour}:00 to ${hour + 1}:00`,
+    listenedMs,
+  }));
+}
+
+/** The y axis of a chart: where its gridlines go, and the value at the top. */
+export interface Axis {
+  /** Gridline values in milliseconds, from 0 up to `top`. */
+  ticks: number[];
+  top: number;
+  /** A tick's label: minutes, or hours once the top passes ten hours. */
+  format: (ms: number) => string;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/**
+ * An axis for values up to `most`, with about `count` round steps: 1, 2 or 5
+ * times a power of ten, in minutes or in hours. The top is the first step at
+ * or above `most`, so the tallest bar nearly fills the chart.
+ */
+export function axisFor(most: number, count = 4): Axis {
+  const hours = most > 10 * HOUR_MS;
+  const unit = hours ? HOUR_MS : MINUTE_MS;
+  const span = Math.max(most / unit, 1);
+  const rough = span / count;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = ([1, 2, 5, 10].find((m) => m * power >= rough) ?? 10) * power;
+  const steps = Math.max(1, Math.ceil(span / step - 1e-9));
+  const ticks = Array.from({ length: steps + 1 }, (_, i) => i * step * unit);
+  return {
+    ticks,
+    top: steps * step * unit,
+    format: (ms) => `${Math.round((ms / unit) * 10) / 10}${hours ? " h" : " min"}`,
+  };
+}
+
+/** The bar heard the most, or null when nothing was. Ties go to the first. */
+export function peak(series: readonly Bar[]): Bar | null {
+  let best: Bar | null = null;
+  for (const bar of series) if (bar.listenedMs > (best?.listenedMs ?? 0)) best = bar;
+  return best;
+}

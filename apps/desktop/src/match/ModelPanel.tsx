@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 /** What the account switch sends, since Settings says the history stays here. */
 const ACCOUNT_DETAILS =
-  "Asks YouTube which song a video belongs to. This sends the ids of the videos you look up with your account. Searches stay signed out.";
+  "Asks YouTube which song a video belongs to. This sends the ids of the videos you look up with your account.";
 
 function formatMb(bytes: number): string {
   return `${Math.round(bytes / 1_000_000)} MB`;

@@ -34,6 +34,7 @@ function layOut() {
   });
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(VIEW);
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(ROW);
   // jsdom would scroll past either end.
   const scrolled = new WeakMap<Element, number>();
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(function (this: Element) {
@@ -92,7 +93,7 @@ function Playlist({ count, editable }: { count: number; editable: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
       <InteractionsProvider value={interactions}>
-        <div ref={setScroller} data-testid="scroller">
+        <div ref={setScroller} data-testid="scroller" style={{ overflowY: "auto" }}>
           <ScrollParent value={scroller}>
             {scroller && (
               <TrackList
@@ -281,6 +282,9 @@ describe("reordering from the keyboard", () => {
     expect(screen.getByTestId("scroller").scrollTop).toBe(14 * ROW - VIEW);
     await press("Space");
     expect(onMove.mock.calls).toEqual([[8, 13]]);
+    // Picking a song up leaves the list where it is.
+    await press("Space");
+    expect(screen.getByTestId("scroller").scrollTop).toBe(14 * ROW - VIEW);
   });
 });
 

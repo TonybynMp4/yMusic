@@ -8,6 +8,8 @@ import {
   type DragOverEvent,
   type DragStartEvent,
   Feedback,
+  KeyboardSensor,
+  PointerSensor,
   PreventSelection,
   Scroller,
 } from "@dnd-kit/dom";
@@ -117,6 +119,23 @@ function createPlugins(rows: () => number, landed: () => Drag | null) {
   ];
 }
 
+/**
+ * dnd-kit scrolls a row into view when the keyboard picks it up, going by its
+ * `offsetTop`. A virtualized row is placed with a transform, so that is always
+ * zero, and the list jumped to its top. The row has focus, so it is in view.
+ */
+function createSensors(scroller: () => HTMLElement | null) {
+  class RowKeyboardSensor extends KeyboardSensor {
+    protected override handleStart(...start: Parameters<KeyboardSensor["handleStart"]>) {
+      const list = scroller();
+      const top = list?.scrollTop ?? 0;
+      super.handleStart(...start);
+      if (list) list.scrollTop = top;
+    }
+  }
+  return [PointerSensor, RowKeyboardSensor];
+}
+
 /** Puts the row being dragged at `to`, once that row is there to swap with. */
 async function moveTo({ actions, dragOperation, registry }: DragDropManager, to: number) {
   const next = [...registry.droppables].find((row) => isSortable(row) && row.index === to);
@@ -211,6 +230,8 @@ export function useRowReorder(
       : held;
   });
   const [plugins] = useState(() => createPlugins(count, landed));
+  const list = useStableHandler(() => scroller);
+  const [sensors] = useState(() => createSensors(list));
 
   const events = {
     onDragStart: (
@@ -270,7 +291,7 @@ export function useRowReorder(
       });
     },
   };
-  return { drag, area: { dragging: drag !== null, events: { plugins, ...events } } };
+  return { drag, area: { dragging: drag !== null, events: { plugins, sensors, ...events } } };
 }
 
 /** Whether a row is being dragged, and the id of the text that says how to do it. */

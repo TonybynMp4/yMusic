@@ -290,7 +290,7 @@ export function ScanSummary({ report }: { report: ScanReport }) {
       </p>
       {unreadableFolders.map(({ path, reason }) => (
         <p key={path} className="mt-1 text-amber-500" title={`${path}: ${reason}`}>
-          Couldn't open {path.split(/[\\/]/).pop() || path}. Its songs were kept.
+          Couldn't open {folderName(path)}. Its songs were kept.
         </p>
       ))}
       {failed.length > 0 && (

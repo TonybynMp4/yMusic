@@ -108,7 +108,9 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
             Err(error) => {
                 let path = error.path().unwrap_or(folder).to_path_buf();
                 tracing::warn!(path = %path.display(), %error, "could not look in a folder");
-                if path == folder {
+                // An error partway through a listing has no path. The folder did
+                // open then, so it is not reported.
+                if error.path() == Some(folder) {
                     report.unreadable_folders.push(ScanFailure {
                         path: folder_key.clone(),
                         reason: error

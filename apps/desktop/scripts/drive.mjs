@@ -12,17 +12,24 @@
 //   node scripts/drive.mjs stop              close the app and tauri-driver
 //
 // Needs `pnpm dev:replay` serving the page, and a binary built once by
-// `pnpm app:replay`.
+// `pnpm app:replay`. Exits with 1 when a command fails, so a script stops
+// before it takes a screenshot of the wrong screen.
 
 import { spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DRIVER = "http://127.0.0.1:4444";
-const STATE = join(tmpdir(), "ymusic-drive.json");
-const APP = resolve(dirname(fileURLToPath(import.meta.url)), "../src-tauri/target/debug/ymusic");
+const PAGE = "http://localhost:1420";
+// Beside the build, so one worktree never stops another's session.
+const TARGET = resolve(dirname(fileURLToPath(import.meta.url)), "../src-tauri/target");
+const STATE = join(TARGET, "drive.json");
+const LOG = join(TARGET, "drive.log");
+const APP = join(TARGET, "debug", "ymusic");
+/** Matches `src-tauri/tauri.replay.conf.json`; Tauri compiles it into the app. */
+const REPLAY_IDENTIFIER = "dev.tony.ymusic.replay";
 const ENTER = "";
 
 const [command, ...args] = process.argv.slice(2);
@@ -53,11 +60,15 @@ function session() {
 
 async function run(script) {
   const { id } = session();
-  return call("POST", `/session/${id}/execute/async`, {
+  const { error, value } = await call("POST", `/session/${id}/execute/async`, {
     script: `const done = arguments[arguments.length - 1];
-      (async () => { ${script} })().then(done, (error) => done({ error: String(error) }));`,
+      (async () => { ${script} })().then(
+        (value) => done({ value: value === undefined ? null : value }),
+        (error) => done({ error: String(error) }));`,
     args: [],
   });
+  if (error !== undefined) throw new Error(error);
+  return value;
 }
 
 async function element(css) {
@@ -69,22 +80,48 @@ async function element(css) {
   return webdriverId(Object.values(found)[0]);
 }
 
+async function driverAnswers() {
+  try {
+    await call("GET", "/status");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function waitForDriver() {
   for (let tries = 0; tries < 50; tries++) {
-    try {
-      await call("GET", "/status");
-      return;
-    } catch {
-      await new Promise((done) => setTimeout(done, 100));
-    }
+    if (await driverAnswers()) return;
+    await new Promise((done) => setTimeout(done, 100));
   }
-  throw new Error("tauri-driver did not start");
+  throw new Error(`tauri-driver did not start: see ${LOG}`);
+}
+
+/** Stops before launching a build that would show a broken or the wrong page. */
+async function checkReady() {
+  if (!existsSync(APP)) throw new Error(`no app at ${APP}: run \`pnpm app:replay\` once`);
+  if (await driverAnswers()) {
+    throw new Error(
+      existsSync(STATE)
+        ? "already started: run `drive.mjs stop` first"
+        : `another tauri-driver answers at ${DRIVER}, perhaps another worktree's`,
+    );
+  }
+  const mode = await fetch(`${PAGE}/__replay/mode`)
+    .then((response) => response.json())
+    .catch(() => null);
+  if (mode === null) throw new Error(`no recording served at ${PAGE}: run \`pnpm dev:replay\``);
+  // `pnpm record` and `pnpm dev:app` build to the same path, under the
+  // installed app's identifier and so on its data.
+  if (mode === "replay" && !readFileSync(APP).includes(REPLAY_IDENTIFIER)) {
+    throw new Error("the last build was not a replay build: run `pnpm app:replay` again");
+  }
 }
 
 switch (command) {
   case "start": {
-    if (!existsSync(APP)) throw new Error(`no app at ${APP}: run \`pnpm app:replay\` once`);
-    const log = openSync(join(tmpdir(), "ymusic-drive.log"), "w");
+    await checkReady();
+    const log = openSync(LOG, "w");
     const driverBin = join(homedir(), ".cargo", "bin", "tauri-driver");
     const driver = spawn(existsSync(driverBin) ? driverBin : "tauri-driver", [], {
       detached: true,
@@ -116,7 +153,7 @@ switch (command) {
         .find((el) => ![...el.children].some((child) => child.textContent.trim() === ${target}));
       let el = byText;
       if (!el) { try { el = document.querySelector(${target}); } catch {} }
-      if (!el) return { error: "nothing matches " + ${target} };
+      if (!el) throw new Error("nothing matches " + ${target});
       el.scrollIntoView({ block: "center" });
       el.click();
       return { clicked: el.tagName.toLowerCase() };`);
@@ -140,11 +177,14 @@ switch (command) {
   }
   case "stop": {
     const { id, driver } = session();
-    await call("DELETE", `/session/${id}`).catch(() => {});
-    try {
-      process.kill(driver);
-    } catch {
-      // Already gone.
+    // With no driver answering, its pid may belong to something else by now.
+    if (await driverAnswers()) {
+      await call("DELETE", `/session/${id}`).catch(() => {});
+      try {
+        process.kill(driver);
+      } catch {
+        // Already gone.
+      }
     }
     rmSync(STATE);
     break;

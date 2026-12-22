@@ -609,14 +609,6 @@ mod chromium {
 mod tests {
     use super::*;
 
-    fn temp_root(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("ymusic-import-test-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[cfg(unix)]
     #[test]
     fn the_copied_cookies_sit_in_a_folder_only_this_user_can_read() {
@@ -634,7 +626,8 @@ mod tests {
 
     #[test]
     fn reads_firefox_profiles_and_their_youtube_session() {
-        let root = temp_root("firefox");
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
         fs::write(
             root.join("profiles.ini"),
             "[General]\nVersion=2\n\n[Profile1]\nName=work\nIsRelative=1\nPath=abc.work\n\n\
@@ -672,7 +665,7 @@ mod tests {
         }
         drop(connection);
 
-        let profiles = firefox_profiles(&root);
+        let profiles = firefox_profiles(root);
         assert_eq!(
             profiles,
             vec![("default-release".to_string(), Store::Firefox(db.clone()))]

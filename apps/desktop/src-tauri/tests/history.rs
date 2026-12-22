@@ -1,6 +1,8 @@
 //! The listening history: what gets recorded, and the Recap built from it.
 
-use ymusic_lib::history::{Bucket, HeardArtist, HeardSong, History, Listen, RecapRange};
+use ymusic_lib::history::{
+    Bucket, HeardArtist, HeardSong, History, Listen, RecapChartRange, RecapRange,
+};
 
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -35,7 +37,14 @@ fn all_time() -> RecapRange {
         from: 0,
         to: i64::MAX,
         limit: 5,
-        bucket: Bucket::Day,
+    }
+}
+
+fn whole_chart(bucket: Bucket) -> RecapChartRange {
+    RecapChartRange {
+        from: 0,
+        to: i64::MAX,
+        bucket,
     }
 }
 
@@ -76,7 +85,14 @@ fn a_skip_adds_time_but_not_a_listen() {
     assert_eq!(recap.songs, 0);
     assert_eq!(recap.artists, 0);
     assert_eq!(recap.listened_ms, 10_000);
-    assert_eq!(recap.buckets.len(), 1);
+    assert_eq!(
+        history
+            .chart(&whole_chart(Bucket::Day))
+            .unwrap()
+            .buckets
+            .len(),
+        1
+    );
     assert!(recap.top_songs.is_empty());
     assert!(recap.top_artists.is_empty());
     assert!(recap.top_albums.is_empty());
@@ -250,7 +266,10 @@ fn the_range_and_time_zone_are_respected() {
     let mut summer = listen(&song, 20 * DAY + 22 * 60 * MINUTE + 30 * MINUTE, 120_000);
     summer.utc_offset_minutes = 120;
     history.record(&summer).unwrap();
-    assert_eq!(history.recap(&all_time()).unwrap().hours[0], 240_000);
+    assert_eq!(
+        history.chart(&whole_chart(Bucket::Day)).unwrap().hours[0],
+        240_000
+    );
 
     let early = history
         .recap(&RecapRange {
@@ -259,9 +278,15 @@ fn the_range_and_time_zone_are_respected() {
         })
         .unwrap();
     assert_eq!(early.listens, 1);
-    assert_eq!(early.buckets.len(), 1);
-    assert_eq!(early.buckets[0].start, 11);
-    assert_eq!(early.hours[0], 120_000);
+    let early_chart = history
+        .chart(&RecapChartRange {
+            to: 15 * DAY,
+            ..whole_chart(Bucket::Day)
+        })
+        .unwrap();
+    assert_eq!(early_chart.buckets.len(), 1);
+    assert_eq!(early_chart.buckets[0].start, 11);
+    assert_eq!(early_chart.hours[0], 120_000);
     // The start of the whole history, whatever the range.
     assert_eq!(
         early.first_listen_at,
@@ -424,10 +449,7 @@ fn the_chart_adds_time_up_by_day_month_or_year() {
 
     let by = |bucket| {
         history
-            .recap(&RecapRange {
-                bucket,
-                ..all_time()
-            })
+            .chart(&whole_chart(bucket))
             .unwrap()
             .buckets
             .into_iter()

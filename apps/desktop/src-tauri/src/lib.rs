@@ -75,6 +75,7 @@ macro_rules! ymusic_specta {
                 library_reveal,
                 history_record,
                 history_recap,
+                history_chart,
                 history_clear,
                 account_cookie,
                 account_sign_in::<$r>,

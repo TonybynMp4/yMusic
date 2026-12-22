@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconChartArea, IconChartBar } from "@tabler/icons-react";
-import { historyRecap, isTauri } from "@ymusic/ipc";
+import { historyChart, isTauri } from "@ymusic/ipc";
 import {
   Area,
   AreaChart,
@@ -67,7 +67,7 @@ export function RecapChart(props: {
   const set = (change: Partial<ChartControls>) => props.onControls({ ...controls, ...change });
   const read = useQuery({
     queryKey: ["recap", "chart", controls.range, bucket],
-    queryFn: () => historyRecap(chartRangeOf(controls.range, now, firstListenAt)),
+    queryFn: () => historyChart(chartRangeOf(controls.range, now, firstListenAt)),
     placeholderData: keepPreviousData,
     enabled: isTauri,
     staleTime: Infinity,
@@ -164,11 +164,13 @@ function Plot(props: { bars: readonly Bar[]; style: ChartControls["style"] }) {
     <XAxis
       dataKey="index"
       tickFormatter={label}
-      interval={0}
+      // Only some bars have a label. Recharts measures each one and drops
+      // those that would overlap, which a narrow window needs.
+      interval="preserveEnd"
       tickLine={false}
       axisLine={false}
       tickMargin={8}
-      minTickGap={0}
+      minTickGap={8}
     />
   );
   const yAxis = (
@@ -178,7 +180,8 @@ function Plot(props: { bars: readonly Bar[]; style: ChartControls["style"] }) {
       tickFormatter={axis.format}
       tickLine={false}
       axisLine={false}
-      width={64}
+      // Sized from the labels: a fixed width cut "150 min" off in a wide font.
+      width="auto"
     />
   );
   const tooltip = (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { axisFor, chartBars, chartRangeOf, hourBars, peak, periods, rangeOf } from "./recap.ts";
+import { axisFor, chartBars, chartRangeOf, hourBars, periods, rangeOf } from "./recap.ts";
 
 const DAY_MS = 86_400_000;
 const dayOf = (y: number, m: number, d: number) => Date.UTC(y, m, d) / DAY_MS;
@@ -84,10 +84,9 @@ describe("chartBars", () => {
 });
 
 describe("chartRangeOf", () => {
-  it("starts the year on the first of the month eleven months back, and reads no top lists", () => {
+  it("starts the year on the first of the month eleven months back", () => {
     const range = chartRangeOf("year", new Date(2026, 5, 15, 12), null);
     expect(range.from).toBe(new Date(2025, 6, 1).getTime());
-    expect(range.limit).toBe(0);
     expect(range.bucket).toBe("month");
   });
 
@@ -124,14 +123,6 @@ describe("axisFor", () => {
     const axis = axisFor(0);
     expect(axis.top).toBeGreaterThan(0);
     expect(axis.ticks[0]).toBe(0);
-  });
-});
-
-describe("peak", () => {
-  it("picks the most heard bar, the first on a tie, and none when all are empty", () => {
-    const bar = (label: string, listenedMs: number) => ({ label, title: label, listenedMs });
-    expect(peak([bar("a", 1), bar("b", 5), bar("c", 5)])?.label).toBe("b");
-    expect(peak([bar("a", 0)])).toBeNull();
   });
 });
 

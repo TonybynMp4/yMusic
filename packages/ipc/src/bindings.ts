@@ -128,6 +128,7 @@ export const commands = {
 	 */
 	historyRecord: (listen: Listen) => __TAURI_INVOKE<null>("history_record", { listen }),
 	historyRecap: (range: RecapRange) => __TAURI_INVOKE<Recap>("history_recap", { range }),
+	historyChart: (range: RecapChartRange) => __TAURI_INVOKE<RecapChart>("history_chart", { range }),
 	historyClear: () => __TAURI_INVOKE<null>("history_clear"),
 	/**
 	 *  The saved session's cookie header, for the engine worker to send. None when
@@ -480,10 +481,6 @@ export type Recap = {
 	topSongs: RecapSong[],
 	topArtists: RecapArtist[],
 	topAlbums: RecapAlbum[],
-	/**  Only the buckets with something heard, oldest first. */
-	buckets: RecapBucket[],
-	/**  Time listened in each hour of the day, midnight first. */
-	hours: number[],
 	/**  When the history starts, across every range. */
 	firstListenAt: number | null,
 };
@@ -507,13 +504,32 @@ export type RecapArtist = {
 };
 
 /**
- *  Time listened in one day, month or year, by `RecapRange::bucket`, in the
+ *  Time listened in one day, month or year, by `RecapChartRange::bucket`, in the
  *  time zone each play was heard in.
  */
 export type RecapBucket = {
 	/**  The bucket's first day, in days since the Unix epoch. */
 	start: number,
 	listenedMs: number,
+};
+
+/**  The listening chart for a `RecapChartRange`. */
+export type RecapChart = {
+	/**  Only the buckets with something heard, oldest first. */
+	buckets: RecapBucket[],
+	/**  Time listened in each hour of the day, midnight first. */
+	hours: number[],
+};
+
+/**
+ *  What the listening chart covers: listens that started in `[from, to)`, in
+ *  milliseconds since the Unix epoch, added up by `bucket`.
+ */
+export type RecapChartRange = {
+	from: number,
+	to: number,
+	/**  Days when left out. */
+	bucket?: Bucket,
 };
 
 /**
@@ -525,8 +541,6 @@ export type RecapRange = {
 	to: number,
 	/**  How many songs, artists and albums each top list holds. */
 	limit: number,
-	/**  How `buckets` adds the time up. Days when left out. */
-	bucket?: Bucket,
 };
 
 export type RecapSong = {

@@ -1,4 +1,4 @@
-import type { Bucket, RecapBucket, RecapRange } from "@ymusic/ipc";
+import type { Bucket, RecapBucket, RecapChartRange, RecapRange } from "@ymusic/ipc";
 
 const DAY_MS = 86_400_000;
 
@@ -128,30 +128,29 @@ function monthsSince(from: number | null, now: Date): number {
 
 /**
  * The range Rust reads for the chart: the last 7 or 30 days, the last twelve
- * months including this one, or everything, added up by `chartBucket`. It
- * needs no top lists.
+ * months including this one, or everything, added up by `chartBucket`.
  */
 export function chartRangeOf(
   range: ChartRange,
   now: Date,
   firstListenAt: number | null,
-): RecapRange {
+): RecapChartRange {
   const open = Number.MAX_SAFE_INTEGER;
   const bucket = chartBucket(range, now, firstListenAt);
   switch (range) {
     case "week":
-      return { ...rangeOf({ kind: "days", days: 7 }, now, 0), bucket };
-    case "month":
-      return { ...rangeOf({ kind: "days", days: 30 }, now, 0), bucket };
+    case "month": {
+      const { from, to } = rangeOf({ kind: "days", days: range === "week" ? 7 : 30 }, now, 0);
+      return { from, to, bucket };
+    }
     case "year":
       return {
         from: new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime(),
         to: open,
-        limit: 0,
         bucket,
       };
     case "all":
-      return { from: 0, to: open, limit: 0, bucket };
+      return { from: 0, to: open, bucket };
   }
 }
 
@@ -267,11 +266,4 @@ export function axisFor(most: number, count = 4): Axis {
     top: steps * step * unit,
     format: (ms) => `${Math.round((ms / unit) * 10) / 10}${hours ? " h" : " min"}`,
   };
-}
-
-/** The bar heard the most, or null when nothing was. Ties go to the first. */
-export function peak(series: readonly Bar[]): Bar | null {
-  let best: Bar | null = null;
-  for (const bar of series) if (bar.listenedMs > (best?.listenedMs ?? 0)) best = bar;
-  return best;
 }

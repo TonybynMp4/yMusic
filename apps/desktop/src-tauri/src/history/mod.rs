@@ -78,7 +78,16 @@ pub struct RecapRange {
     pub to: i64,
     /// How many songs, artists and albums each top list holds.
     pub limit: u32,
-    /// How `buckets` adds the time up. Days when left out.
+}
+
+/// What the listening chart covers: listens that started in `[from, to)`, in
+/// milliseconds since the Unix epoch, added up by `bucket`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecapChartRange {
+    pub from: i64,
+    pub to: i64,
+    /// Days when left out.
     #[serde(default)]
     pub bucket: Bucket,
 }
@@ -123,7 +132,7 @@ pub struct RecapAlbum {
     pub listened_ms: i64,
 }
 
-/// Time listened in one day, month or year, by `RecapRange::bucket`, in the
+/// Time listened in one day, month or year, by `RecapChartRange::bucket`, in the
 /// time zone each play was heard in.
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -146,12 +155,18 @@ pub struct Recap {
     pub top_songs: Vec<RecapSong>,
     pub top_artists: Vec<RecapArtist>,
     pub top_albums: Vec<RecapAlbum>,
+    /// When the history starts, across every range.
+    pub first_listen_at: Option<i64>,
+}
+
+/// The listening chart for a `RecapChartRange`.
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecapChart {
     /// Only the buckets with something heard, oldest first.
     pub buckets: Vec<RecapBucket>,
     /// Time listened in each hour of the day, midnight first.
     pub hours: Vec<i64>,
-    /// When the history starts, across every range.
-    pub first_listen_at: Option<i64>,
 }
 
 /// The first day of the bucket `day` falls in, both in days since the Unix
@@ -452,6 +467,30 @@ impl History {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         conn.execute_batch("DROP TABLE temp.heard")?;
 
+        let first_listen_at: Option<i64> =
+            conn.query_row("SELECT MIN(started_at) * 1000 FROM listens", [], |row| {
+                row.get(0)
+            })?;
+
+        Ok(Recap {
+            listened_ms,
+            listens,
+            songs,
+            artists,
+            top_songs,
+            top_artists,
+            top_albums,
+            first_listen_at,
+        })
+    }
+
+    /// The chart for `range`: time heard per bucket and per hour of the day,
+    /// in the time zone each play was heard in. Its own read, so the page's
+    /// totals and the chart, which have separate timeframes, don't each pay
+    /// for the other.
+    pub fn chart(&self, range: &RecapChartRange) -> Result<RecapChart> {
+        let conn = self.conn();
+        let (from, to) = (range.from / 1000, range.to / 1000);
         let mut by_bucket = BTreeMap::new();
         let mut hours = vec![0i64; 24];
         let mut plays = conn.prepare(
@@ -471,23 +510,7 @@ impl History {
             .map(|(start, listened_ms)| RecapBucket { start, listened_ms })
             .collect();
 
-        let first_listen_at: Option<i64> =
-            conn.query_row("SELECT MIN(started_at) * 1000 FROM listens", [], |row| {
-                row.get(0)
-            })?;
-
-        Ok(Recap {
-            listened_ms,
-            listens,
-            songs,
-            artists,
-            top_songs,
-            top_artists,
-            top_albums,
-            buckets,
-            hours,
-            first_listen_at,
-        })
+        Ok(RecapChart { buckets, hours })
     }
 }
 

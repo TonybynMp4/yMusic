@@ -537,7 +537,7 @@ async fn clear_webview_cache<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> R
     Ok(())
 }
 
-use crate::history::{History, Listen, Recap, RecapRange};
+use crate::history::{History, Listen, Recap, RecapChart, RecapChartRange, RecapRange};
 
 /// Adds a play to the listening history on this device, or brings one already
 /// there up to the time now heard.
@@ -554,6 +554,15 @@ pub async fn history_recap(
     range: RecapRange,
 ) -> Result<Recap, String> {
     with_history(&history, move |history| history.recap(&range)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_chart(
+    history: State<'_, History>,
+    range: RecapChartRange,
+) -> Result<RecapChart, String> {
+    with_history(&history, move |history| history.chart(&range)).await
 }
 
 #[tauri::command]

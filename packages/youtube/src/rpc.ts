@@ -56,6 +56,7 @@ export interface EngineWorkerApi {
   discography: YouTubeEngine["discography"];
   playlist: YouTubeEngine["playlist"];
   playlistMore: YouTubeEngine["playlistMore"];
+  releasePlaylistMore: YouTubeEngine["releasePlaylistMore"];
   libraryPlaylists: YouTubeEngine["libraryPlaylists"];
   libraryCards: YouTubeEngine["libraryCards"];
   librarySongs: YouTubeEngine["librarySongs"];

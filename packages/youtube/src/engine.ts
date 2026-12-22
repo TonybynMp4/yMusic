@@ -447,6 +447,14 @@ export class YouTubeEngine {
   }
 
   /**
+   * Lets go of a page `playlist` offered that nobody will ask for, so it does
+   * not push out one a search or another playlist still needs.
+   */
+  releasePlaylistMore(handle: string): void {
+    this.#continuations.delete(handle);
+  }
+
+  /**
    * A continuation is a youtubei.js closure and cannot cross the worker
    * boundary, so it stays here under a handle. Only the newest few are kept:
    * one abandoned per playlist or search left half loaded is not worth

@@ -58,11 +58,19 @@ function webdriverId(value) {
   return value;
 }
 
+/** A port, checked before it goes into a URL. */
+function localPort(value) {
+  const port = String(value);
+  if (!/^\d{4,5}$/.test(port)) throw new Error(`not a port: ${port}`);
+  return port;
+}
+
 function session() {
   if (!existsSync(STATE)) throw new Error("no session: run `drive.mjs start` first");
   const { id, port, driver } = JSON.parse(readFileSync(STATE, "utf8"));
-  if (!Number.isInteger(port) || !Number.isInteger(driver)) throw new Error(`bad ${STATE}`);
-  return { id: webdriverId(id), port, driver };
+  // `stop` signals this process group, and group 1 would be everything.
+  if (!Number.isInteger(driver) || driver <= 1) throw new Error(`bad driver in ${STATE}`);
+  return { id: webdriverId(id), port: localPort(port), driver };
 }
 
 function freePort() {

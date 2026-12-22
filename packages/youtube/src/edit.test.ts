@@ -52,6 +52,9 @@ describe("addedFrom", () => {
       musicEditablePlaylistDetailHeaderRenderer: {
         header: {
           musicResponsiveHeaderRenderer: {
+            secondSubtitle: {
+              runs: [{ text: "7 tracks" }, { text: " • " }, { text: "28 minutes" }],
+            },
             thumbnail: {
               musicThumbnailRenderer: {
                 thumbnail: { thumbnails: [{ url: "https://i/cover", width: 60, height: 60 }] },
@@ -71,13 +74,14 @@ describe("addedFrom", () => {
     },
   };
 
-  it("reads the new rows, the song the playlist opens on and its cover", () => {
+  it("reads the new rows, the song the playlist opens on, its count and its cover", () => {
     expect(addedFrom(response, 2)).toEqual({
       items: [
         { videoId: "aaa", itemId: "S1" },
         { videoId: "bbb", itemId: "S2" },
       ],
       first: "first",
+      count: 7,
       thumbnails: [{ url: "https://i/cover", width: 60, height: 60 }],
     });
   });
@@ -93,6 +97,7 @@ describe("addedFrom", () => {
     expect(addedFrom({ status: "STATUS_SUCCEEDED" }, 1)).toEqual({
       items: [],
       first: null,
+      count: null,
       thumbnails: [],
     });
   });

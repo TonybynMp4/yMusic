@@ -525,15 +525,20 @@ export function refreshPage(route: Route): void {
   void queryClient.invalidateQueries({ queryKey: key, exact: true });
 }
 
+/** The pages a playlist can be cached under: its bare id, and with the `VL` browse prefix. */
+function playlistRoutes(id: string): Route[] {
+  const bare = id.startsWith("VL") ? id.slice(2) : id;
+  return [bare, `VL${bare}`].map((key) => ({ kind: "playlist", id: key }));
+}
+
 /**
- * For a playlist changed from outside its page (songs saved to it from a
- * menu): marks its copy stale, as Refresh does, so a copy on screen is fetched
+ * For a playlist changed from outside its page (a saved mix swapped for its
+ * edited copy): marks its copy stale, as Refresh does, so a copy on screen is fetched
  * again and one kept for later is fetched on the next visit. `id` may carry
  * the `VL` browse prefix.
  */
 export function playlistChanged(id: string): void {
-  const bare = id.startsWith("VL") ? id.slice(2) : id;
-  for (const key of [bare, `VL${bare}`]) refreshPage({ kind: "playlist", id: key });
+  for (const route of playlistRoutes(id)) refreshPage(route);
 }
 
 /**
@@ -543,10 +548,9 @@ export function playlistChanged(id: string): void {
  *
  * Falls back to `playlistChanged` when the copy cannot be trusted to line up:
  * it is still loading or already out of date, YouTube did not name the rows,
- * or where they went is unclear. `id` may carry the `VL` browse prefix.
+ * where they went is unclear, or its count says this copy is missing others. `id` may carry the `VL` browse prefix.
  */
 export function playlistGained(id: string, tracks: readonly Track[], added: AddedToPlaylist): void {
-  const bare = id.startsWith("VL") ? id.slice(2) : id;
   const byVideo = new Map<string | null, Track>(
     tracks.map((track) => [videoIdFromTrackId(track.id), track]),
   );
@@ -555,14 +559,13 @@ export function playlistGained(id: string, tracks: readonly Track[], added: Adde
     return track ? [{ track, itemId }] : [];
   });
   const named = rows.length > 0 && rows.length === added.items.length;
-  for (const key of [bare, `VL${bare}`]) {
-    const route: Route = { kind: "playlist", id: key };
+  for (const route of playlistRoutes(id)) {
     const state = queryClient.getQueryState<Loaded>(keyOf(route));
     const copy = state?.data;
     const settled = state?.fetchStatus === "idle" && !state.isInvalidated && copy?.more === null;
     const at =
       named && settled && copy?.page.kind === "playlist"
-        ? placeOf(copy.page.page, rows[0]!.track, added.first)
+        ? placeOf(copy.page.page, rows, added)
         : null;
     if (at === null) {
       refreshPage(route);
@@ -571,8 +574,8 @@ export function playlistGained(id: string, tracks: readonly Track[], added: Adde
     patchPage(route, (p) => {
       if (p.kind !== "playlist") return p;
       // A load that finished while the save was in flight may have them already.
-      const fresh = rows.filter((row) => !p.page.itemIds.includes(row.itemId));
-      const { tracks: old, itemIds, trackCount, thumbnails } = p.page;
+      const fresh = missingFrom(p.page, rows);
+      const { tracks: old, itemIds, thumbnails } = p.page;
       const index = at === "top" ? 0 : old.length;
       return {
         ...p,
@@ -580,7 +583,7 @@ export function playlistGained(id: string, tracks: readonly Track[], added: Adde
           ...p.page,
           tracks: old.toSpliced(index, 0, ...fresh.map((row) => row.track)),
           itemIds: itemIds.toSpliced(index, 0, ...fresh.map((row) => row.itemId)),
-          trackCount: trackCount === null ? null : trackCount + fresh.length,
+          trackCount: added.count,
           thumbnails: added.thumbnails.length > 0 ? added.thumbnails : thumbnails,
         },
       };
@@ -588,15 +591,33 @@ export function playlistGained(id: string, tracks: readonly Track[], added: Adde
   }
 }
 
+interface SavedRow {
+  track: Track;
+  itemId: string;
+}
+
+/** The rows a page does not have yet. */
+function missingFrom(page: PlaylistPage, rows: readonly SavedRow[]): SavedRow[] {
+  const has = new Set(page.itemIds);
+  return rows.filter((row) => !has.has(row.itemId));
+}
+
 /**
  * Whether new rows went to the top or the end, told by the song the playlist
  * now opens on. Null when neither explains it, or both would: a playlist
- * changed elsewhere, or the song it opens on saved to it again.
+ * changed elsewhere, or the song it opens on saved to it again. Null too when
+ * the rows would not bring this copy to YouTube's count, since it is then
+ * missing songs added elsewhere, or was read from an outdated answer.
  */
-function placeOf(page: PlaylistPage, added: Track, first: string | null): "top" | "end" | null {
+function placeOf(
+  page: PlaylistPage,
+  rows: readonly SavedRow[],
+  { first, count }: AddedToPlaylist,
+): "top" | "end" | null {
+  if (page.tracks.length + missingFrom(page, rows).length !== count) return null;
   if (page.tracks.length === 0) return "end";
   if (first === null) return null;
-  const top = videoIdFromTrackId(added.id) === first;
+  const top = videoIdFromTrackId(rows[0]!.track.id) === first;
   const end = videoIdFromTrackId(page.tracks[0]!.id) === first;
   if (top === end) return null;
   return top ? "top" : "end";

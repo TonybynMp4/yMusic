@@ -1,6 +1,7 @@
 import type { PlaylistPrivacy, Thumbnail } from "@ymusic/core";
 import type { Innertube } from "youtubei.js";
 
+import { countsFrom } from "./browse.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /**
@@ -54,6 +55,11 @@ export interface AddedToPlaylist {
    * answer does.
    */
   first: string | null;
+  /**
+   * How many songs the playlist now holds, to tell whether a copy of it has
+   * them all. Right at once, unlike a playlist fetched just after an edit.
+   */
+  count: number | null;
   /** The cover, which YouTube makes from the songs unless one was uploaded. */
   thumbnails: Thumbnail[];
 }
@@ -185,16 +191,21 @@ export function coverOf(response: unknown): Thumbnail[] {
   return toThumbnails(headerOf(response)?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
 }
 
-/** Reads the answer to adding `count` songs. */
-export function addedFrom(response: unknown, count: number): AddedToPlaylist {
+/** Reads the answer to adding `asked` songs. */
+export function addedFrom(response: unknown, asked: number): AddedToPlaylist {
   const answer = response as EditResponse | undefined;
   const items = (answer?.playlistEditResults ?? []).flatMap((result) => {
     const { videoId, setVideoId } = result.playlistEditVideoAddedResultData ?? {};
     return videoId && setVideoId ? [{ videoId, itemId: setVideoId }] : [];
   });
   return {
-    items: items.length === count ? items : [],
+    items: items.length === asked ? items : [],
     first: firstSong(answer),
+    count: countsFrom(
+      headerOf(response)
+        ?.secondSubtitle?.runs?.map((run) => run.text ?? "")
+        .join("") ?? null,
+    ).tracks,
     thumbnails: coverOf(response),
   };
 }
@@ -216,6 +227,7 @@ function headerOf(response: unknown): RawEditedHeader | undefined {
 }
 
 interface RawEditedHeader {
+  secondSubtitle?: { runs?: { text?: string }[] };
   thumbnail?: { musicThumbnailRenderer?: { thumbnail?: { thumbnails?: RawThumbnail[] } } };
   buttons?: { musicPlayButtonRenderer?: { onTapCommandEntityKey?: string } }[];
 }

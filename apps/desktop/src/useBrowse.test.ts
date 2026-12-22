@@ -425,7 +425,9 @@ describe("songs saved to a playlist from outside its page", () => {
   const track = (id: string) => ({ id: `yt:${id.padEnd(11, "_")}` }) as Track;
   const rowIds = (...names: string[]) => names.map((name) => track(name).id);
   const video = (id: string) => id.padEnd(11, "_");
+  /** An answer from a playlist that held two songs before. */
   const saved = (opensOn: string | null, ...names: string[]) => ({
+    count: 2 + names.length,
     items: names.map((name) => ({ videoId: video(name), itemId: `new-${name}` })),
     first: opensOn === null ? null : video(opensOn),
     thumbnails: [{ url: "https://i/new", width: 60, height: 60 }],
@@ -482,6 +484,27 @@ describe("songs saved to a playlist from outside its page", () => {
     browse.playlistGained("PL20", [track("c")], added);
     await browse.settledPage(route);
     expect(engine.playlist).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the copy is missing songs added elsewhere", { ...saved("a", "c"), count: 5 }],
+    ["YouTube did not say how many it holds", { ...saved("a", "c"), count: null }],
+  ])("make it load again when %s", async (_, added) => {
+    browse.playlistGained("PL20", [track("c")], added);
+    await browse.settledPage(route);
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["fill an empty playlist", 1, 1],
+    ["make an empty copy load again when the playlist is not", 4, 2],
+  ])("%s", async (_, count, fetches) => {
+    const empty = { kind: "playlist", id: "PL22" } as const;
+    engine.playlist.mockClear().mockResolvedValue({ page: playlistPage, more: null });
+    await browse.settledPage(empty);
+    browse.playlistGained("PL22", [track("c")], { ...saved("c", "c"), count });
+    await browse.settledPage(empty);
+    expect(engine.playlist).toHaveBeenCalledTimes(fetches);
   });
 
   it("make it load again when the song it opens on was saved to it again", async () => {

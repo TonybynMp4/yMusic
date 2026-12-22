@@ -10,6 +10,7 @@ expression: settings
   "skipDisliked": false,
   "pauseWatchHistory": false,
   "keepListeningHistory": true,
+  "matchWithAccount": false,
   "searchHistory": "youtube",
   "closeToTray": true,
   "checkForUpdates": true,

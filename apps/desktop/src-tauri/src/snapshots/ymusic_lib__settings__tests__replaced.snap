@@ -11,6 +11,7 @@ expression: file
   "fromTheFuture": 1,
   "includePrereleases": false,
   "keepListeningHistory": true,
+  "matchWithAccount": false,
   "pauseWatchHistory": false,
   "searchHistory": "youtube",
   "skipDisliked": false,

@@ -247,7 +247,7 @@ export const commands = {
 };
 
 /* Constants */
-export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
+export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"matchWithAccount":false,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
 export const maxModelCandidates = 6 as const;
 
@@ -793,6 +793,11 @@ export type Settings = {
 	pauseWatchHistory: boolean,
 	/**  Every song heard, YouTube or local, kept on this device for Recap. */
 	keepListeningHistory: boolean,
+	/**
+	 *  Match songs asks YouTube, signed in, which song a video belongs to. Off
+	 *  until asked for: it sends ids from the listening history.
+	 */
+	matchWithAccount: boolean,
 	searchHistory: SearchHistory,
 	/**  Closing the window hides it to the tray and playback carries on. */
 	closeToTray: boolean,
@@ -815,6 +820,7 @@ export type SettingsPatch = {
 	skipDisliked?: boolean,
 	pauseWatchHistory?: boolean,
 	keepListeningHistory?: boolean,
+	matchWithAccount?: boolean,
 	searchHistory?: SearchHistory,
 	closeToTray?: boolean,
 	checkForUpdates?: boolean,

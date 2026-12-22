@@ -79,6 +79,8 @@ export function MatchReviewDialog(props: {
   account: string | null;
   audioQuality: AudioQuality;
   volume: number | null;
+  matchWithAccount: boolean;
+  onMatchWithAccount: (next: boolean) => void;
   actions: BrowseActions;
 }) {
   const { open, onOpenChange, account, audioQuality, volume, actions } = props;
@@ -87,7 +89,6 @@ export function MatchReviewDialog(props: {
   const [visibleUnmatched, setVisibleUnmatched] = useState(PAGE_SIZE);
   const [visibleLinked, setVisibleLinked] = useState(PAGE_SIZE);
   const [batchSize, setBatchSize] = useState<BatchSize>("10");
-  const [useAccountCounterpart, setUseAccountCounterpart] = useState(false);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [restoring, setRestoring] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -105,7 +106,7 @@ export function MatchReviewDialog(props: {
   }, [lookup]);
 
   const preview = useAudioPreview(audioQuality, volume, actions);
-  const search = useMatchSearch(lookupRef, account !== null && useAccountCounterpart);
+  const search = useMatchSearch(lookupRef, account !== null && props.matchWithAccount);
 
   const review = useQuery({
     queryKey: ["match-review"],
@@ -494,8 +495,8 @@ export function MatchReviewDialog(props: {
             modelError={modelError}
             batchRunning={search.batchProgress !== null}
             signedIn={account !== null}
-            useAccountCounterpart={useAccountCounterpart}
-            onToggleAccountCounterpart={setUseAccountCounterpart}
+            useAccountCounterpart={props.matchWithAccount}
+            onToggleAccountCounterpart={props.onMatchWithAccount}
             onDownload={() => void handleDownloadModel()}
             onCancelDownload={() => void handleCancelDownload()}
             onRemove={() => void handleRemoveModel()}

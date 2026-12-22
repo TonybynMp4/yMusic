@@ -446,6 +446,10 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                             account={account.account?.name ?? null}
                             audioQuality={settings.settings.audioQuality}
                             volume={player.volume}
+                            matchWithAccount={settings.settings.matchWithAccount}
+                            onMatchWithAccount={(matchWithAccount) =>
+                              settings.update({ matchWithAccount })
+                            }
                             keepingHistory={settings.settings.keepListeningHistory}
                           />
                         </Suspense>

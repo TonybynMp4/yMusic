@@ -56,6 +56,8 @@ export function RecapView(props: {
   account: string | null;
   audioQuality: AudioQuality;
   volume: number | null;
+  matchWithAccount: boolean;
+  onMatchWithAccount: (next: boolean) => void;
   keepingHistory: boolean;
 }) {
   const [period, setPeriod] = useState<Period>({ kind: "days", days: 30 });
@@ -154,6 +156,8 @@ export function RecapView(props: {
         account={props.account}
         audioQuality={props.audioQuality}
         volume={props.volume}
+        matchWithAccount={props.matchWithAccount}
+        onMatchWithAccount={props.onMatchWithAccount}
         actions={props.actions}
       />
     </div>

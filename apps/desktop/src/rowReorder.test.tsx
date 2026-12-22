@@ -285,6 +285,16 @@ describe("reordering from the keyboard", () => {
     // Picking a song up leaves the list where it is.
     await press("Space");
     expect(screen.getByTestId("scroller").scrollTop).toBe(14 * ROW - VIEW);
+    await press("Escape");
+  });
+
+  it("leaves the song where it was when the list closes mid-move", async () => {
+    show(6);
+    await pickUp(2);
+    await press("ArrowDown");
+    cleanup();
+    await settle();
+    expect(onMove).not.toHaveBeenCalled();
   });
 });
 

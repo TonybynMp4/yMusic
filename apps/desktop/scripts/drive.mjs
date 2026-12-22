@@ -36,7 +36,7 @@ const PROFILE = join(TARGET, "drive-profile");
 const APP = join(TARGET, "debug", "ymusic");
 /** Matches `src-tauri/tauri.replay.conf.json`; Tauri compiles it into the app. */
 const REPLAY_IDENTIFIER = "dev.tony.ymusic.replay";
-const ENTER = "";
+const ENTER = "\uE007";
 
 const [command, ...args] = process.argv.slice(2);
 

@@ -14,13 +14,16 @@ import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve, sep } from "node:path";
 
-import type { Plugin } from "vite";
+import { normalizePath, type Plugin } from "vite";
 
 import type { WireRequest, WireResponse } from "./browser.ts";
 import type { Entry } from "./cassette.ts";
 
-/** The stand-in for `@tauri-apps/api/core`, which hooks `invoke`. */
-const CORE = join(dirname(fileURLToPath(import.meta.url)), "core.ts");
+/**
+ * The stand-in for `@tauri-apps/api/core`, which hooks `invoke`. With forward
+ * slashes on Windows too, as Vite gives an importer.
+ */
+const CORE = normalizePath(join(dirname(fileURLToPath(import.meta.url)), "core.ts"));
 
 const ENTRY = /^\d{5}-.*\.json$/;
 

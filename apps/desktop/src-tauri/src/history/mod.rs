@@ -7,8 +7,13 @@
 //! `userdata.sqlite3` beside the library index. The library is a cache that
 //! drops and rescans; this is user data, so it migrates (see `schema.rs`).
 
+mod import;
+mod links;
+mod review;
 mod schema;
-mod title;
+mod takeout;
+pub(crate) mod title;
+mod title_index;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,6 +21,9 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+use links::{link_counterpart, link_version, prefer_album_version};
+use takeout::ParsedTakeout;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
@@ -31,9 +39,86 @@ pub enum HistoryError {
     NotSaved,
     #[error("the listening history was cleared, but another program is keeping its log file")]
     LogInUse,
+    #[error("{0}")]
+    Import(String),
+    #[error("takeout file exceeds the {0} MB size limit")]
+    ImportTooLarge(u64),
+    #[error("takeout file has more than {0} plays, which is too many to import")]
+    TooManyPlays(usize),
 }
 
 pub type Result<T> = std::result::Result<T, HistoryError>;
+
+/// What kind of recording a `songs` row represents.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum SongKind {
+    Song,
+    Video,
+    Local,
+}
+
+impl SongKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Song => "song",
+            Self::Video => "video",
+            Self::Local => "local",
+        }
+    }
+
+    pub(crate) fn from_db(raw: &str) -> Self {
+        match raw {
+            "song" => Self::Song,
+            "local" => Self::Local,
+            _ => Self::Video,
+        }
+    }
+}
+
+/// How a version link was decided in the database.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkSource {
+    Rule,
+    Youtube,
+    User,
+    Model,
+    /// Kept as the song it is, with its details brought up to date.
+    Reviewed,
+    /// Kept separate: nothing may link to it.
+    None,
+}
+
+impl LinkSource {
+    pub(crate) fn from_db(raw: &str) -> Self {
+        match raw {
+            "youtube" => Self::Youtube,
+            "user" => Self::User,
+            "model" => Self::Model,
+            "reviewed" => Self::Reviewed,
+            "none" => Self::None,
+            _ => Self::Rule,
+        }
+    }
+}
+
+/// How a manual link from Match Songs was confirmed.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkBy {
+    User,
+    Model,
+}
+
+impl LinkBy {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Model => "model",
+        }
+    }
+}
 
 /// Mirrors `Artist` in `@ymusic/core`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -161,6 +246,9 @@ pub struct Recap {
     pub top_albums: Vec<RecapAlbum>,
     /// When the history starts, across every range.
     pub first_listen_at: Option<i64>,
+    /// True when any play in this range came from an imported export whose
+    /// listening duration is estimated.
+    pub has_estimates: bool,
 }
 
 /// The listening chart for a `RecapChartRange`.
@@ -171,6 +259,82 @@ pub struct RecapChart {
     pub buckets: Vec<RecapBucket>,
     /// Time listened in each hour of the day, midnight first.
     pub hours: Vec<i64>,
+}
+
+/// Summary shown before writing an imported listening history file.
+/// `new_plays` is an estimate because links created during import can
+/// deduplicate additional plays against native listens.
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportPreview {
+    /// Opaque handle referencing the cached parsed Takeout file in Rust.
+    pub token: String,
+    pub file_name: String,
+    pub service: String,
+    pub total_entries: u32,
+    pub music_plays: u32,
+    pub skipped_non_music: u32,
+    pub skipped_ads: u32,
+    pub skipped_removed: u32,
+    pub already_present: u32,
+    pub new_plays: u32,
+    pub unique_songs: u32,
+    pub earliest_at: Option<i64>,
+    pub latest_at: Option<i64>,
+}
+
+/// One completed import batch kept in `imports`, which can be undone cleanly.
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRecord {
+    pub id: i64,
+    pub service: String,
+    pub imported_at: i64,
+    pub file_name: String,
+    pub plays: u32,
+}
+
+/// An unlinked song in the listening history that may match a canonical song
+/// on YouTube Music (a music video or a local file).
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewSong {
+    pub song: HeardSong,
+    pub kind: SongKind,
+    pub listens: u32,
+    pub listened_ms: i64,
+}
+
+/// One version linked to a canonical target song.
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedVersion {
+    pub song: HeardSong,
+    pub kind: SongKind,
+    pub by: LinkSource,
+    pub listens: u32,
+    pub listened_ms: i64,
+}
+
+/// A canonical song together with every version linked into it.
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedGroup {
+    pub target: HeardSong,
+    pub target_kind: SongKind,
+    pub target_listens: u32,
+    pub total_listens: u32,
+    pub versions: Vec<LinkedVersion>,
+}
+
+/// What the match review dialog shows: unlinked videos and local files,
+/// existing link groups, and how many songs the listener chose to keep separate.
+#[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MatchReviewList {
+    pub unmatched: Vec<ReviewSong>,
+    pub linked: Vec<LinkedGroup>,
+    pub dismissed: u32,
 }
 
 /// The first day of the bucket `day` falls in, both in days since the Unix
@@ -208,7 +372,7 @@ pub fn counts(duration_ms: Option<u32>, listened_ms: u32) -> bool {
 
 /// The app counts in milliseconds and the tables in whole seconds, which is all
 /// Recap needs. Only this module converts.
-fn to_seconds(ms: u32) -> u32 {
+pub(crate) fn to_seconds(ms: u32) -> u32 {
     ms.saturating_add(500) / 1000
 }
 
@@ -220,12 +384,17 @@ struct State {
     cleared_at: i64,
 }
 
-/// Cheap to clone: every clone shares the one connection.
+/// A parsed Takeout file under its token.
+type Preview = (String, Arc<ParsedTakeout>);
+
+/// Cheap to clone: every clone shares the one connection and preview cache.
 #[derive(Clone)]
 pub struct History {
     state: Arc<Mutex<State>>,
     /// False for a stand-in, used when the file could not be opened.
     saved: bool,
+    /// The Takeout file last chosen, under the token its preview was given.
+    preview: Arc<Mutex<Option<Preview>>>,
 }
 
 impl History {
@@ -268,6 +437,7 @@ impl History {
                 cleared_at: i64::MIN,
             })),
             saved: true,
+            preview: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -293,50 +463,14 @@ impl History {
         }
         let tx = state.conn.transaction()?;
 
-        let mut artists = Vec::with_capacity(song.artists.len());
-        for artist in &song.artists {
-            artists.push(upsert_artist(&tx, artist)?);
-        }
-        let album = match &song.album {
-            Some(title) => Some(upsert_album(&tx, song, title, artists.first().copied())?),
-            None => None,
-        };
-        // Some lists leave a song's album out, so one already known is kept.
-        let known = tx
-            .prepare("SELECT 1 FROM songs WHERE track_id = ?1")?
-            .exists([&song.id])?;
-        let song_id: i64 = tx.query_row(
-            "INSERT INTO songs (track_id, title, album, duration_s, cover)
-             VALUES (?1, ?2, ?3, ?4, CASE WHEN ?3 IS NULL THEN ?5 END)
-             ON CONFLICT (track_id) DO UPDATE SET title = excluded.title,
-               album = COALESCE(excluded.album, album),
-               duration_s = COALESCE(excluded.duration_s, duration_s),
-               cover = CASE WHEN COALESCE(excluded.album, album) IS NULL
-                 THEN COALESCE(excluded.cover, cover) END
-             RETURNING id",
-            params![
-                song.id,
-                song.title,
-                album,
-                song.duration_ms.map(to_seconds),
-                song.cover
-            ],
-            |row| row.get(0),
-        )?;
-        tx.execute("DELETE FROM song_artists WHERE song = ?1", [song_id])?;
-        for (position, artist) in artists.iter().enumerate() {
-            tx.execute(
-                "INSERT OR IGNORE INTO song_artists (song, artist, position) VALUES (?1, ?2, ?3)",
-                params![song_id, artist, position as i64],
-            )?;
-        }
-        if !known {
-            link_version(&tx, song_id, song, artists.first().copied())?;
+        let upserted = upsert_song(&tx, song)?;
+        if !upserted.was_known {
+            link_version(&tx, upserted.id, song, upserted.kind, upserted.main_artist)?;
         }
         if let Some(counterpart) = &listen.counterpart {
-            link_counterpart(&tx, song_id, counterpart)?;
+            link_counterpart(&tx, upserted.id, counterpart)?;
         }
-        prefer_album_version(&tx, song_id)?;
+        prefer_album_version(&tx, upserted.id)?;
         tx.execute(
             "INSERT INTO listens (song, started_at, listened_s, utc_offset_minutes, counted)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -344,7 +478,7 @@ impl History {
                listened_s = MAX(listened_s, excluded.listened_s),
                counted = MAX(counted, excluded.counted)",
             params![
-                song_id,
+                upserted.id,
                 listen.started_at / 1000,
                 to_seconds(listen.listened_ms),
                 listen.utc_offset_minutes,
@@ -358,18 +492,20 @@ impl History {
     /// Forgets every play that started before `now`, in milliseconds since the
     /// Unix epoch, on disk as well: `secure_delete` overwrites the rows, and the
     /// checkpoint empties the write-ahead log that still has them. If it fails
-    /// before the rows are gone, every one of them is kept.
+    /// before the rows are gone, every one of them is kept. A Takeout file
+    /// waiting to be imported is forgotten with them.
     pub fn clear(&self, now: i64) -> Result<()> {
         if !self.saved {
             return Err(HistoryError::NotSaved);
         }
+        *self.preview() = None;
         let mut state = self.state();
         // Undone when dropped, so a failure can't leave it open and block the
         // plays that come after.
         let tx = state.conn.transaction()?;
         tx.execute_batch(
-            "DELETE FROM listens; DELETE FROM song_artists; DELETE FROM songs;
-             DELETE FROM albums; DELETE FROM artists;",
+            "DELETE FROM listens; DELETE FROM imports; DELETE FROM song_artists;
+             DELETE FROM songs; DELETE FROM albums; DELETE FROM artists;",
         )?;
         tx.commit()?;
         state.cleared_at = now;
@@ -518,6 +654,11 @@ impl History {
             conn.query_row("SELECT MIN(started_at) * 1000 FROM listens", [], |row| {
                 row.get(0)
             })?;
+        let has_estimates: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM listens WHERE started_at >= ?1 AND started_at < ?2 AND import_id IS NOT NULL)",
+            [from, to],
+            |row| row.get(0),
+        )?;
 
         Ok(Recap {
             listened_ms,
@@ -528,6 +669,7 @@ impl History {
             top_artists,
             top_albums,
             first_listen_at,
+            has_estimates,
         })
     }
 
@@ -562,82 +704,72 @@ impl History {
     }
 }
 
-/// Links a song heard for the first time to one already known with the same
-/// title and main artist, so a song, its video and a local copy are one song
-/// in Recap. Done once per song: the link is kept, not worked out again.
-fn link_version(
-    conn: &Connection,
-    id: i64,
-    song: &HeardSong,
-    artist: Option<i64>,
-) -> rusqlite::Result<()> {
-    let (Some(artist), Some(named)) = (artist, song.artists.first()) else {
-        return Ok(());
+pub(crate) struct UpsertedSong {
+    pub id: i64,
+    pub kind: SongKind,
+    pub main_artist: Option<i64>,
+    pub was_known: bool,
+}
+
+/// Inserts or updates a song row together with its artists and album. Shared
+/// by live play recording (`record`) and manual linking (`link_song`).
+pub(crate) fn upsert_song(conn: &Connection, song: &HeardSong) -> rusqlite::Result<UpsertedSong> {
+    let mut artists = Vec::with_capacity(song.artists.len());
+    for artist in &song.artists {
+        artists.push(upsert_artist(conn, artist)?);
+    }
+    let album = match &song.album {
+        Some(title) => Some(upsert_album(conn, song, title, artists.first().copied())?),
+        None => None,
     };
-    let key = title::title_key(&song.title, &named.name);
-    let mut others = conn.prepare(
-        "SELECT COALESCE(s.version_of, s.id), s.title
-         FROM song_artists sa JOIN songs s ON s.id = sa.song
-         WHERE sa.artist = ?1 AND sa.position = 0 AND s.id <> ?2 ORDER BY s.id",
+    let kind = song_kind(&song.id, album.is_some());
+    let was_known = conn
+        .prepare("SELECT 1 FROM songs WHERE track_id = ?1")?
+        .exists([&song.id])?;
+    let id: i64 = conn.query_row(
+        "INSERT INTO songs (track_id, title, album, duration_s, cover, kind)
+         VALUES (?1, ?2, ?3, ?4, CASE WHEN ?3 IS NULL THEN ?5 END, ?6)
+         ON CONFLICT (track_id) DO UPDATE SET title = excluded.title,
+           album = COALESCE(excluded.album, album),
+           duration_s = COALESCE(excluded.duration_s, duration_s),
+           cover = CASE WHEN COALESCE(excluded.album, album) IS NULL
+             THEN COALESCE(excluded.cover, cover) END,
+           kind = CASE WHEN excluded.kind = 'song' OR kind = 'song' THEN 'song'
+             ELSE excluded.kind END
+         RETURNING id",
+        params![
+            song.id,
+            song.title,
+            album,
+            song.duration_ms.map(to_seconds),
+            song.cover,
+            kind.as_str()
+        ],
+        |row| row.get(0),
     )?;
-    let mut rows = others.query([artist, id])?;
-    while let Some(row) = rows.next()? {
-        if title::title_key(&row.get::<_, String>(1)?, &named.name) == key {
-            conn.execute(
-                "UPDATE songs SET version_of = ?1 WHERE id = ?2",
-                [row.get::<_, i64>(0)?, id],
-            )?;
-            break;
-        }
-    }
-    Ok(())
-}
-
-/// Links `id` to the song YouTube Music named as its counterpart, when that
-/// one has been heard: YouTube's own word beats a title match. The two groups
-/// become one, under the counterpart's main song. Done once: after that they
-/// already share it.
-fn link_counterpart(conn: &Connection, id: i64, counterpart: &str) -> rusqlite::Result<()> {
-    let roots: Option<(i64, i64)> = conn
-        .query_row(
-            "SELECT COALESCE(s.version_of, s.id), COALESCE(c.version_of, c.id)
-             FROM songs s, songs c WHERE s.id = ?1 AND c.track_id = ?2",
-            params![id, counterpart],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    if let Some((mine, theirs)) = roots.filter(|(mine, theirs)| mine != theirs) {
+    conn.execute("DELETE FROM song_artists WHERE song = ?1", [id])?;
+    for (position, artist) in artists.iter().enumerate() {
         conn.execute(
-            "UPDATE songs SET version_of = ?2 WHERE id = ?1 OR version_of = ?1",
-            [mine, theirs],
+            "INSERT OR IGNORE INTO song_artists (song, artist, position) VALUES (?1, ?2, ?3)",
+            params![id, artist, position as i64],
         )?;
     }
-    Ok(())
+    Ok(UpsertedSong {
+        id,
+        kind,
+        main_artist: artists.first().copied(),
+        was_known,
+    })
 }
 
-/// Makes a version with an album the one the others link to, when the one that
-/// `id` and its versions link to has none: the song stands for its video, not
-/// the reverse.
-fn prefer_album_version(conn: &Connection, id: i64) -> rusqlite::Result<()> {
-    let better: Option<(i64, i64)> = conn
-        .query_row(
-            "SELECT version.id, main.id FROM songs s
-               JOIN songs main ON main.id = COALESCE(s.version_of, s.id)
-               JOIN songs version ON version.version_of = main.id
-             WHERE s.id = ?1 AND main.album IS NULL AND version.album IS NOT NULL
-             ORDER BY version.id LIMIT 1",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    if let Some((version, main)) = better {
-        conn.execute(
-            "UPDATE songs SET version_of = NULLIF(?1, id)
-             WHERE id IN (?1, ?2) OR version_of = ?2",
-            [version, main],
-        )?;
+pub(crate) fn song_kind(track_id: &str, has_album: bool) -> SongKind {
+    if track_id.starts_with("local:") {
+        SongKind::Local
+    } else if has_album {
+        SongKind::Song
+    } else {
+        SongKind::Video
     }
-    Ok(())
 }
 
 /// The artist's row, added or brought up to date.
@@ -648,7 +780,7 @@ fn prefer_album_version(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 /// channels sharing a name stay apart, and then a bare name belongs to none of
 /// them, including any heard later. Lookups by id go through the expression the
 /// unique index is on, so they don't read the whole table.
-fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i64> {
+pub(crate) fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i64> {
     if let Some(channel_id) = &artist.channel_id {
         conn.execute(
             "UPDATE artists SET channel_id = ?1
@@ -684,7 +816,7 @@ fn upsert_artist(conn: &Connection, artist: &HeardArtist) -> rusqlite::Result<i6
 /// of the first song heard from it, and stays that when later songs differ.
 /// Local and YouTube copies match by title and artist, as artists do by name,
 /// and an album on YouTube under two ids leaves the local copy apart from both.
-fn upsert_album(
+pub(crate) fn upsert_album(
     conn: &Connection,
     song: &HeardSong,
     title: &str,

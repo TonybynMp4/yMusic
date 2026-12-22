@@ -135,6 +135,38 @@ export const commands = {
 	 *  not be opened, and what is heard now is lost on quit.
 	 */
 	historySaved: () => __TAURI_INVOKE<boolean>("history_saved"),
+	historyUnmatchedCount: () => __TAURI_INVOKE<number>("history_unmatched_count"),
+	historyReviewSongs: () => __TAURI_INVOKE<MatchReviewList>("history_review_songs"),
+	historyLinkSong: (sourceTrackId: string, target: HeardSong, by: LinkBy) => __TAURI_INVOKE<null>("history_link_song", { sourceTrackId, target, by }),
+	historyUnlinkSong: (trackId: string) => __TAURI_INVOKE<null>("history_unlink_song", { trackId }),
+	historyRestoreDismissed: () => __TAURI_INVOKE<null>("history_restore_dismissed"),
+	historyPickTakeout: () => __TAURI_INVOKE<{
+	/**  Opaque handle referencing the cached parsed Takeout file in Rust. */
+	token: string,
+	fileName: string,
+	service: string,
+	totalEntries: number,
+	musicPlays: number,
+	skippedNonMusic: number,
+	skippedAds: number,
+	skippedRemoved: number,
+	alreadyPresent: number,
+	newPlays: number,
+	uniqueSongs: number,
+	earliestAt: number | null,
+	latestAt: number | null,
+} | null>("history_pick_takeout"),
+	historyImportTakeout: (token: string) => __TAURI_INVOKE<ImportRecord>("history_import_takeout", { token }),
+	/**  Forgets a previewed Takeout file that was not imported. */
+	historyDiscardTakeoutPreview: (token: string) => __TAURI_INVOKE<null>("history_discard_takeout_preview", { token }),
+	historyImports: () => __TAURI_INVOKE<ImportRecord[]>("history_imports"),
+	historyUndoImport: (importId: number) => __TAURI_INVOKE<number>("history_undo_import", { importId }),
+	matcherStatus: () => __TAURI_INVOKE<MatcherStatus>("matcher_status"),
+	matcherDownload: () => __TAURI_INVOKE<null>("matcher_download"),
+	matcherCancelDownload: () => __TAURI_INVOKE<null>("matcher_cancel_download"),
+	matcherRemove: () => __TAURI_INVOKE<null>("matcher_remove"),
+	matcherUnload: () => __TAURI_INVOKE<null>("matcher_unload"),
+	matcherPick: (query: MatcherQuery, candidates: MatcherCandidate[]) => __TAURI_INVOKE<MatcherPick>("matcher_pick", { query, candidates }),
 	/**
 	 *  The saved session's cookie header, for the engine worker to send. None when
 	 *  signed out.
@@ -217,6 +249,8 @@ export const commands = {
 /* Constants */
 export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
+export const maxModelCandidates = 6 as const;
+
 /* Types */
 /**
  *  The codec a file holds, the local half of `AudioCodec` in `@ymusic/core`.
@@ -275,6 +309,8 @@ export type Browser = {
 /**  The stretch of time one bar of the listening chart covers. */
 export type Bucket = "day" | "month";
 
+export type CandidateKind = "songs" | "videos";
+
 /**
  *  Mirrors `Thumbnail` in `@ymusic/core`. Cover art is extracted to the cache
  *  directory during a scan; the frontend converts `path` with Tauri's
@@ -305,6 +341,37 @@ export type HeardSong = {
 	cover: string | null,
 };
 
+/**
+ *  Summary shown before writing an imported listening history file.
+ *  `new_plays` is an estimate because links created during import can
+ *  deduplicate additional plays against native listens.
+ */
+export type ImportPreview = {
+	/**  Opaque handle referencing the cached parsed Takeout file in Rust. */
+	token: string,
+	fileName: string,
+	service: string,
+	totalEntries: number,
+	musicPlays: number,
+	skippedNonMusic: number,
+	skippedAds: number,
+	skippedRemoved: number,
+	alreadyPresent: number,
+	newPlays: number,
+	uniqueSongs: number,
+	earliestAt: number | null,
+	latestAt: number | null,
+};
+
+/**  One completed import batch kept in `imports`, which can be undone cleanly. */
+export type ImportRecord = {
+	id: number,
+	service: string,
+	importedAt: number,
+	fileName: string,
+	plays: number,
+};
+
 /**  What the app can do with an update. */
 export type Install = 
 /**  Download and install it here, then restart. */
@@ -330,6 +397,36 @@ export type Install =
  *  for a `cargo run`.
  */
 export type InstallFlavor = "deb" | "windows-installer" | "unknown";
+
+export type LibraryStatus = "liked" | "library" | "none";
+
+/**  How a manual link from Match Songs was confirmed. */
+export type LinkBy = "user" | "model";
+
+/**  How a version link was decided in the database. */
+export type LinkSource = "rule" | "youtube" | "user" | "model" | 
+/**  Kept as the song it is, with its details brought up to date. */
+"reviewed" | 
+/**  Kept separate: nothing may link to it. */
+"none";
+
+/**  A canonical song together with every version linked into it. */
+export type LinkedGroup = {
+	target: HeardSong,
+	targetKind: SongKind,
+	targetListens: number,
+	totalListens: number,
+	versions: LinkedVersion[],
+};
+
+/**  One version linked to a canonical target song. */
+export type LinkedVersion = {
+	song: HeardSong,
+	kind: SongKind,
+	by: LinkSource,
+	listens: number,
+	listenedMs: number,
+};
 
 /**  One play of one song, from its first moment playing to when it ended. */
 export type Listen = {
@@ -416,6 +513,66 @@ export type LocalTrack = {
 	addedAt: number,
 };
 
+export type MatchReason = "youtube" | "rule" | "typo" | "model" | "none";
+
+/**
+ *  What the match review dialog shows: unlinked videos and local files,
+ *  existing link groups, and how many songs the listener chose to keep separate.
+ */
+export type MatchReviewList = {
+	unmatched: ReviewSong[],
+	linked: LinkedGroup[],
+	dismissed: number,
+};
+
+export type MatcherCandidate = {
+	id: string,
+	title: string,
+	artists: string[],
+	durationMs: number | null,
+	album: string | null,
+	/**  Tie-breaker only (never shown to Laya). */
+	libraryStatus?: LibraryStatus,
+};
+
+export type MatcherPick = {
+	/**  Selected candidate track id, or `None` when no candidate matched. */
+	choiceId: string | null,
+	/**  0-based index into `candidates`, or `None` when no candidate matched. */
+	choiceIndex: number | null,
+	reason: MatchReason,
+	/**  Confidence of the winning option (`1.0` for exact rules, `0.85` for typos). */
+	confidence: number | null,
+	/**  Probability assigned to "none of the candidates match". */
+	noneScore: number | null,
+	/**
+	 *  Score per candidate, in the order supplied. `None` for candidates that
+	 *  were not scored (past `MAX_MODEL_CANDIDATES`).
+	 */
+	scores: (number | null)[],
+	elapsedMs: number,
+};
+
+export type MatcherQuery = {
+	title: string,
+	artist: string,
+	durationMs: number | null,
+	candidateKind?: CandidateKind,
+	/**  Official counterpart track id from YouTube Music's `/next`, when known. */
+	counterpart?: string | null,
+};
+
+export type MatcherStatus = {
+	installed: boolean,
+	downloading: boolean,
+	downloadedBytes: number,
+	totalBytes: number,
+	modelId: string,
+	sizeBytes: number,
+	customDir: boolean,
+	error: string | null,
+};
+
 /**  A media key or widget action, as the frontend handles it. */
 export type MediaKeyEvent = { type: "play" } | { type: "pause" } | { type: "toggle" } | { type: "next" } | { type: "previous" } | { type: "stop" } | { type: "seekBy"; offsetMs: number } | { type: "setPosition"; positionMs: number } | 
 /**  A slider position in 0..=1, the same unit the player's volume takes. */
@@ -488,6 +645,11 @@ export type Recap = {
 	topAlbums: RecapAlbum[],
 	/**  When the history starts, across every range. */
 	firstListenAt: number | null,
+	/**
+	 *  True when any play in this range came from an imported export whose
+	 *  listening duration is estimated.
+	 */
+	hasEstimates: boolean,
 };
 
 export type RecapAlbum = {
@@ -561,6 +723,17 @@ export type ResolveError = {
 	 */
 	missing: boolean,
 	message: string,
+};
+
+/**
+ *  An unlinked song in the listening history that may match a canonical song
+ *  on YouTube Music (a music video or a local file).
+ */
+export type ReviewSong = {
+	song: HeardSong,
+	kind: SongKind,
+	listens: number,
+	listenedMs: number,
 };
 
 /**  Both files, as read at launch. */
@@ -648,6 +821,9 @@ export type SettingsPatch = {
 	includePrereleases?: boolean,
 	statsForNerds?: boolean,
 };
+
+/**  What kind of recording a `songs` row represents. */
+export type SongKind = "song" | "video" | "local";
 
 /**  How stable volume evens songs out. */
 export type StableVolume = "off" | 

@@ -16,6 +16,7 @@ pub mod http;
 pub mod images;
 pub mod library;
 mod logging;
+pub mod matcher;
 pub mod platform;
 pub mod playback;
 pub mod queue;
@@ -78,6 +79,22 @@ macro_rules! ymusic_specta {
                 history_chart,
                 history_clear,
                 history_saved,
+                history_unmatched_count,
+                history_review_songs,
+                history_link_song,
+                history_unlink_song,
+                history_restore_dismissed,
+                history_pick_takeout::<$r>,
+                history_import_takeout,
+                history_discard_takeout_preview,
+                history_imports,
+                history_undo_import,
+                matcher_status,
+                matcher_download,
+                matcher_cancel_download,
+                matcher_remove,
+                matcher_unload,
+                matcher_pick,
                 account_cookie,
                 account_sign_in::<$r>,
                 account_browsers,
@@ -99,6 +116,10 @@ macro_rules! ymusic_specta {
                 cache_clear::<$r>,
             ])
             .constant("defaultSettings", $crate::settings::Settings::default())
+            .constant(
+                "maxModelCandidates",
+                $crate::matcher::MAX_MODEL_CANDIDATES as u32,
+            )
             // Commands reject with their error as it is, as a plain `invoke`
             // does: a string, except for `library_resolve`. The generated
             // calls do not name its type, so it is exported here.
@@ -250,6 +271,7 @@ pub fn run() {
             app.manage(http::Http::new());
             app.manage(updates::Pending::default());
             app.manage(images::Images::new(cache_dir(app.handle()).join("images")));
+            app.manage(matcher::Matcher::new(model_dir(app.handle())));
             app.manage(open_library(app.handle()));
             app.manage(open_history(app.handle()));
             app.manage(open_account(app.handle()));
@@ -377,6 +399,18 @@ fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf
     app.path()
         .app_cache_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("ymusic"))
+}
+
+/// Where the matcher's model goes. Not `cache_dir`, whose fallback is a folder
+/// any user of the computer can put files in: the model is loaded as code would be.
+fn model_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::path::PathBuf> {
+    match app.path().app_cache_dir() {
+        Ok(dir) => Some(dir.join("models").join("laya-multilingual")),
+        Err(err) => {
+            tracing::error!(error = %err, "no app cache directory, the matcher model is unavailable");
+            None
+        }
+    }
 }
 
 fn open_queue<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> QueueStore {

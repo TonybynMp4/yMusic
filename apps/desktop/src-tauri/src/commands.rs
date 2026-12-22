@@ -537,7 +537,11 @@ async fn clear_webview_cache<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> R
     Ok(())
 }
 
-use crate::history::{History, Listen, Recap, RecapChart, RecapChartRange, RecapRange};
+use crate::history::{
+    HeardSong, History, ImportPreview, ImportRecord, LinkBy, Listen, MatchReviewList, Recap,
+    RecapChart, RecapChartRange, RecapRange,
+};
+use crate::matcher::{Matcher, MatcherCandidate, MatcherPick, MatcherQuery, MatcherStatus};
 
 /// Adds a play to the listening history on this device, or brings one already
 /// there up to the time now heard.
@@ -578,6 +582,159 @@ pub async fn history_clear(history: State<'_, History>) -> Result<(), String> {
 #[specta::specta]
 pub fn history_saved(history: State<'_, History>) -> bool {
     history.is_saved()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_unmatched_count(history: State<'_, History>) -> Result<u32, String> {
+    with_history(&history, |history| history.unmatched_count()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_review_songs(history: State<'_, History>) -> Result<MatchReviewList, String> {
+    with_history(&history, |history| history.review_songs()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_link_song(
+    history: State<'_, History>,
+    source_track_id: String,
+    target: HeardSong,
+    by: LinkBy,
+) -> Result<(), String> {
+    with_history(&history, move |history| {
+        history.link_song(&source_track_id, &target, by)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_unlink_song(
+    history: State<'_, History>,
+    track_id: String,
+) -> Result<(), String> {
+    with_history(&history, move |history| history.unlink_song(&track_id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_restore_dismissed(history: State<'_, History>) -> Result<(), String> {
+    with_history(&history, |history| history.restore_dismissed()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_pick_takeout<R: Runtime>(
+    window: tauri::Window<R>,
+    history: State<'_, History>,
+) -> Result<Option<ImportPreview>, String> {
+    let picked = window
+        .dialog()
+        .file()
+        .set_title("Import YouTube Music history (Google Takeout)")
+        .add_filter("Google Takeout", &["json", "zip"])
+        .set_parent(&window)
+        .blocking_pick_file();
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    with_history(&history, move |history| history.preview_takeout(&path))
+        .await
+        .map(Some)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_import_takeout(
+    history: State<'_, History>,
+    token: String,
+) -> Result<ImportRecord, String> {
+    with_history(&history, move |history| {
+        history.import_takeout_token(&token)
+    })
+    .await
+}
+
+/// Forgets a previewed Takeout file that was not imported.
+#[tauri::command]
+#[specta::specta]
+pub async fn history_discard_takeout_preview(
+    history: State<'_, History>,
+    token: String,
+) -> Result<(), String> {
+    history.discard_takeout_preview(&token);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_imports(history: State<'_, History>) -> Result<Vec<ImportRecord>, String> {
+    with_history(&history, |history| history.imports()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn history_undo_import(
+    history: State<'_, History>,
+    import_id: i64,
+) -> Result<u32, String> {
+    with_history(&history, move |history| history.undo_import(import_id)).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn matcher_status(matcher: State<'_, Matcher>) -> Result<MatcherStatus, String> {
+    Ok(matcher.status())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn matcher_download(matcher: State<'_, Matcher>) -> Result<(), String> {
+    let matcher = matcher.inner().clone();
+    matcher.download().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn matcher_cancel_download(matcher: State<'_, Matcher>) -> Result<(), String> {
+    matcher.cancel_download();
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn matcher_remove(matcher: State<'_, Matcher>) -> Result<(), String> {
+    let matcher = matcher.inner().clone();
+    matcher.remove().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn matcher_unload(matcher: State<'_, Matcher>) -> Result<(), String> {
+    let matcher = matcher.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || matcher.unload())
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn matcher_pick(
+    matcher: State<'_, Matcher>,
+    query: MatcherQuery,
+    candidates: Vec<MatcherCandidate>,
+) -> Result<MatcherPick, String> {
+    let matcher = matcher.inner().clone();
+    let ticket = matcher.ticket();
+    tauri::async_runtime::spawn_blocking(move || matcher.pick(ticket, &query, &candidates))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 /// Runs `work` off the main thread: years of plays take a while to read or to

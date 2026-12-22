@@ -59,6 +59,28 @@ const MIGRATIONS: &[&str] = &[
         counted     INTEGER NOT NULL
     );
     CREATE UNIQUE INDEX listens_play ON listens (started_at, song);",
+    // 2: how `version_of` was decided: 'rule' (automatic), 'user' (confirmed
+    // by the listener), 'model' (suggested by the model, confirmed by the
+    // listener), 'youtube' (YouTube's own counterpart), 'reviewed' (confirmed as
+    // the song it is, but open to versions), or 'none' (explicitly kept separate).
+    "ALTER TABLE songs ADD COLUMN version_by TEXT NOT NULL DEFAULT 'rule';",
+    // 3: imported play batches (Google Takeout YouTube Music history, etc.)
+    // so an import can be undone cleanly without touching plays recorded by yMusic.
+    "CREATE TABLE imports (
+        id          INTEGER PRIMARY KEY,
+        service     TEXT NOT NULL,
+        imported_at INTEGER NOT NULL,
+        file_name   TEXT NOT NULL
+    );
+    ALTER TABLE listens ADD COLUMN import_id INTEGER REFERENCES imports (id);
+    CREATE INDEX listens_import ON listens (import_id);",
+    // 4: index listens by song for fast per-song counts, and record whether a
+    // song row is an official song ('song', e.g. has an album or came from a
+    // YouTube Music "- Topic" channel), a video ('video'), or a local file ('local').
+    "CREATE INDEX listens_song ON listens (song);
+    ALTER TABLE songs ADD COLUMN kind TEXT NOT NULL DEFAULT 'video';
+    UPDATE songs SET kind = 'local' WHERE track_id LIKE 'local:%';
+    UPDATE songs SET kind = 'song' WHERE album IS NOT NULL AND track_id NOT LIKE 'local:%';",
 ];
 
 /// Brings `conn` up to the latest schema. A database from a newer build is
@@ -79,6 +101,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
             known: MIGRATIONS.len(),
         });
     }
+    // SQLite ignores `PRAGMA foreign_keys` inside a transaction. A step that rebuilds
+    // a table has to turn them off before this one opens, then run
+    // `PRAGMA foreign_key_check`.
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(found) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
@@ -112,5 +137,74 @@ mod tests {
             migrate(&mut conn),
             Err(HistoryError::Newer { .. })
         ));
+    }
+
+    #[test]
+    fn upgrades_populated_v1_database_preserving_rows_and_backfilling_kinds() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        // Apply only migration 1 and populate realistic local, album, and video rows.
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1i64).unwrap();
+
+        conn.execute(
+            "INSERT INTO artists (id, channel_id, name) VALUES (1, 'UCband', 'Band')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO albums (id, browse_id, title, artist, cover)
+             VALUES (1, 'MPREb_1', 'Record', 1, 'art.jpg')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO songs (id, track_id, title, album, duration_s, cover, version_of)
+             VALUES
+               (1, 'yt:album_song', 'Tune', 1, 200, NULL, NULL),
+               (2, 'yt:video_id', 'Tune (Official Video)', NULL, 210, 'still.jpg', 1),
+               (3, 'local:abc', 'Tune', 1, 200, NULL, NULL),
+               (4, 'yt:unlinked_vid', 'Clip', NULL, 180, NULL, NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO listens (song, started_at, listened_s, utc_offset_minutes, counted)
+             VALUES (1, 1000, 200, 0, 1), (2, 2000, 210, 0, 1), (3, 3000, 200, 0, 1)",
+            [],
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, MIGRATIONS.len() as i64);
+
+        let rows: Vec<(String, String, String, Option<i64>)> = conn
+            .prepare("SELECT track_id, kind, version_by, version_of FROM songs ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("yt:album_song".into(), "song".into(), "rule".into(), None),
+                ("yt:video_id".into(), "video".into(), "rule".into(), Some(1)),
+                ("local:abc".into(), "local".into(), "rule".into(), None),
+                (
+                    "yt:unlinked_vid".into(),
+                    "video".into(),
+                    "rule".into(),
+                    None
+                ),
+            ]
+        );
+        let listen_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM listens", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(listen_count, 3);
     }
 }

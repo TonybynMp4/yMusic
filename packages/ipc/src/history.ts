@@ -1,11 +1,28 @@
 import { type Thumbnail, type Track, TrackId } from "@ymusic/core";
 
-import type { HeardSong, Recap, RecapChart, RecapChartRange, RecapRange } from "./bindings.ts";
+import type {
+  HeardSong,
+  ImportPreview,
+  ImportRecord,
+  LinkBy,
+  MatchReviewList,
+  Recap,
+  RecapChart,
+  RecapChartRange,
+  RecapRange,
+} from "./bindings.ts";
 import { call, isTauri } from "./tauri.ts";
 
 export type {
   HeardArtist,
   HeardSong,
+  ImportPreview,
+  ImportRecord,
+  LinkBy,
+  LinkSource,
+  LinkedGroup,
+  LinkedVersion,
+  MatchReviewList,
   Recap,
   RecapAlbum,
   RecapArtist,
@@ -15,6 +32,8 @@ export type {
   RecapChartRange,
   RecapRange,
   RecapSong,
+  ReviewSong,
+  SongKind,
 } from "./bindings.ts";
 
 /** The size covers are asked for at. It only drives layout, so local art may differ. */
@@ -94,4 +113,58 @@ export async function historySaved(): Promise<boolean> {
 /** Forgets every listen on this device. */
 export async function historyClear(): Promise<void> {
   await call("historyClear");
+}
+
+/** Fast count of unmatched videos and local files for Recap's Match songs button. */
+export async function historyUnmatchedCount(): Promise<number> {
+  return call("historyUnmatchedCount");
+}
+
+/** Songs left unlinked and existing links, for the match review UI. */
+export async function historyReviewSongs(): Promise<MatchReviewList> {
+  return call("historyReviewSongs");
+}
+
+/** Links `sourceTrackId` to `target` (inserting `target` if not yet heard). */
+export async function historyLinkSong(
+  sourceTrackId: string,
+  target: Track,
+  by: LinkBy = "user",
+): Promise<void> {
+  await call("historyLinkSong", sourceTrackId, heardSong(target), by);
+}
+
+/** Removes a song's link, or marks an unlinked song as kept separate. */
+export async function historyUnlinkSong(trackId: string): Promise<void> {
+  await call("historyUnlinkSong", trackId);
+}
+
+/** Puts songs previously marked "keep separate" back into the review list. */
+export async function historyRestoreDismissed(): Promise<void> {
+  await call("historyRestoreDismissed");
+}
+
+/** Opens a file picker for a Google Takeout JSON or ZIP and previews what would be imported. */
+export async function historyPickTakeout(): Promise<ImportPreview | null> {
+  return call("historyPickTakeout");
+}
+
+/** Imports YouTube Music plays from a previously previewed Google Takeout token. */
+export async function historyImportTakeout(token: string): Promise<ImportRecord> {
+  return call("historyImportTakeout", token);
+}
+
+/** Forgets a previewed Takeout file that will not be imported. */
+export async function historyDiscardTakeoutPreview(token: string): Promise<void> {
+  await call("historyDiscardTakeoutPreview", token);
+}
+
+/** Lists completed history imports, newest first. */
+export async function historyImports(): Promise<ImportRecord[]> {
+  return call("historyImports");
+}
+
+/** Deletes all plays from one import batch and prunes songs nothing else uses. */
+export async function historyUndoImport(importId: number): Promise<number> {
+  return call("historyUndoImport", importId);
 }

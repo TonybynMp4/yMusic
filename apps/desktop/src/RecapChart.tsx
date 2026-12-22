@@ -163,9 +163,11 @@ function Plot(props: { bars: readonly Bar[]; style: ChartControls["style"] }) {
   const xAxis = (
     <XAxis
       dataKey="index"
+      // Only the labelled bars are ticks: an empty label still counts as one,
+      // and would push out the labels beside it. Recharts measures the rest and
+      // drops those that would overlap, which a narrow window needs.
+      ticks={props.bars.flatMap((bar, index) => (bar.label ? [index] : []))}
       tickFormatter={label}
-      // Only some bars have a label. Recharts measures each one and drops
-      // those that would overlap, which a narrow window needs.
       interval="preserveEnd"
       tickLine={false}
       axisLine={false}

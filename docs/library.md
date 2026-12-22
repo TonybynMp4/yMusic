@@ -10,4 +10,6 @@ A song's art is the first picture embedded in its tags (an ID3 `APIC` frame, a F
 
 A folder's sidebar row and page use the folder's own cover image: a file at its top level named `cover`, `folder`, `front` or `album` (in that order of preference, any case) with a `jpg`, `jpeg`, `png` or `webp` extension. Images in subfolders belong to their albums and are ignored. The app asks for every folder's cover after each scan, through `library_folder_cover`, which copies the image into the cache under a name that includes a hash of its bytes, so a replaced image gets a new URL the webview has not cached. It removes the old copy when the image is replaced or gone, and only answers for folders the user added.
 
+A scan skips files whose modification time hasn't changed, unless the song's cached cover is missing from the disk. Rebuild in [Settings](settings.md#cache) empties the art cache, marks the songs that had a cover to be read again, and rescans.
+
 On its page, a folder with no cover image uses the art of the album most of its songs are from (songs with no album tag count by their art), so one stray single does not stand for it. Its sidebar row keeps the folder icon. Under the title the page shows the song count, the total length and the folder's path.

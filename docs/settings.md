@@ -1,6 +1,6 @@
 # Settings
 
-Settings is a full page, opened from the account menu (signed in or not), like an album or playlist page, so Back returns to where you were. It has sections for Account, Playback, Library, Privacy, App and About.
+Settings is a full page, opened from the account menu (signed in or not), like an album or playlist page, so Back returns to where you were. It has sections for Account, Playback, Library, Privacy, App, Cache and About.
 
 ## Storage
 
@@ -82,7 +82,7 @@ Earlier builds had a _Pause search history_ switch, saved as `pauseSearchHistory
 - The entry names the running binary, or the `$APPIMAGE` file for an AppImage. `APPIMAGE` only counts when the binary runs from inside `$APPDIR`, since a build started from another AppImage's environment inherits both. When an enabled entry names a binary that no longer exists, as after a reinstall to another folder, the next start rewrites it, on a thread of its own and with one read of the entry. A path that still works is left alone, since it may be a symlink or launcher chosen on purpose, and so is a bare name like `ymusic`, which the desktop finds through `PATH`.
 - The Linux entry has `TryExec`, so after an uninstall the desktop skips it instead of failing at every login. On Windows nothing removes the `Run` value on uninstall yet. Windows installers are not released yet; when they are, the uninstaller should delete it.
 
-**Cache** shows how much album art is cached on disk, and Clear empties it along with the webview's caches and the pages and song years kept in memory, so the app starts cold. Sign-in, settings, history and ratings stay. See [Artwork](artwork.md#clearing).
+**Cache** has its own section, described [below](#cache).
 
 **Updates.** `update_check` reads GitHub's releases API with its own reqwest client, because the `Http` allowlist stays closed to everything but YouTube. It skips drafts and tags that aren't versions, skips prereleases unless opted in, and compares against the running version with semver. With "Check for updates" on, it runs once at startup, and a newer release shows a notice. The check also says how the update installs (`Update.install`):
 
@@ -99,3 +99,23 @@ Earlier builds had a _Pause search history_ switch, saved as `pauseSearchHistory
 ## What is not a setting
 
 Gapless playback. It is always on, and there is nothing to switch: see [Playback](playback.md).
+
+## Cache
+
+The Cache section has a row per cache, with what it holds and a button to empty it. The clearing is in `caches.ts`, and the disk side in the `cache_info` and `cache_clear` commands.
+
+| Row               | What it covers                                                                                              | Where                                    | Limit                                                                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Artwork           | Album art and thumbnails from YouTube, plus the webview's own caches on Linux                               | Disk, `<cache>/images`                   | 100 MB ([Artwork](artwork.md#disk-cache))                                                        |
+| Pages and lists   | Browse pages, discographies, the account's library lists, searches, radio data and song years               | Memory, in the Query client              | 10 pages, 10 discographies, 500 song years; the rest until yMusic closes or the query is dropped |
+| Playback          | Stream addresses, YouTube's analysed player script, and the engine's stream clients and signature timestamp | Memory, with the script in local storage | Addresses go after six hours unused, one script is kept                                          |
+| Local file covers | Covers copied out of music files and folders                                                                | Disk, `<cache>/art`                      | None, one per song                                                                               |
+
+The counts on Pages and lists cover pages, discographies, library lists and song years. Searches and radio data are cleared with them but not counted. Memory sizes are not shown, because the browser has no way to measure them.
+
+- Clearing Pages and lists drops every query nothing shows or follows, so a playlist the queue is still following stays. Library lists on screen are fetched again at once and stay up until the new ones arrive.
+- Clearing Playback leaves the song playing alone. The next one resolves from scratch, which helps when YouTube changes its player and songs stop starting.
+- Local file covers has Rebuild instead of Clear. It empties the folder and rescans straight away, since nothing else brings the covers back.
+- All caches empties the first three. It leaves local file covers alone, because the rescan they need takes out the songs of a folder on a drive that isn't mounted. If one cache fails to clear, the others still do, and the row shows the error.
+
+Sign-in, settings, the saved queue, ratings, recently played and search history are not caches and are never touched. Neither is the library's index of songs.

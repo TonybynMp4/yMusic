@@ -1,5 +1,6 @@
 //! Filesystem walk and tag extraction.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -93,19 +94,25 @@ fn mtime_of(path: &Path) -> i64 {
 pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport> {
     let folder_key = folder.to_string_lossy().to_string();
     let mut report = ScanReport::default();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    let mut unreadable = Vec::new();
 
-    for entry in WalkDir::new(folder)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
+    for entry in WalkDir::new(folder).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                let path = error.path().unwrap_or(folder).to_path_buf();
+                tracing::warn!(path = %path.display(), %error, "could not look in a folder");
+                unreadable.push(path);
+                continue;
+            }
+        };
         if !entry.file_type().is_file() || !is_supported_audio(entry.path()) {
             continue;
         }
         let path = entry.path();
         let id = track_id_for(path);
-        seen.push(id.clone());
+        seen.insert(id.clone());
 
         let mtime = mtime_of(path);
         let known_mtime: Option<i64> = library.with_conn(|conn| {
@@ -135,7 +142,7 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         }
     }
 
-    report.removed = prune_missing(library, &folder_key, &seen)?;
+    report.removed = prune_missing(library, &folder_key, &seen, &unreadable)?;
     tracing::debug!(
         added = report.added,
         updated = report.updated,
@@ -147,16 +154,26 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
     Ok(report)
 }
 
-/// Drops rows for files that vanished from the folder since the last scan.
-fn prune_missing(library: &Library, folder_key: &str, seen: &[String]) -> Result<usize> {
+/// Drops rows for files that vanished from the folder since the last scan. Files
+/// under an `unreadable` path were not looked for, so their rows stay: the drive
+/// they are on may only be unplugged.
+fn prune_missing(
+    library: &Library,
+    folder_key: &str,
+    seen: &HashSet<String>,
+    unreadable: &[PathBuf],
+) -> Result<usize> {
     library.with_conn(|conn| {
-        let mut stmt = conn.prepare("SELECT id FROM tracks WHERE folder = ?1")?;
-        let existing: Vec<String> = stmt
-            .query_map([folder_key], |row| row.get::<_, String>(0))?
+        let mut stmt = conn.prepare("SELECT id, path FROM tracks WHERE folder = ?1")?;
+        let existing: Vec<(String, String)> = stmt
+            .query_map([folder_key], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut removed = 0;
-        for id in existing {
-            if !seen.contains(&id) {
+        for (id, path) in existing {
+            let skipped = unreadable
+                .iter()
+                .any(|dir| Path::new(&path).starts_with(dir));
+            if !skipped && !seen.contains(&id) {
                 conn.execute("DELETE FROM tracks WHERE id = ?1", [&id])?;
                 removed += 1;
             }

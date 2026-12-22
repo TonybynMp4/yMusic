@@ -2,7 +2,9 @@
 
 Folders are scanned into SQLite (`library/scan.rs`). A song's id is a hash of its path, so retagging a file updates its row, and moving it makes a new one. A file whose modification time has not changed since the last scan is not read again.
 
-A scan forgets the songs whose files are gone. A folder it could not look in, because the drive is unplugged or the permissions changed, says nothing about the files under it, so their songs stay and the log names the folder. Playing one then says its file could not be found. This does not cover a drive whose mount point is still there but empty: that looks like a folder whose files were deleted.
+A scan forgets the songs whose files are gone. A folder it could not look in, because the drive is unplugged or the permissions changed, says nothing about the files under it, so their songs stay and the log names the folder. Playing one then says its file could not be found. When it is a whole library folder, the scan summary names it too. A subfolder is only logged, because one that can never be read, such as a drive's `lost+found`, would show up after every scan.
+
+Two cases look like deleted files, so the songs go: a drive whose mount point is still there but empty, and a library folder that is a parent of the mount point, such as `/media/user`, when the system deletes the mount point on unplug.
 
 Adding a folder opens the native picker from Rust: `library_add_folder` takes no path, so the webview can ask for a picker but cannot name a directory to scan. The webview has no dialog permission of its own.
 

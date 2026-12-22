@@ -282,12 +282,17 @@ function Item(props: {
 }
 
 export function ScanSummary({ report }: { report: ScanReport }) {
-  const { added, updated, removed, unchanged, failed } = report;
+  const { added, updated, removed, unchanged, failed, unreadableFolders } = report;
   return (
     <div className="border-t px-4 py-2 text-[11px] text-muted-foreground">
       <p>
         {added} added · {updated} updated · {removed} removed · {unchanged} unchanged
       </p>
+      {unreadableFolders.map(({ path, reason }) => (
+        <p key={path} className="mt-1 text-amber-500" title={`${path}: ${reason}`}>
+          Couldn't open {path.split(/[\\/]/).pop() || path}. Its songs were kept.
+        </p>
+      ))}
       {failed.length > 0 && (
         <details className="mt-1">
           <summary className="cursor-pointer text-amber-500">

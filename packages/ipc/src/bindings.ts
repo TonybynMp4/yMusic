@@ -94,6 +94,12 @@ export const commands = {
 	 *  missing from the library.
 	 */
 	failed: ScanFailure[],
+	/**
+	 *  Library folders the scan could not look in, such as one on an unplugged
+	 *  drive. A subfolder is only logged: a drive's `lost+found` would be here
+	 *  after every scan.
+	 */
+	unreadableFolders: ScanFailure[],
 	removed: number,
 } | null>("library_add_folder"),
 	libraryRemoveFolder: (path: string) => __TAURI_INVOKE<null>("library_remove_folder", { path }),
@@ -445,6 +451,12 @@ export type ScanReport = {
 	 *  missing from the library.
 	 */
 	failed: ScanFailure[],
+	/**
+	 *  Library folders the scan could not look in, such as one on an unplugged
+	 *  drive. A subfolder is only logged: a drive's `lost+found` would be here
+	 *  after every scan.
+	 */
+	unreadableFolders: ScanFailure[],
 	removed: number,
 };
 

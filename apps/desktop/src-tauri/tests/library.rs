@@ -323,12 +323,16 @@ fn a_folder_that_is_not_there_keeps_its_tracks() {
 
     let unplugged = home.0.join("unplugged");
     std::fs::rename(&drive, &unplugged).unwrap();
-    assert_eq!(library.scan_all().expect("rescan").removed, 0);
+    let report = library.scan_all().expect("rescan");
+    assert_eq!(report.removed, 0);
+    let unreadable: Vec<_> = report.unreadable_folders.iter().map(|f| &f.path).collect();
+    assert_eq!(unreadable, [&drive.to_string_lossy()]);
     assert_eq!(library.tracks().expect("tracks").len(), 1);
 
     std::fs::rename(&unplugged, &drive).unwrap();
     let report = library.scan_all().expect("rescan");
     assert_eq!((report.unchanged, report.added, report.removed), (1, 0, 0));
+    assert_eq!(report.unreadable_folders, vec![]);
 }
 
 /// Only what is under the unreadable folder is kept: one that can never be
@@ -359,6 +363,11 @@ fn an_unreadable_subfolder_keeps_only_its_own_tracks() {
     let report = report.expect("rescan");
     assert_eq!(report.removed, 1);
     assert_eq!(report.unchanged, usize::from(!blocked));
+    assert_eq!(
+        report.unreadable_folders,
+        vec![],
+        "a subfolder is only logged"
+    );
     let left = library.tracks().expect("tracks");
     assert_eq!(left.len(), 1);
     assert!(left[0].path.ends_with("a.flac"), "got: {}", left[0].path);

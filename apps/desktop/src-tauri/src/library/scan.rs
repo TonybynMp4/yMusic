@@ -44,6 +44,10 @@ pub struct ScanReport {
     /// than thrown away so a corrupt file is visible instead of silently
     /// missing from the library.
     pub failed: Vec<ScanFailure>,
+    /// Library folders the scan could not look in, such as one on an unplugged
+    /// drive. A subfolder is only logged: a drive's `lost+found` would be here
+    /// after every scan.
+    pub unreadable_folders: Vec<ScanFailure>,
     pub removed: usize,
 }
 
@@ -61,6 +65,7 @@ impl ScanReport {
         self.unchanged += other.unchanged;
         self.removed += other.removed;
         self.failed.extend(other.failed);
+        self.unreadable_folders.extend(other.unreadable_folders);
     }
 }
 
@@ -103,6 +108,14 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
             Err(error) => {
                 let path = error.path().unwrap_or(folder).to_path_buf();
                 tracing::warn!(path = %path.display(), %error, "could not look in a folder");
+                if path == folder {
+                    report.unreadable_folders.push(ScanFailure {
+                        path: folder_key.clone(),
+                        reason: error
+                            .io_error()
+                            .map_or_else(|| error.to_string(), |io| io.to_string()),
+                    });
+                }
                 unreadable.push(path);
                 continue;
             }
@@ -149,6 +162,7 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         unchanged = report.unchanged,
         removed = report.removed,
         failed = report.failed.len(),
+        unreadable_folders = report.unreadable_folders.len(),
         "scanned"
     );
     Ok(report)

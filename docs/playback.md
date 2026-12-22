@@ -80,7 +80,7 @@ A song that fails to play shows a snackbar (see [Interactions](interactions.md#s
 
 A failure reaches the snackbar once it stands. A 403 from mpv on a YouTube song gets its retry on the next player client first (see [Player clients](#player-clients)), and only a second failure shows.
 
-`playbackFailure.ts` reads the kind of failure from the raw message, since Rust's errors arrive as plain strings:
+`playbackFailure.ts` reads the kind of failure from what was thrown. `library_resolve` rejects with a `ResolveError` that says whether the track is `missing`, and the ipc package throws it as a `MissingTrackError`. YouTube's refusals are `NotPlayableError`s with the `status` YouTube gave. Comlink drops an error's own fields between the worker and the page, so `not-playable.ts` adds the status to what the worker sends. Only the offline kind goes by the text of the message, because network errors arrive from Rust as plain strings:
 
 | Kind        | From                                                              | Copy                                         | Action |
 | ----------- | ----------------------------------------------------------------- | -------------------------------------------- | ------ |

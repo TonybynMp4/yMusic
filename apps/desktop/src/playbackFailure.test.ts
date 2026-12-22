@@ -1,35 +1,38 @@
 import { describe, expect, it } from "vitest";
 
+import { MissingTrackError } from "@ymusic/ipc";
+import { NotPlayableError } from "@ymusic/youtube";
+
 import { classifyFailure, failureAction, failureMessage, skipsAtOnce } from "./playbackFailure.ts";
 
 describe("classifyFailure", () => {
   it("reads a local file gone from disk or from the library as missing", () => {
-    expect(classifyFailure("the file for `local:12` is no longer on disk: /music/a.flac")).toBe(
-      "missing",
-    );
-    expect(classifyFailure("no track in the library with id `local:12`")).toBe("missing");
+    expect(classifyFailure(new MissingTrackError("the file is no longer on disk"))).toBe("missing");
+    expect(classifyFailure(new Error("database is locked"))).toBe("failed");
   });
 
   it("reads YouTube's ERROR status as unavailable, and no other status", () => {
-    expect(classifyFailure("ERROR: This video has been removed by the uploader")).toBe(
-      "unavailable",
-    );
-    expect(classifyFailure("ERROR")).toBe("unavailable");
-    expect(classifyFailure("LOGIN_REQUIRED: Sign in to confirm you're not a bot")).toBe("failed");
-    expect(classifyFailure("could not resolve a stream: ERRORS; then UNPLAYABLE")).toBe("failed");
+    const reason = "This video has been removed by the uploader";
+    expect(classifyFailure(new NotPlayableError("ERROR", reason))).toBe("unavailable");
+    expect(classifyFailure(new NotPlayableError("ERROR", null))).toBe("unavailable");
+    expect(classifyFailure(new NotPlayableError("LOGIN_REQUIRED", "Sign in"))).toBe("failed");
+    expect(classifyFailure(new Error(`ERROR: ${reason}`))).toBe("failed");
   });
 
   it("reads YouTube's Premium-only refusal as premium", () => {
-    expect(
-      classifyFailure("UNPLAYABLE: This video is only available to Music Premium members"),
-    ).toBe("premium");
-    expect(classifyFailure("UNPLAYABLE: The page needs to be reloaded.")).toBe("failed");
+    const reason = "This video is only available to Music Premium members";
+    expect(classifyFailure(new NotPlayableError("UNPLAYABLE", reason))).toBe("premium");
+    expect(classifyFailure(new NotPlayableError("UNPLAYABLE", "The page needs to reload."))).toBe(
+      "failed",
+    );
   });
 
   it("reads a request that never reached YouTube as offline", () => {
     expect(
       classifyFailure(
-        "could not resolve a stream: error sending request for url (https://music.youtube.com/youtubei/v1/player): client error (Connect)",
+        new Error(
+          "could not resolve a stream: error sending request for url (https://music.youtube.com/youtubei/v1/player): client error (Connect)",
+        ),
       ),
     ).toBe("offline");
     expect(classifyFailure("Failed to fetch")).toBe("offline");

@@ -196,7 +196,7 @@ export function usePlayer(
     void playerLogFailure(id, message).catch(logPlaybackFailure);
     markFailed();
     const landing = currentTrack(queueReducer(queue, { type: "next", reason: "user" }));
-    const kind = classifyFailure(message, navigator.onLine);
+    const kind = classifyFailure(error, navigator.onLine);
     if (kind === "premium") setPremiumOnly((known) => new Set(known).add(id));
     setFailure({
       trackId: id,

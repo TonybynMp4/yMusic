@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { BrowseCard, Track } from "@ymusic/core";
+import { queryOptions, useQuery, type Query } from "@tanstack/react-query";
+import { videoIdFromTrackId, type BrowseCard, type Track, type VideoId } from "@ymusic/core";
 
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
@@ -62,13 +62,16 @@ async function load(account: string, kind: SavedKind, sort: string): Promise<Loa
     return { status: "ready", items: list.cards, sorts: list.sorts, sort: list.sort };
   }
   const key = savedKey(account, kind, sort);
-  const generation = generations.get(kind) ?? 0;
+  let generation = generations.get(kind) ?? 0;
   const dropped = () => (generations.get(kind) ?? 0) !== generation;
   // A list already whole stays up until its reload is; a partial one keeps
   // loading in view.
   const before = queryClient.getQueryData<Loaded>(key);
   const reload = before !== undefined && before.partial !== true;
   const first = await engine.librarySongs(sort || undefined);
+  // With nothing loaded yet, TanStack Query keeps this load rather than
+  // starting another, so a change made meanwhile must not stop it short.
+  if (before === undefined) generation = generations.get(kind) ?? 0;
   const { sorts } = first;
   let tracks = first.tracks;
   const loaded = (): Loaded => ({ status: "ready", items: tracks, sorts, sort: first.sort });
@@ -91,29 +94,71 @@ async function load(account: string, kind: SavedKind, sort: string): Promise<Loa
   return loaded();
 }
 
+/** Marks a query's observer as reading the list without showing it (`useSaved`). */
+const BACKGROUND = { background: true };
+
+/** Whether something shows the list, rather than only reading it as search does. */
+function shown(query: Query): boolean {
+  return (
+    query.isActive() && query.observers.some(({ options }) => options.meta?.background !== true)
+  );
+}
+
 /**
  * Marks the lists of `kind`, or every list, out of date: after a save, a
  * removal, a like, or Refresh. A list on screen is fetched again at once and
  * stays there until its reload comes back; the others are fetched again the
- * next time they show.
+ * next time they show. One still loading starts over. A list search only reads
+ * is left as it is unless `refresh` is set, since the songs of a large library
+ * take a request for every page.
  */
-export function forgetSaved(kind?: SavedKind): void {
+export function forgetSaved(kind?: SavedKind, { refresh = false } = {}): void {
   for (const k of ["playlists", "albums", "artists", "songs"] as const) {
     if (kind === undefined || kind === k) generations.set(k, (generations.get(k) ?? 0) + 1);
   }
+  // An artist page's library songs (`useArtistLibrary`) change with the
+  // songs, and with the albums, whose songs saving one adds.
+  const changed = ({ queryKey }: Query) =>
+    kind === undefined ||
+    queryKey[2] === kind ||
+    (queryKey[2] === "artist" && (kind === "songs" || kind === "albums"));
+  const wanted = (query: Query) =>
+    query.state.fetchStatus !== "idle" || (refresh ? query.isActive() : shown(query));
   void queryClient.invalidateQueries({
     queryKey: ["saved"],
-    // An artist page's library songs (`useArtistLibrary`) change with the
-    // songs, and with the albums, whose songs saving one adds.
-    predicate: ({ queryKey }) =>
-      kind === undefined ||
-      queryKey[2] === kind ||
-      (queryKey[2] === "artist" && (kind === "songs" || kind === "albums")),
+    predicate: changed,
+    refetchType: "none",
+  });
+  void queryClient.refetchQueries({
+    queryKey: ["saved"],
+    predicate: (query) => changed(query) && wanted(query),
   });
   // An artist page's library albums and playlists come with the page itself.
   if (kind === undefined || kind === "albums" || kind === "playlists") {
     void queryClient.invalidateQueries({ queryKey: ["browse", "artist"] });
   }
+}
+
+/**
+ * After a like or unlike, which also saves or removes the song. An unliked
+ * song leaves the loaded lists at once, so search does not go on marking it as
+ * in the library from a copy it does not fetch again.
+ */
+export function savedSongRated(videoId: VideoId, liked: boolean): void {
+  if (!liked) {
+    queryClient.setQueriesData<Loaded>(
+      { queryKey: ["saved"], predicate: ({ queryKey }) => queryKey[2] === "songs" },
+      (list) => {
+        if (list === undefined) return undefined;
+        const items = (list.items as Track[]).filter(
+          (track) => videoIdFromTrackId(track.id) !== videoId,
+        );
+        return items.length === list.items.length ? undefined : { ...list, items };
+      },
+    );
+  }
+  // After the edit, which would otherwise mark the lists up to date.
+  forgetSaved("songs");
 }
 
 const idle: SavedState<never> = {
@@ -127,6 +172,8 @@ const idle: SavedState<never> = {
 /**
  * `account` null (signed out) or `kind` null (another chip) loads nothing.
  * `sort` is one of the list's `sorts`, or empty for YouTube's default.
+ * `background` reads the list without showing it: it loads once, and a copy
+ * marked out of date is left for the library page to fetch again.
  */
 export function useSaved(
   account: string | null,
@@ -137,16 +184,19 @@ export function useSaved(
   account: string | null,
   kind: "songs" | null,
   sort: string,
+  background?: boolean,
 ): SavedState<Track>;
 export function useSaved(
   account: string | null,
   kind: SavedKind | null,
   sort: string,
+  background = false,
 ): SavedState<BrowseCard | Track> {
   const enabled = account !== null && kind !== null;
   const { data, status, error, isFetching } = useQuery({
     ...savedOptions(account ?? "", kind ?? "playlists", sort),
     enabled,
+    ...(background && { meta: BACKGROUND, refetchOnMount: false }),
   });
   return useMemo((): SavedState<BrowseCard | Track> => {
     if (!enabled) return idle;

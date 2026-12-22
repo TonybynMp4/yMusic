@@ -44,7 +44,7 @@ import { forgetPage, likedMusicChanged, playlistChanged, viewKey, type View } fr
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
-import { forgetSaved } from "./useSavedLibrary.ts";
+import { forgetSaved, savedSongRated } from "./useSavedLibrary.ts";
 import { useMediaSession } from "./useMediaSession.ts";
 import { usePlaybackFailures } from "./usePlaybackFailures.ts";
 import { useResume } from "./useResume.ts";
@@ -221,9 +221,9 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
         if (value === "like") notify("Saved to Liked Music");
         else if (before === "like") notify("Removed from Liked Music");
         // A liked song is a saved one, so the library's Songs chip and Liked Music change too.
-        // Liked Music takes the song in place: fetching it again would download all of it.
+        // Both change in place: fetching them again would download every row for each like.
         if (value === "like" || before === "like") {
-          forgetSaved("songs");
+          savedSongRated(videoId, value === "like");
           likedMusicChanged(track, videoId, value === "like");
         }
       })
@@ -331,7 +331,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               onRemoveFolder={(path) => void library.removeFolder(path)}
               onRefresh={() => {
                 playlists.reload();
-                forgetSaved();
+                forgetSaved(undefined, { refresh: true });
                 playlistChanged(LIKED_MUSIC);
                 if (library.folders.length > 0) void library.rescan();
               }}

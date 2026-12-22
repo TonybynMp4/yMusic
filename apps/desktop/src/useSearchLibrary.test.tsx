@@ -10,6 +10,7 @@ import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
 import { queryClient } from "./query.ts";
 import { useRatings } from "./useRatings.ts";
 import { likedMusicChanged } from "./useBrowse.ts";
+import { forgetSaved, savedSongRated, useSaved } from "./useSavedLibrary.ts";
 import { useSearchLibrary } from "./useSearchLibrary.ts";
 
 type Engine = typeof realEngine;
@@ -247,5 +248,79 @@ describe("useSearchLibrary", () => {
     expect(shown?.trackCount).toBe(2);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+
+  describe("library songs after a like", () => {
+    const songs = (ids: string[], more: string | null = null) => ({
+      tracks: ids.map((id) => track(id)),
+      more,
+      sorts: [],
+      sort: null,
+    });
+    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    it("does not download them again, and drops an unliked song", async () => {
+      engine.librarySongs.mockResolvedValue(songs(["a"], "songs-2"));
+      engine.playlistMore.mockResolvedValue({
+        tracks: [track("b")],
+        itemIds: [null],
+        more: null,
+      });
+      const { result, unmount } = renderSearchLibrary("alice");
+      await waitFor(() => expect(result.current.complete).toBe(true));
+      expect(result.current.statusOf?.(track("b"))).toBe("library");
+
+      act(() => savedSongRated("new" as VideoId, true));
+      act(() => savedSongRated("b" as VideoId, false));
+      await waitFor(() => expect(result.current.statusOf?.(track("b"))).toBe("none"));
+      expect(result.current.statusOf?.(track("a"))).toBe("library");
+      await settle();
+      // Nor when the next search mounts.
+      unmount();
+      renderSearchLibrary("alice");
+      await settle();
+      expect(engine.librarySongs).toHaveBeenCalledTimes(1);
+      expect(engine.playlistMore).toHaveBeenCalledTimes(1);
+    });
+
+    it("fetches them again when the Songs chip opens, and while it is open", async () => {
+      const { result } = renderSearchLibrary("alice");
+      await waitFor(() => expect(result.current.complete).toBe(true));
+      act(() => savedSongRated("a" as VideoId, true));
+      await settle();
+      expect(engine.librarySongs).toHaveBeenCalledTimes(1);
+
+      renderHook(() => useSaved("alice", "songs", ""), {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ),
+      });
+      await waitFor(() => expect(engine.librarySongs).toHaveBeenCalledTimes(2));
+      await settle();
+      act(() => savedSongRated("b" as VideoId, true));
+      await waitFor(() => expect(engine.librarySongs).toHaveBeenCalledTimes(3));
+    });
+
+    it("fetches them again on Refresh", async () => {
+      const { result } = renderSearchLibrary("alice");
+      await waitFor(() => expect(result.current.complete).toBe(true));
+      act(() => forgetSaved(undefined, { refresh: true }));
+      await waitFor(() => expect(engine.librarySongs).toHaveBeenCalledTimes(2));
+    });
+
+    it("still loads every page when the like comes before the first one", async () => {
+      let answer: (value: Awaited<ReturnType<Engine["librarySongs"]>>) => void = () => {};
+      engine.librarySongs.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      engine.playlistMore.mockResolvedValue({
+        tracks: [track("b")],
+        itemIds: [null],
+        more: null,
+      });
+      const { result } = renderSearchLibrary("alice");
+      await waitFor(() => expect(engine.librarySongs).toHaveBeenCalledTimes(1));
+      act(() => savedSongRated("x" as VideoId, true));
+      act(() => answer(songs(["a"], "songs-2")));
+      await waitFor(() => expect(result.current.statusOf?.(track("b"))).toBe("library"));
+    });
   });
 });

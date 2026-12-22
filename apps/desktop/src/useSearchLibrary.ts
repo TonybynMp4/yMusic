@@ -48,7 +48,7 @@ export function useSearchLibrary(
   query: string,
 ): SearchLibrary {
   const signedIn = account !== null;
-  const savedSongs = useSaved(account, signedIn ? "songs" : null, "");
+  const savedSongs = useSaved(account, signedIn ? "songs" : null, "", true);
   const savedAlbums = useSaved(account, signedIn ? "albums" : null, "");
   const liked = usePlaylistTracks(signedIn ? LIKED_MUSIC : null);
   const ratingOf = useRatingOf();

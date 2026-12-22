@@ -82,6 +82,7 @@ const SHORT_DATE = new Intl.DateTimeFormat(undefined, {
 });
 const LONG_DAY = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const SHORT_MONTH = new Intl.DateTimeFormat(undefined, { month: "narrow", timeZone: "UTC" });
+const ABBR_MONTH = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: "UTC" });
 const LONG_MONTH = new Intl.DateTimeFormat(undefined, {
   month: "long",
   year: "numeric",
@@ -170,12 +171,22 @@ export function chartBars(
 ): Bar[] {
   const heard = new Map(buckets.map((b) => [b.start, b.listenedMs]));
   const at = (day: number) => heard.get(day) ?? 0;
-  const month = (year: number, index: number): Bar => {
+  // A January carries its year, so a run of months reads without the tooltip.
+  // Past a year of months only Januaries and Julys get a label: the chart
+  // drops labels that would overlap, and it must never drop the year.
+  const month = (year: number, index: number, sparse = false): Bar => {
     const start = Date.UTC(year, index, 1) / DAY_MS;
     const date = new Date(start * DAY_MS);
-    // A January carries its year, so a run of months reads without the tooltip.
+    const named = date.getUTCMonth();
     return {
-      label: date.getUTCMonth() === 0 ? String(date.getUTCFullYear()) : SHORT_MONTH.format(date),
+      label:
+        named === 0
+          ? String(date.getUTCFullYear())
+          : sparse
+            ? named === 6
+              ? ABBR_MONTH.format(date)
+              : ""
+            : SHORT_MONTH.format(date),
       title: LONG_MONTH.format(date),
       listenedMs: at(start),
     };
@@ -204,7 +215,9 @@ export function chartBars(
     case "all": {
       if (chartBucket(range, now, firstListenAt) === "month") {
         const count = Math.max(monthsSince(firstListenAt, now), 12);
-        return Array.from({ length: count }, (_, i) => month(thisYear, thisMonth - count + 1 + i));
+        return Array.from({ length: count }, (_, i) =>
+          month(thisYear, thisMonth - count + 1 + i, count > 12),
+        );
       }
       const years: Bar[] = [];
       for (let year = new Date(firstListenAt ?? now).getFullYear(); year <= thisYear; year++) {

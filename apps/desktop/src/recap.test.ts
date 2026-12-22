@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { axisFor, chartBars, chartRangeOf, hourBars, periods, rangeOf } from "./recap.ts";
 
 const DAY_MS = 86_400_000;
+const SHORT_MONTH_JULY = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  timeZone: "UTC",
+}).format(Date.UTC(2025, 6, 1));
 const dayOf = (y: number, m: number, d: number) => Date.UTC(y, m, d) / DAY_MS;
 
 describe("periods", () => {
@@ -72,6 +76,14 @@ describe("chartBars", () => {
     const short = chartBars("all", [], now, new Date(2025, 11, 3).getTime());
     expect(short).toHaveLength(12);
     expect(short.at(-1)!.title).toContain("2026");
+    const months = chartBars("all", [], now, new Date(2024, 9, 3).getTime());
+    expect(months).toHaveLength(21);
+    // Past a year, only Januaries, which carry the year, and Julys are labelled.
+    expect(months.map((b) => b.label).filter((l) => l !== "")).toEqual([
+      "2025",
+      SHORT_MONTH_JULY,
+      "2026",
+    ]);
     const long = chartBars(
       "all",
       [{ start: dayOf(2022, 0, 1), listenedMs: 7 }],

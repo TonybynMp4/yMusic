@@ -80,6 +80,11 @@ describe("scrubbing", () => {
     expect(plainArgs("library_search", { query: "a=b" })).toEqual({ query: "a=b" });
   });
 
+  it("drops the request headers a command carries", () => {
+    const request = { trackId: "yt:a", headers: { Cookie: "SID=secret" } };
+    expect(plainArgs("player_load", { request })).toEqual({ request: { trackId: "yt:a" } });
+  });
+
   it("drops cookies and headers that no longer describe the body", () => {
     expect(
       keptResponseHeaders([

@@ -70,7 +70,7 @@ Every call the app makes into Rust goes through `invoke` from `@tauri-apps/api/c
 
 One JSON file per call, numbered in the order the calls finished, so YouTube's answers and the core's sit on one timeline. A JSON body is stored parsed (`http.json`), so a re-recording reads as a diff.
 
-Nothing that can sign in is written. Request headers are dropped, a session command's arguments are scrubbed like its answer (`account_refresh` takes the stale cookie), `Set-Cookie` is dropped from responses, and a command that returns the session (`account_cookie`, `account_import` and the rest) keeps the cookie names with every value replaced by `replay`. The names are enough for the engine to treat the session as signed in, and the recorded answers say `logged_in`, so nothing signs out. The answers themselves are not scrubbed: a cassette recorded signed in holds that account's name, avatar, library and history. Keep it out of the repo, or record it from an account made for the purpose.
+Nothing that can sign in is written. Request headers are dropped, including the ones `player_load` hands to mpv, a session command's arguments are scrubbed like its answer (`account_refresh` takes the stale cookie), `Set-Cookie` is dropped from responses, and a command that returns the session (`account_cookie`, `account_import` and the rest) keeps the cookie names with every value replaced by `replay`. The names are enough for the engine to treat the session as signed in, and the recorded answers say `logged_in`, so nothing signs out. The answers themselves are not scrubbed: a cassette recorded signed in holds that account's name, avatar, library and history. Keep it out of the repo, or record it from an account made for the purpose.
 
 ### Matching
 

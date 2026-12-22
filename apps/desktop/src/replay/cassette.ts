@@ -50,10 +50,16 @@ export const SESSION_COMMANDS = new Set([
 /**
  * A command's arguments as a cassette stores and matches them. A session
  * command can take the session itself (`account_refresh` takes the stale
- * cookie), so its string arguments are scrubbed like its result.
+ * cookie), so its string arguments are scrubbed like its result. Request
+ * headers are dropped from any command, as they are from `http_fetch`: the
+ * ones `player_load` hands to mpv can include cookies.
  */
 export function plainArgs(cmd: string, args: unknown): unknown {
-  const plain = JSON.parse(JSON.stringify(args ?? null)) as unknown;
+  const plain = JSON.parse(
+    JSON.stringify(args ?? null, (name, value: unknown) =>
+      name === "headers" ? undefined : value,
+    ),
+  ) as unknown;
   if (!SESSION_COMMANDS.has(cmd) || plain === null || typeof plain !== "object") return plain;
   return Object.fromEntries(
     Object.entries(plain).map(([name, value]) => [

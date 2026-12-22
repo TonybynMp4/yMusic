@@ -226,38 +226,6 @@
   }
 }
 
-/* Recap's chart rising into place when its period or series changes. */
-@keyframes recap-rise {
-  from {
-    transform: scaleY(0);
-  }
-}
-.recap-rise {
-  transform-origin: bottom;
-  animation: recap-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-/* Recap's indeterminate loading bar under the period chips. */
-@keyframes recap-progress {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(250%);
-  }
-}
-.recap-progress {
-  animation: recap-progress 1.1s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .recap-rise {
-    animation: none;
-  }
-  .recap-progress {
-    animation-duration: 3s;
-  }
-}
-
 /* The playing row's bars (TrackList). Out of step, so they read as audio. */
 @keyframes equalizer {
   0%,

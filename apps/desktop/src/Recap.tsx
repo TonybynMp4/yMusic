@@ -1,19 +1,38 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { historyRecap, isTauri } from "@ymusic/ipc";
+import { IconChevronRight, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
+import { historyRecap, isTauri, type Recap } from "@ymusic/ipc";
 
+import { Art } from "@/components/Art";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { BrowseActions } from "./Browse.tsx";
-import { type Period, periodKey, periodLabel, periods, rangeOf } from "./recap.ts";
-import { RecapLayoutView, RecapSkeleton } from "./RecapLayouts.tsx";
-import { useRecapPreview } from "./recapPreview.ts";
+import {
+  formatListens,
+  formatMinutes,
+  type Period,
+  periodKey,
+  periodLabel,
+  periods,
+  rangeOf,
+} from "./recap.ts";
+import { type ChartControls, DEFAULT_CHART, RecapChart } from "./RecapChart.tsx";
+import {
+  AlbumCards,
+  ArtistArt,
+  ArtistRows,
+  LOADING_AFTER_MS,
+  openArtist,
+  PlayableArt,
+  SongRows,
+  Totals,
+  useDelayed,
+  useTopTracks,
+} from "./RecapParts.tsx";
 
 /** How many songs, artists and albums each top list holds. */
 const TOP = 10;
-
-/** How long a period may take to load before the page says it is loading. */
-const LOADING_AFTER_MS = 150;
 
 /**
  * The listening history on this device, summed up for any stretch of time:
@@ -22,6 +41,9 @@ const LOADING_AFTER_MS = 150;
  */
 export function RecapView(props: { actions: BrowseActions; keepingHistory: boolean }) {
   const [period, setPeriod] = useState<Period>({ kind: "days", days: 30 });
+  // Kept here, above anything that changes with the period, so picking
+  // another period leaves the chart as it was.
+  const [chart, setChart] = useState<ChartControls>(DEFAULT_CHART);
   // Fixed for the page's life, so the ranges and chart agree with each other.
   const [now] = useState(() => new Date());
   const recap = useQuery({
@@ -40,11 +62,11 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   // The period `data` is for, which lags the chip picked while the next loads.
   const shown = recap.data?.period ?? period;
   const choices = periods(now, data?.firstListenAt ?? null);
-  const preview = useRecapPreview();
   const loading = useDelayed(recap.isPlaceholderData, LOADING_AFTER_MS);
+  const empty = data !== undefined && data.listens === 0 && data.listenedMs === 0;
 
   return (
-    <div className="flex flex-col gap-8 px-3 pt-2 pb-6">
+    <div className="@container flex flex-col gap-6 px-3 pt-2 pb-6">
       <header className="flex flex-col gap-3">
         <h1 className="text-2xl font-bold">Recap</h1>
         <div className="flex flex-wrap items-center gap-2">
@@ -58,27 +80,18 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
                 aria-pressed={active}
                 onClick={() => setPeriod(choice)}
                 className={cn(
-                  "h-8 rounded-lg px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "bg-foreground text-background"
                     : "bg-secondary text-foreground hover:bg-accent",
                 )}
               >
-                {active && loading && preview.loading === "chip" && (
-                  <Spinner size={14} label="Loading" className="-ml-0.5 mr-1.5 inline" />
-                )}
+                {active && loading && <Spinner size={14} label="Loading" />}
                 {periodLabel(choice)}
               </button>
             );
           })}
         </div>
-        {preview.loading === "bar" && (
-          <div className="relative h-0.5 overflow-hidden rounded-full" aria-hidden>
-            {loading && (
-              <div className="recap-progress absolute inset-y-0 left-0 w-2/5 rounded-full bg-brand" />
-            )}
-          </div>
-        )}
       </header>
 
       {!props.keepingHistory && (
@@ -89,52 +102,187 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
 
       {recap.isError ? (
         <Empty text="Recap could not be read. The log has the details." />
-      ) : data === undefined ? (
-        <RecapSkeleton layout={preview.layout} />
-      ) : loading && preview.loading === "skeleton" ? (
-        <div aria-busy>
-          <RecapSkeleton layout={preview.layout} />
-        </div>
-      ) : data.listens === 0 && data.listenedMs === 0 ? (
+      ) : empty && !loading ? (
         <Empty
           text={`Nothing heard ${shown.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
         />
       ) : (
-        <div
-          aria-busy={recap.isPlaceholderData}
-          className={cn(
-            "flex flex-col gap-8 transition-opacity",
-            loading && preview.loading === "fade" && "pointer-events-none opacity-50",
+        <div aria-busy={data === undefined || loading} className="grid grid-cols-12 gap-3">
+          {data === undefined || loading ? (
+            <TopSkeleton />
+          ) : (
+            <Tops recap={data} period={shown} actions={props.actions} />
           )}
-        >
-          <RecapLayoutView
-            layout={preview.layout}
-            recap={data}
-            period={shown}
-            now={now}
-            actions={props.actions}
-            animationKey={periodKey(shown)}
-          />
+          <RecapChart controls={chart} onControls={setChart} now={now} className="col-span-12" />
+          {data === undefined || loading ? (
+            <ListsSkeleton />
+          ) : (
+            <Lists recap={data} actions={props.actions} />
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return <p className="px-3 py-24 text-center text-sm text-muted-foreground">{text}</p>;
+/** The top song and artist side by side, then the totals. */
+function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
+  const { recap, actions } = props;
+  const { tracks, play } = useTopTracks(recap, actions);
+  const song = recap.topSongs[0];
+  const track = tracks[0];
+  const artist = recap.topArtists[0];
+  const openTop = artist ? openArtist(artist, actions.onOpen) : null;
+  const playing = track !== undefined && track.id === actions.currentId && actions.playing;
+
+  return (
+    <>
+      {song && track && (
+        <section
+          aria-label="Top song"
+          className={cn(
+            "group relative col-span-12 overflow-hidden rounded-xl bg-card",
+            artist && "@3xl:col-span-8",
+          )}
+        >
+          {track.thumbnails.length > 0 && (
+            <Art
+              thumbnails={track.thumbnails}
+              width={96}
+              className="absolute inset-0 size-full scale-125 object-cover opacity-35 blur-3xl"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-card/20" />
+          <div className="relative flex items-center gap-5 p-4">
+            <PlayableArt
+              track={track}
+              actions={actions}
+              width={144}
+              iconSize={36}
+              className="size-28 rounded-lg shadow-xl @xl:size-36"
+            />
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Top song, {periodLabel(props.period).toLowerCase()}
+              </span>
+              <h2 className="line-clamp-2 text-2xl font-bold @xl:text-3xl">{track.title}</h2>
+              <span className="truncate text-sm text-muted-foreground">
+                {track.artists.map((a) => a.name).join(", ")}
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {formatListens(song.listens)} • {formatMinutes(song.listenedMs)}
+              </span>
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={() => play(track)}
+                  className="inline-flex h-9 items-center gap-2 rounded-full bg-foreground px-4 text-sm font-medium text-background outline-none hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {playing ? (
+                    <IconPlayerPauseFilled size={16} />
+                  ) : (
+                    <IconPlayerPlayFilled size={16} />
+                  )}
+                  {playing ? "Pause" : "Play"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+      {artist && (
+        <button
+          type="button"
+          disabled={openTop === null}
+          onClick={openTop ?? undefined}
+          className={cn(
+            "group col-span-12 flex items-center gap-4 rounded-xl bg-card p-4 text-left outline-none enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring @3xl:flex-col @3xl:justify-center @3xl:text-center",
+            song ? "@3xl:col-span-4" : "",
+          )}
+        >
+          <ArtistArt artist={artist} width={128} className="size-20 shrink-0 @3xl:size-28" />
+          <span className="flex min-w-0 flex-1 flex-col @3xl:flex-none">
+            <span className="text-xs font-medium text-muted-foreground">Top artist</span>
+            <span className="truncate text-lg font-semibold">{artist.name}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {formatListens(artist.listens)} • {formatMinutes(artist.listenedMs)}
+            </span>
+          </span>
+          {openTop && (
+            <IconChevronRight
+              size={18}
+              className="shrink-0 text-muted-foreground @3xl:hidden"
+              aria-hidden
+            />
+          )}
+        </button>
+      )}
+      <Totals recap={recap} className="col-span-12" tile="bg-card py-4" />
+    </>
+  );
 }
 
-/** `value`, but true only once it has stayed true for `ms`. */
-function useDelayed(value: boolean, ms: number): boolean {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!value) return;
-    const timer = setTimeout(() => setLate(true), ms);
-    return () => {
-      clearTimeout(timer);
-      setLate(false);
-    };
-  }, [value, ms]);
-  return value && late;
+function Lists(props: { recap: Recap; actions: BrowseActions }) {
+  const { recap, actions } = props;
+  return (
+    <>
+      {recap.topSongs.length > 0 && (
+        <Tile title="Top songs" className={recap.topArtists.length > 0 ? "@4xl:col-span-7" : ""}>
+          <SongRows recap={recap} actions={actions} />
+        </Tile>
+      )}
+      {recap.topArtists.length > 0 && (
+        <Tile title="Top artists" className={recap.topSongs.length > 0 ? "@4xl:col-span-5" : ""}>
+          <ArtistRows artists={recap.topArtists} onOpen={actions.onOpen} />
+        </Tile>
+      )}
+      {recap.topAlbums.length > 0 && (
+        <Tile title="Top albums">
+          <AlbumCards albums={recap.topAlbums} onOpen={actions.onOpen} />
+        </Tile>
+      )}
+    </>
+  );
+}
+
+function Tile(props: { title: string; className?: string; children: ReactNode }) {
+  return (
+    // A container of its own, so its lists lay out by the tile's width.
+    <section
+      className={cn(
+        "@container col-span-12 flex flex-col gap-3 rounded-xl bg-card p-4",
+        props.className,
+      )}
+    >
+      <h2 className="font-semibold">{props.title}</h2>
+      {props.children}
+    </section>
+  );
+}
+
+/** The top row and totals while a period loads, in their shape. */
+function TopSkeleton() {
+  return (
+    <>
+      <Skeleton className="col-span-12 h-44 rounded-xl bg-card @3xl:col-span-8" />
+      <Skeleton className="col-span-12 h-28 rounded-xl bg-card @3xl:col-span-4 @3xl:h-44" />
+      {Array.from({ length: 4 }, (_, i) => (
+        <Skeleton key={i} className="col-span-6 h-20 rounded-xl bg-card @xl:col-span-3" />
+      ))}
+    </>
+  );
+}
+
+function ListsSkeleton() {
+  return (
+    <>
+      <Skeleton className="col-span-12 h-80 rounded-xl bg-card @4xl:col-span-7 @4xl:h-[38rem]" />
+      <Skeleton className="col-span-12 h-80 rounded-xl bg-card @4xl:col-span-5 @4xl:h-[38rem]" />
+      <Skeleton className="col-span-12 h-96 rounded-xl bg-card" />
+    </>
+  );
+}
+
+function Empty({ text }: { text: string }) {
+  return <p className="px-3 py-24 text-center text-sm text-muted-foreground">{text}</p>;
 }

@@ -88,51 +88,96 @@ const LONG_MONTH = new Intl.DateTimeFormat(undefined, {
   timeZone: "UTC",
 });
 
+/** What the chart covers, picked in its own card apart from the page's period. */
+export type ChartRange = "week" | "month" | "year" | "all";
+
+export const CHART_RANGES: readonly { value: ChartRange; label: string }[] = [
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
+  { value: "all", label: "All time" },
+];
+
+/** Past this many months, all time is drawn a year a bar instead of a month. */
+const MONTHS_BEFORE_YEARS = 24;
+
 /**
- * The days Rust returned, laid out for a chart: one bar a day for the last
- * few days, one a month for a year, and one a year for all time. Days and
- * months with nothing heard still get a bar. A week's bars are labelled by
- * weekday, and longer stretches by the date once a week, ending today. Rust
- * counts days in the time zone each song was heard in, so a day number read
- * back as UTC gives the local date.
+ * The range Rust reads for the chart: the last 7 or 30 days, the last twelve
+ * months including this one, or everything. It needs no top lists.
  */
-export function bars(period: Period, days: readonly RecapDay[], now: Date): Bar[] {
+export function chartRangeOf(range: ChartRange, now: Date): RecapRange {
+  const open = Number.MAX_SAFE_INTEGER;
+  switch (range) {
+    case "week":
+      return rangeOf({ kind: "days", days: 7 }, now, 0);
+    case "month":
+      return rangeOf({ kind: "days", days: 30 }, now, 0);
+    case "year":
+      return {
+        from: new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime(),
+        to: open,
+        limit: 0,
+      };
+    case "all":
+      return { from: 0, to: open, limit: 0 };
+  }
+}
+
+/**
+ * The days Rust returned, laid out for the chart: a bar a day for a week or a
+ * month, a bar a month for the year, and for all time a bar a month, or a
+ * year once that is more than two years of months. A January is labelled
+ * with its year. Empty days and months
+ * still get a bar. A week is labelled by weekday, a month by the date once a
+ * week, ending today. Rust counts days in the time zone each song was heard
+ * in, so a day number read back as UTC gives the local date.
+ */
+export function chartBars(range: ChartRange, days: readonly RecapDay[], now: Date): Bar[] {
   const heard = (from: number, to: number) =>
     days.reduce((sum, d) => (d.day >= from && d.day < to ? sum + d.listenedMs : sum), 0);
-  const dayOf = (date: Date) =>
-    Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
+  const month = (year: number, index: number): Bar => {
+    const from = Date.UTC(year, index, 1) / DAY_MS;
+    const date = new Date(from * DAY_MS);
+    // A January carries its year, so a run of months reads without the tooltip.
+    return {
+      label: date.getUTCMonth() === 0 ? String(date.getUTCFullYear()) : SHORT_MONTH.format(date),
+      title: LONG_MONTH.format(date),
+      listenedMs: heard(from, Date.UTC(year, index + 1, 1) / DAY_MS),
+    };
+  };
+  const thisYear = now.getFullYear();
+  const thisMonth = now.getMonth();
 
-  switch (period.kind) {
-    case "days": {
-      const last = dayOf(now);
-      return Array.from({ length: period.days }, (_, i) => {
-        const day = last - (period.days - 1) + i;
+  switch (range) {
+    case "week":
+    case "month": {
+      const count = range === "week" ? 7 : 30;
+      const last = Math.floor(Date.UTC(thisYear, thisMonth, now.getDate()) / DAY_MS);
+      return Array.from({ length: count }, (_, i) => {
+        const day = last - (count - 1) + i;
         const date = new Date(day * DAY_MS);
-        const weekly = (period.days - 1 - i) % 7 === 0;
+        const weekly = (count - 1 - i) % 7 === 0;
         return {
-          label: period.days <= 7 ? SHORT_DAY.format(date) : weekly ? SHORT_DATE.format(date) : "",
+          label: count <= 7 ? SHORT_DAY.format(date) : weekly ? SHORT_DATE.format(date) : "",
           title: LONG_DAY.format(date),
           listenedMs: heard(day, day + 1),
         };
       });
     }
     case "year":
-      return Array.from({ length: 12 }, (_, month) => {
-        const from = Date.UTC(period.year, month, 1) / DAY_MS;
-        const to = Date.UTC(period.year, month + 1, 1) / DAY_MS;
-        const date = new Date(from * DAY_MS);
-        return {
-          label: SHORT_MONTH.format(date),
-          title: LONG_MONTH.format(date),
-          listenedMs: heard(from, to),
-        };
-      });
+      return Array.from({ length: 12 }, (_, i) => month(thisYear, thisMonth - 11 + i));
     case "all": {
-      const first = days[0];
-      const firstYear =
-        first === undefined ? now.getFullYear() : new Date(first.day * DAY_MS).getUTCFullYear();
+      const first = days[0] === undefined ? now : new Date(days[0].day * DAY_MS);
+      const firstYear = days[0] === undefined ? thisYear : first.getUTCFullYear();
+      const firstMonth = days[0] === undefined ? thisMonth : first.getUTCMonth();
+      const months = (thisYear - firstYear) * 12 + thisMonth - firstMonth + 1;
+      if (months <= MONTHS_BEFORE_YEARS) {
+        return Array.from({ length: Math.max(months, 12) }, (_, i) =>
+          month(thisYear, thisMonth - Math.max(months, 12) + 1 + i),
+        );
+      }
       const years: Bar[] = [];
-      for (let year = firstYear; year <= now.getFullYear(); year++) {
+      for (let year = firstYear; year <= thisYear; year++) {
         const from = Date.UTC(year, 0, 1) / DAY_MS;
         const to = Date.UTC(year + 1, 0, 1) / DAY_MS;
         years.push({ label: String(year), title: String(year), listenedMs: heard(from, to) });

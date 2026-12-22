@@ -1,206 +1,232 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconChartArea, IconChartBar } from "@tabler/icons-react";
+import { historyRecap, isTauri } from "@ymusic/ipc";
+import {
+  Area,
+  AreaChart,
+  Bar as RechartsBar,
+  BarChart,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+} from "recharts";
 
+import {
+  type ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from "@/components/ui/chart";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { axisFor, type Bar, formatMinutes } from "./recap.ts";
+import {
+  axisFor,
+  type Bar,
+  CHART_RANGES,
+  type ChartRange,
+  chartBars,
+  chartRangeOf,
+  formatMinutes,
+  hourBars,
+} from "./recap.ts";
+import { LOADING_AFTER_MS, useDelayed } from "./RecapParts.tsx";
 
-type Series = "time" | "hours";
-type Style = "bars" | "area";
+/** What the chart shows, kept by the page so a new period doesn't reset it. */
+export interface ChartControls {
+  range: ChartRange;
+  series: "time" | "hours";
+  style: "bars" | "area";
+}
+
+export const DEFAULT_CHART: ChartControls = { range: "month", series: "time", style: "bars" };
+
+const CONFIG = {
+  listenedMs: { label: "Listened", color: "var(--foreground)" },
+} satisfies ChartConfig;
 
 /**
- * The listening chart in a card of its own: over the period, or by hour of
- * the day, as bars or an area, with a y axis in minutes or hours and the exact
- * figure on hover. `animationKey` replays the rise when it changes, which the
- * page sets to the period shown.
+ * The listening chart in a card of its own, with its own timeframe apart from
+ * the page's period: over time or by hour of the day, as bars or an area,
+ * with a y axis in minutes or hours and the exact figure on hover. It reads
+ * its range through the same "recap" query key as the page, so the end of a
+ * play refreshes it too.
  */
 export function RecapChart(props: {
-  overTime: readonly Bar[];
-  hours: readonly Bar[];
-  animationKey: string;
+  controls: ChartControls;
+  onControls: (controls: ChartControls) => void;
+  now: Date;
   className?: string | undefined;
-  /** Height of the plot, as a Tailwind class. */
-  height?: string;
 }) {
-  const [series, setSeries] = useState<Series>("time");
-  const [style, setStyle] = useState<Style>("bars");
-  const shown = series === "time" ? props.overTime : props.hours;
+  const { controls, now } = props;
+  const set = (change: Partial<ChartControls>) => props.onControls({ ...controls, ...change });
+  const read = useQuery({
+    queryKey: ["recap", "chart", controls.range],
+    queryFn: () => historyRecap(chartRangeOf(controls.range, now)),
+    placeholderData: keepPreviousData,
+    enabled: isTauri,
+    staleTime: Infinity,
+    refetchOnMount: "always",
+  });
+  const loading = useDelayed(read.isPlaceholderData, LOADING_AFTER_MS);
+  const data = read.data;
+  const bars = useMemo(() => {
+    // While the next range loads, the plot keeps the bars it last drew.
+    if (data === undefined || read.isPlaceholderData) return null;
+    return controls.series === "hours"
+      ? hourBars(data.hours)
+      : chartBars(controls.range, data.days, now);
+  }, [data, read.isPlaceholderData, controls.range, controls.series, now]);
+  const shown = useLastDefined(bars);
 
   return (
-    <div className={cn("flex flex-col gap-4 rounded-xl bg-secondary p-4", props.className)}>
+    <section
+      aria-label="Listening over time"
+      className={cn("flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4", props.className)}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented
           label="What the chart shows"
-          value={series}
-          onChange={setSeries}
+          value={controls.series}
+          onChange={(series) => set({ series })}
           options={[
             { value: "time", label: "Over time" },
             { value: "hours", label: "Time of day" },
           ]}
         />
-        <Segmented
-          label="Chart style"
-          value={style}
-          onChange={setStyle}
-          options={[
-            { value: "bars", label: <IconChartBar size={16} />, title: "Bars" },
-            { value: "area", label: <IconChartArea size={16} />, title: "Area" },
-          ]}
-        />
-      </div>
-      <Plot
-        key={`${props.animationKey}:${series}:${style}`}
-        bars={shown}
-        style={style}
-        height={props.height ?? "h-44"}
-      />
-    </div>
-  );
-}
-
-function Plot(props: { bars: readonly Bar[]; style: Style; height: string }) {
-  const [hovered, setHovered] = useState<number | null>(null);
-  const axis = axisFor(Math.max(0, ...props.bars.map((b) => b.listenedMs)));
-  const count = props.bars.length;
-  const share = (ms: number) => (ms / axis.top) * 100;
-  const hover = hovered === null ? null : props.bars[hovered];
-
-  return (
-    <div className="grid grid-cols-[auto_1fr] gap-x-2">
-      <div className={cn("relative w-12", props.height)} aria-hidden>
-        {axis.ticks.map((tick) => (
-          <span
-            key={tick}
-            className="absolute right-0 translate-y-1/2 text-[10px] text-muted-foreground tabular-nums"
-            style={{ bottom: `${share(tick)}%` }}
-          >
-            {axis.format(tick)}
-          </span>
-        ))}
-      </div>
-
-      <div className={cn("relative", props.height)} onMouseLeave={() => setHovered(null)}>
-        {axis.ticks.map((tick) => (
-          <div
-            key={tick}
-            aria-hidden
-            className={cn(
-              "absolute inset-x-0 border-t",
-              tick === 0 ? "border-foreground/25" : "border-dashed border-foreground/10",
-            )}
-            style={{ bottom: `${share(tick)}%` }}
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            label="Chart timeframe"
+            value={controls.range}
+            onChange={(range) => set({ range })}
+            busy={loading}
+            options={CHART_RANGES.map((r) => ({ value: r.value, label: r.label }))}
           />
-        ))}
-
-        {props.style === "area" && <Area bars={props.bars} share={share} hovered={hovered} />}
-
-        <div className="absolute inset-0 flex items-end gap-[2px]" role="list">
-          {props.bars.map((bar, index) => (
-            <div
-              key={index}
-              role="listitem"
-              aria-label={`${bar.title}: ${formatMinutes(bar.listenedMs)}`}
-              onMouseEnter={() => setHovered(index)}
-              className="flex h-full min-w-0 flex-1 items-end"
-            >
-              {props.style === "bars" && bar.listenedMs > 0 && (
-                <div
-                  className={cn(
-                    "recap-rise w-full rounded-t-[3px] transition-colors",
-                    hovered === index ? "bg-foreground" : "bg-foreground/70",
-                  )}
-                  style={{
-                    height: `${share(bar.listenedMs)}%`,
-                    animationDelay: `${Math.min(index, 40) * 12}ms`,
-                  }}
-                />
-              )}
-            </div>
-          ))}
+          <Segmented
+            label="Chart style"
+            value={controls.style}
+            onChange={(style) => set({ style })}
+            options={[
+              { value: "bars", label: <IconChartBar size={16} />, title: "Bars" },
+              { value: "area", label: <IconChartArea size={16} />, title: "Area" },
+            ]}
+          />
         </div>
-
-        {hover && hovered !== null && (
-          <div
-            role="tooltip"
-            className={cn(
-              "pointer-events-none absolute z-10 mb-2 rounded-md border border-border bg-accent px-2 py-1 text-xs whitespace-nowrap shadow-lg",
-              hovered < count * 0.2
-                ? "translate-x-0"
-                : hovered >= count * 0.8
-                  ? "-translate-x-full"
-                  : "-translate-x-1/2",
-            )}
-            style={{
-              left: `${((hovered + 0.5) / count) * 100}%`,
-              bottom: `${Math.min(share(hover.listenedMs), 85)}%`,
-            }}
-          >
-            <span className="block text-muted-foreground">{hover.title}</span>
-            <span className="block font-medium tabular-nums">
-              {formatMinutes(hover.listenedMs)}
-            </span>
-          </div>
-        )}
       </div>
-
-      <div />
-      <div className="mt-1 flex gap-[2px]" aria-hidden>
-        {props.bars.map((bar, index) => (
-          <span
-            key={index}
-            className="min-w-0 flex-1 overflow-visible text-center text-[10px] whitespace-nowrap text-muted-foreground"
-          >
-            {bar.label}
-          </span>
-        ))}
-      </div>
-    </div>
+      {read.isError ? (
+        <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">
+          The chart could not be read.
+        </p>
+      ) : shown === null ? (
+        <Skeleton className="h-56 w-full rounded-lg bg-background/60" />
+      ) : (
+        <Plot bars={shown} style={controls.style} />
+      )}
+    </section>
   );
 }
 
-/** The area style: a filled line through the middle of each bar's slot. */
-function Area(props: {
-  bars: readonly Bar[];
-  share: (ms: number) => number;
-  hovered: number | null;
-}) {
-  const count = props.bars.length;
-  const points = props.bars.map((bar, i) => [i + 0.5, 100 - props.share(bar.listenedMs)] as const);
-  const line = points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y}`).join(" ");
-  const fill = `${line} L${count - 0.5},100 L0.5,100 Z`;
-  const hovered = props.hovered === null ? null : points[props.hovered];
-  const gradient = useId();
+/** `value`, or the last one that wasn't null, so the plot never blanks. */
+function useLastDefined<T>(value: T | null): T | null {
+  const [last, setLast] = useState<T | null>(value);
+  if (value !== null && value !== last) setLast(value);
+  return value ?? last;
+}
+
+function tooltipValue(value: unknown): ReactNode {
+  return <span className="font-medium tabular-nums">{formatMinutes(Number(value))}</span>;
+}
+
+function Plot(props: { bars: readonly Bar[]; style: ChartControls["style"] }) {
+  const axis = useMemo(
+    () => axisFor(props.bars.reduce((most, b) => Math.max(most, b.listenedMs), 0)),
+    [props.bars],
+  );
+  const reduced = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  const data = props.bars.map((bar, index) => ({ ...bar, index }));
+  const label = (index: number) => props.bars[index]?.label ?? "";
+  const common = {
+    data,
+    margin: { top: 8, right: 20, left: 0, bottom: 0 },
+    accessibilityLayer: true,
+  };
+  const grid = <CartesianGrid vertical={false} strokeDasharray="3 3" />;
+  const xAxis = (
+    <XAxis
+      dataKey="index"
+      tickFormatter={label}
+      interval={0}
+      tickLine={false}
+      axisLine={false}
+      tickMargin={8}
+      minTickGap={0}
+    />
+  );
+  const yAxis = (
+    <YAxis
+      ticks={axis.ticks}
+      domain={[0, axis.top]}
+      tickFormatter={axis.format}
+      tickLine={false}
+      axisLine={false}
+      width={64}
+    />
+  );
+  const tooltip = (
+    <ChartTooltip
+      cursor={props.style === "bars" ? { fill: "var(--foreground)", fillOpacity: 0.08 } : true}
+      content={
+        <ChartTooltipContent
+          hideIndicator
+          labelFormatter={(_, payload) => (payload[0]?.payload as Bar | undefined)?.title}
+          formatter={tooltipValue}
+        />
+      }
+    />
+  );
+
   return (
-    <>
-      <svg
-        aria-hidden
-        className="recap-rise absolute inset-0 size-full overflow-visible"
-        viewBox={`0 0 ${count} 100`}
-        preserveAspectRatio="none"
-      >
-        <defs>
-          <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="currentColor" stopOpacity="0.35" />
-            <stop offset="1" stopColor="currentColor" stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        <path d={fill} fill={`url(#${gradient})`} />
-        <path
-          d={line}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-      {hovered && (
-        <span
-          aria-hidden
-          className="absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-background bg-foreground"
-          style={{ left: `${(hovered[0] / count) * 100}%`, bottom: `${100 - hovered[1]}%` }}
-        />
+    <ChartContainer config={CONFIG} className="aspect-auto h-56 w-full">
+      {props.style === "bars" ? (
+        <BarChart {...common}>
+          {grid}
+          {xAxis}
+          {yAxis}
+          {tooltip}
+          <RechartsBar
+            dataKey="listenedMs"
+            fill="var(--color-listenedMs)"
+            fillOpacity={0.75}
+            radius={[3, 3, 0, 0]}
+            maxBarSize={56}
+            isAnimationActive={!reduced}
+          />
+        </BarChart>
+      ) : (
+        <AreaChart {...common}>
+          <defs>
+            <linearGradient id="recap-area" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--color-listenedMs)" stopOpacity={0.45} />
+              <stop offset="100%" stopColor="var(--color-listenedMs)" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          {grid}
+          {xAxis}
+          {yAxis}
+          {tooltip}
+          <Area
+            dataKey="listenedMs"
+            type="monotone"
+            stroke="var(--color-listenedMs)"
+            strokeWidth={2}
+            fill="url(#recap-area)"
+            activeDot={{ r: 4 }}
+            isAnimationActive={!reduced}
+          />
+        </AreaChart>
       )}
-    </>
+    </ChartContainer>
   );
 }
 
@@ -209,27 +235,31 @@ function Segmented<T extends string>(props: {
   value: T;
   onChange: (value: T) => void;
   options: { value: T; label: ReactNode; title?: string }[];
+  /** Shows a spinner in the picked option while its data loads. */
+  busy?: boolean;
 }) {
   return (
     <div role="group" aria-label={props.label} className="flex rounded-lg bg-background p-0.5">
-      {props.options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={option.value === props.value}
-          aria-label={option.title}
-          title={option.title}
-          onClick={() => props.onChange(option.value)}
-          className={cn(
-            "flex h-7 items-center rounded-md px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-            option.value === props.value
-              ? "bg-accent text-foreground"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
+      {props.options.map((option) => {
+        const active = option.value === props.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            aria-label={option.title}
+            title={option.title}
+            onClick={() => props.onChange(option.value)}
+            className={cn(
+              "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {active && props.busy && <Spinner size={12} label="Loading" />}
+            {option.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -14,6 +14,7 @@ pub use scan::{is_supported_audio, ScanReport};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use reqwest::Url;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -336,23 +337,10 @@ impl Library {
 }
 
 /// mpv wants a URL, and a percent-encoded `file://` is the portable way to
-/// hand it a path containing spaces or `#`.
-pub fn file_url(path: &Path) -> String {
-    let raw = path.to_string_lossy();
-    let mut encoded = String::with_capacity(raw.len() + 8);
-    for byte in raw.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                encoded.push(byte as char)
-            }
-            // Windows drive letters and separators.
-            b':' | b'\\' if cfg!(windows) => encoded.push(if byte == b'\\' { '/' } else { ':' }),
-            _ => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    if cfg!(windows) {
-        format!("file:///{}", encoded.trim_start_matches('/'))
-    } else {
-        format!("file://{encoded}")
-    }
+/// hand it a path containing spaces or `#`. Only a relative path has none, and
+/// mpv takes that as it is.
+fn file_url(path: &Path) -> String {
+    Url::from_file_path(path)
+        .map(String::from)
+        .unwrap_or_else(|()| path.to_string_lossy().into_owned())
 }

@@ -333,24 +333,12 @@ fn seek_by(direction: SeekDirection, amount: Duration) -> MediaKeyEvent {
 /// so the path is percent-encoded; souvlaki's Windows backend strips
 /// `file://` and opens what is left as a path, so there it must stay raw.
 fn file_cover_url(path: &str) -> String {
-    if cfg!(target_os = "windows") {
-        format!("file://{path}")
+    let encoded = if cfg!(target_os = "windows") {
+        None
     } else {
-        format!("file://{}", percent_encode_path(path))
-    }
-}
-
-fn percent_encode_path(path: &str) -> String {
-    let mut encoded = String::with_capacity(path.len());
-    for byte in path.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
-                encoded.push(byte as char)
-            }
-            _ => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    encoded
+        reqwest::Url::from_file_path(path).ok()
+    };
+    encoded.map_or_else(|| format!("file://{path}"), String::from)
 }
 
 #[cfg(test)]

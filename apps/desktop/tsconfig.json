@@ -5,9 +5,6 @@
     "jsx": "react-jsx",
     "types": ["vite/client", "node"],
     "noEmit": true,
-    "composite": false,
-    "declaration": false,
-    "declarationMap": false,
     "allowImportingTsExtensions": true,
     "paths": {
       "@/*": ["./src/*"]

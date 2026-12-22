@@ -381,7 +381,8 @@ export function MatchReviewDialog(props: {
                   : "bg-secondary text-foreground hover:bg-accent",
               )}
             >
-              Linked ({linkedAll.length} songs · {totalLinkedVersions} versions)
+              Linked ({linkedAll.length} {linkedAll.length === 1 ? "song" : "songs"} ·{" "}
+              {totalLinkedVersions} {totalLinkedVersions === 1 ? "version" : "versions"})
             </button>
           </div>
           {dismissed > 0 && (

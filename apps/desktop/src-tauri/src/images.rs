@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
+use percent_encoding::percent_decode_str;
+use reqwest::{redirect, Url};
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Request, Response, StatusCode};
 
@@ -34,7 +36,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const ALLOWED_HOSTS: [&str; 3] = [".googleusercontent.com", ".ggpht.com", ".ytimg.com"];
 /// The cover YouTube Music draws for a tuned radio, from the seeds named in its
 /// query. It is the one path on `music.youtube.com` the scheme fetches.
-const RADIO_ART: &str = "music.youtube.com/image/radioart?";
+const RADIO_ART_HOST: &str = "music.youtube.com";
+const RADIO_ART_PATH: &str = "/image/radioart";
+const MAX_REDIRECTS: usize = 10;
 /// The cache trims itself back to `TRIM_TO_BYTES` once it passes this.
 const CAP_BYTES: u64 = 100 * 1024 * 1024;
 const TRIM_TO_BYTES: u64 = 90 * 1024 * 1024;
@@ -71,8 +75,17 @@ impl Images {
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(TIMEOUT)
+            .redirect(redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() > MAX_REDIRECTS {
+                    attempt.error("too many redirects")
+                } else if allowed(attempt.url()) {
+                    attempt.follow()
+                } else {
+                    attempt.error("redirected off the image hosts")
+                }
+            }))
             .build()
-            .expect("a client with only timeouts set");
+            .expect("a client with timeouts and a redirect policy");
         let images = Self {
             client,
             dir,
@@ -211,33 +224,26 @@ fn retryable(status: StatusCode) -> bool {
     status != StatusCode::NOT_FOUND && status != StatusCode::GONE
 }
 
-/// The remote URL, if the request names one on an allowed host.
+/// The remote URL, if the request names one on an allowed host. The string is
+/// returned as asked for rather than normalised: the cache names files after it.
 fn target(request: &Request<Vec<u8>>) -> Option<String> {
     let encoded = request.uri().path().trim_start_matches('/');
-    let url = percent_decode(encoded)?;
-    let rest = url.strip_prefix("https://")?;
-    let host = rest.split(['/', '?']).next()?;
-    let allowed = !host.contains(['@', '\\', ':'])
-        && (ALLOWED_HOSTS.iter().any(|suffix| host.ends_with(suffix))
-            || rest.starts_with(RADIO_ART));
-    allowed.then_some(url)
+    let url = percent_decode_str(encoded).decode_utf8().ok()?;
+    allowed(&Url::parse(&url).ok()?).then(|| url.into_owned())
 }
 
-fn percent_decode(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
+/// Checked on the parsed URL, which is what the client connects to. Reading the
+/// host off the string instead can disagree with it.
+fn allowed(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let plain = url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    let radio_art = host == RADIO_ART_HOST && url.path() == RADIO_ART_PATH;
+    plain && (radio_art || ALLOWED_HOSTS.iter().any(|suffix| host.ends_with(suffix)))
 }
 
 /// The same image as WebP.
@@ -530,6 +536,14 @@ mod tests {
             "https%3A%2F%2Fgoogleusercontent.com.evil.test%2Fa",
             "https%3A%2F%2Fmusic.youtube.com%2Fyoutubei%2Fv1%2Fbrowse",
             "https%3A%2F%2Fmusic.youtube.com%2Fimage%2Fradioart.evil",
+            // Hosts that only look right until the URL is parsed.
+            "https%3A%2F%2Fevil.test%23.ytimg.com%2Fa",
+            "https%3A%2F%2F127.0.0.1%23.ytimg.com%2Fa",
+            "https%3A%2F%2Fevil.test%3F.ytimg.com%2Fa",
+            "https%3A%2F%2Fevil.test%5C.ytimg.com%2Fa",
+            "https%3A%2F%2Fi.ytimg.com%40evil.test%2Fa",
+            "https%3A%2F%2Fuser%40i.ytimg.com%2Fa",
+            "https%3A%2F%2Fi.ytimg.com%3A8443%2Fa",
         ] {
             assert_eq!(
                 target(&request(&format!("img://localhost/{url}"))),
@@ -686,6 +700,20 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(fetched.as_deref(), Some(JPEG));
         assert_eq!(served.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn does_not_follow_a_redirect_off_the_image_hosts() {
+        let (elsewhere, reached) = serve(vec![("200 OK", JPEG)]);
+        let redirect = format!("302 Found\r\nLocation: {elsewhere}");
+        let (url, served) = serve(vec![(redirect.leak(), b"")]);
+        let dir = scratch("fetch-redirect");
+        let images = Images::new(dir.join("images"));
+        let fetched = tauri::async_runtime::block_on(images.fetch(&url, 1));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(fetched, None);
+        assert_eq!(served.load(Ordering::SeqCst), 1);
+        assert_eq!(reached.load(Ordering::SeqCst), 0);
     }
 
     #[test]

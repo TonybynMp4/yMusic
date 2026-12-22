@@ -6043,6 +6043,7 @@ dependencies = [
  "lofty",
  "minisign-verify",
  "pbkdf2",
+ "percent-encoding",
  "reqwest 0.12.28",
  "rusqlite",
  "secret-service 6.0.0",

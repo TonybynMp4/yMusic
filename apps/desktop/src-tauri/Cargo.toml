@@ -31,6 +31,7 @@ libmpv2 = "7.0.1"
 lofty = "0.26.0"
 walkdir = "2.5.0"
 sha2 = "0.11"
+percent-encoding = "2.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 thiserror = "2.0.20"
 tauri-plugin-dialog = "2.7.3"

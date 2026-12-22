@@ -7,6 +7,7 @@ import { LIBRARY_VERSION } from "./player-extract.ts";
 import { currentPlayerId } from "./player-script.ts";
 import { connectEngine, extractInWorker, type ExtractorWorker } from "./host.ts";
 import { live, unlessBotChecked } from "./live.ts";
+import { isNotPlayable, needsPremium, NotPlayableError } from "./not-playable.ts";
 import { exposeEngine } from "./worker.ts";
 
 describe("the worker's forwarding", () => {
@@ -24,6 +25,28 @@ describe("the worker's forwarding", () => {
     expect(search).toHaveBeenCalledWith("anything", { signedOut: true, filter: "videos" });
 
     search.mockRestore();
+    port1.close();
+    port2.close();
+  });
+
+  it("keeps the status of a song YouTube refuses", async () => {
+    const reason = "This video is only available to Music Premium members";
+    const resolve = vi
+      .spyOn(YouTubeEngine.prototype, "resolve")
+      .mockRejectedValueOnce(new NotPlayableError("UNPLAYABLE", reason))
+      .mockRejectedValueOnce(new Error(`UNPLAYABLE: ${reason}`));
+    const { port1, port2 } = new MessageChannel();
+    exposeEngine(port1);
+    const engine = connectEngine(port2, globalThis.fetch);
+    const refusal = () => engine.resolve("dQw4w9WgXcQ" as VideoId).catch((error: unknown) => error);
+
+    const refused = await refusal();
+    expect(refused).not.toBeInstanceOf(NotPlayableError);
+    expect(refused).toMatchObject({ status: "UNPLAYABLE", message: `UNPLAYABLE: ${reason}` });
+    expect(needsPremium(refused)).toBe(true);
+    expect(isNotPlayable(await refusal())).toBe(false);
+
+    resolve.mockRestore();
     port1.close();
     port2.close();
   });

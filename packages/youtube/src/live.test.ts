@@ -8,7 +8,8 @@ import { getMix, getRadio, getSongYear } from "./radio.ts";
 import { ratingFrom, type RawNext } from "./rating.ts";
 import { searchMusic, searchSongs } from "./search.ts";
 import { live, unlessBotChecked } from "./live.ts";
-import { NotPlayableError, resolveStream } from "./stream.ts";
+import { NotPlayableError } from "./not-playable.ts";
+import { resolveStream } from "./stream.ts";
 import { getRadioArtist, getRadioChips, getRadioCover } from "./tuned-radio.ts";
 
 // The half the offline tests cannot cover: that InnerTube still answers, and

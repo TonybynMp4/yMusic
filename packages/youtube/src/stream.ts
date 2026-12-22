@@ -8,6 +8,7 @@ import {
 } from "@ymusic/core";
 import type { Innertube } from "youtubei.js";
 
+import { NotPlayableError } from "./not-playable.ts";
 import { PREMIUM_ITAGS } from "./premium.ts";
 
 /**
@@ -31,29 +32,6 @@ export interface RawFormat {
 export interface PlayerResponse {
   playability_status?: { status?: string; reason?: string } | null;
   streaming_data?: { adaptive_formats?: readonly RawFormat[] } | null;
-}
-
-/** Raised when YouTube will not serve the track, with its own words for why. */
-export class NotPlayableError extends Error {
-  constructor(
-    readonly status: string,
-    reason: string | null,
-  ) {
-    super(reason ? `${status}: ${reason}` : status);
-    this.name = "NotPlayableError";
-  }
-}
-
-/**
- * YouTube's refusal of a song only Premium members may play: status
- * `UNPLAYABLE`, reason "This video is only available to Music Premium members".
- */
-export function needsPremium(error: unknown): boolean {
-  return (
-    error instanceof NotPlayableError &&
-    error.status === "UNPLAYABLE" &&
-    /Music Premium/.test(error.message)
-  );
 }
 
 /**

@@ -7,10 +7,13 @@ import { expose, transfer, type Endpoint, type Remote } from "comlink";
 
 import type { FetchLike } from "./client.ts";
 import { YouTubeEngine } from "./engine.ts";
+import { sendPlayabilityStatus } from "./not-playable.ts";
 import type { PlayerScriptSource } from "./player-script.ts";
 import type { BotGuardVm } from "./po-token.ts";
 import { deserializeResponse, serializeRequest } from "./remote-fetch.ts";
 import type { EngineHost, EngineWorkerApi } from "./rpc.ts";
+
+sendPlayabilityStatus();
 
 /** `endpoint` defaults to the worker's own scope; tests pass a `MessagePort`. */
 export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): void {

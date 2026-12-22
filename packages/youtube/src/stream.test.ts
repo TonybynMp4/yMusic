@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type TrackId } from "@ymusic/core";
 
+import { needsPremium, NotPlayableError } from "./not-playable.ts";
 import {
   bestAudioFormat,
   codecFromMimeType,
   expiryFromUrl,
   leaseFrom,
-  needsPremium,
-  NotPlayableError,
   streamUrl,
   type RawFormat,
 } from "./stream.ts";

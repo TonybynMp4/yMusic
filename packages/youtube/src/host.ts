@@ -17,6 +17,7 @@ import type { EngineHost, EngineWorkerApi } from "./rpc.ts";
 
 export type { BotGuardVm, BotGuardChallenge } from "./po-token.ts";
 export type { PlayerScript, PlayerScriptSource } from "./player-script.ts";
+export { isNotPlayable, needsPremium } from "./not-playable.ts";
 export type { NewPlaylist, PlaylistTarget } from "./browse.ts";
 export type { PlaylistDetails, PlaylistItem } from "./edit.ts";
 export type { WatchReport } from "./history.ts";

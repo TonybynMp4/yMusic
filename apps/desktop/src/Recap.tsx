@@ -1,13 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconChevronRight, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
+import type { Thumbnail } from "@ymusic/core";
 import { historyRecap, isTauri, type Recap } from "@ymusic/ipc";
 
-import { Art } from "@/components/Art";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { BrowseActions } from "./Browse.tsx";
+import { useCoverColor } from "./coverColor.ts";
 import {
   formatListens,
   formatMinutes,
@@ -142,6 +143,8 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   );
 }
 
+const NO_ART: readonly Thumbnail[] = [];
+
 /** The top song and artist side by side, then the totals. */
 function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
   const { recap, actions } = props;
@@ -151,6 +154,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
   const artist = recap.topArtists[0];
   const openTop = artist ? openArtist(artist, actions.onOpen) : null;
   const playing = track !== undefined && track.id === actions.currentId && actions.playing;
+  const tint = useCoverColor(track?.thumbnails ?? NO_ART);
 
   return (
     <>
@@ -162,14 +166,23 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
             artist && "@3xl:col-span-8",
           )}
         >
-          {track.thumbnails.length > 0 && (
-            <Art
-              thumbnails={track.thumbnails}
-              width={96}
-              className="absolute inset-0 size-full scale-125 object-cover opacity-35 blur-3xl"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-card/20" />
+          {/*
+            A gradient from the cover's own colour rather than the cover
+            blurred: a blur that large streaks in WebKit. Grain dithers the
+            8-bit steps a gradient this dark and wide would show.
+          */}
+          <div
+            aria-hidden
+            className="absolute inset-0 transition-[background] duration-500"
+            style={
+              tint
+                ? {
+                    background: `radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, ${tint} 40%, var(--card)) 0%, color-mix(in oklab, ${tint} 14%, var(--card)) 45%, var(--card) 85%)`,
+                  }
+                : undefined
+            }
+          />
+          <div aria-hidden className="grain absolute inset-0" />
           <div className="relative flex items-center gap-4 p-4 @md:gap-5">
             <button
               type="button"

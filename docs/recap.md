@@ -56,6 +56,8 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 - The top ten songs, artists and albums, ranked by plays, then by time. Artists with a channel id group by it, and the rest group by name with case ignored. Albums group by album id, or by title and first artist for local files. An artist's picture is the art of their most played song, since the history has no artist images.
   The page is a grid of cards: the top song, which plays from its cover or its Play button, beside the top artist, then the totals, the chart, the top songs beside the top artists, and the top albums. It lays out by its own width through container queries rather than the window's, since the sidebar takes part of it. Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page.
 
+The top song's card glows in its cover's colour from one corner. `coverColor.ts` draws the smallest thumbnail onto an 8 by 8 canvas, averages the pixels weighted by how vivid each is, then lifts the result to a set brightness so a mostly dark cover still shows its hue. The canvas can read the pixels because the `img` scheme answers any origin. A blurred copy of the cover was used before, but WebKit drew it with vertical streaks. A light grain over the gradient hides its 8-bit colour steps.
+
 While a period not read yet loads, the cards turn into skeletons of their shape and the picked chip shows a spinner, once the read has taken 150 ms. Most reads take a few milliseconds, so this rarely shows. A period with nothing heard says so and still shows the chart, whose own timeframe may have plays.
 
 ### The chart

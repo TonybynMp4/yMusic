@@ -56,7 +56,11 @@ The continuation is a youtubei.js closure, which cannot cross from the worker to
 
 While signed in, search prioritizes songs from the account's Liked Music (`LM`) and library (saved songs in `FEmusic_liked_videos` and songs whose album is in `FEmusic_liked_albums`) and marks each row with a subtle badge and tooltip: a filled thumbs-up for songs in Liked Music, a library icon for songs in your library, and an empty aligned slot for neither. Disliked songs are never boosted. Signed out, search leaves YouTube's order alone and hides the badge column.
 
-Search results never wait on the library. `useSearchLibrary` reads the shared Query client caches for library songs, saved albums and `LM`, streaming updates in the background and updating row order and badges as pages arrive. Loaded `LM` tracks sync into `RatingStore` in memory (without writing to `localStorage`) so a liked badge and the song's context menu stay in agreement, while ratings made or confirmed in this session still take precedence.
+Search results never wait on the library. `useSearchLibrary` reads the shared Query client caches for library songs, saved albums and `LM`, which load in the background on the first signed-in search of a run and are kept for the run. Badges update as each page arrives. Loaded `LM` tracks sync into `RatingStore` in memory (see [Liking and disliking](interactions.md#liking-and-disliking)), so a liked badge and the song's menu agree.
+
+Rows do not move while you look at them. Each answer is sorted when it first shows, with whatever of the library has loaded by then, and sorted once more when the whole library is in. After that its order is fixed: liking a song in the results changes its badge but not its place. A large library takes up to half a minute to load, and a row moving four times a second could slide under the pointer just as you click it.
+
+If Liked Music stops short (a page failed), search counts it as loaded with what it has, and the next search resumes it from where it stopped. It does not retry on the search it failed on, which would loop. Signed out, nothing loads and nothing takes a slot in the browse cache.
 
 Only a liked or library song that matches the query moves. YouTube Music pads the lower half of a search page with loosely related songs from the same genre, so boosting every liked song would put unrelated favourites above the real match: searching "Bad Omens - What do you want from me?" once lifted six liked Sleep Token and Bring Me The Horizon songs over it. A song matches when it shares a word of three or more characters with the query, in its title, artists or album, leaving out common words such as "you" and "what". A query word may be the start of a longer one, since the search trails what is typed, and accents and case are ignored. Scripts written without spaces, such as Japanese and Chinese, match as substrings. Songs that do not match keep YouTube's place and still show their badge. The songs YouTube lists under the top result come without artists, so when the top result itself matches (an artist card for "boston manor"), every song under it counts as a match.
 
@@ -65,6 +69,8 @@ To keep YouTube Music's layout intact and avoid hiding an obvious non-library hi
 - The top result card (or top result track) stays first, while the related songs listed under it (`top.tracks`) are ordered liked first, then library, then the rest.
 - Shelves stay in YouTube's cross-kind ranking order; tracks inside the Songs and Videos shelves are stably ordered liked, then library, then YouTube's order.
 - Under a filtered chip, each fetched page is prioritized on its own so scrolling to page 2 never jumps newly loaded matches above the viewport.
+
+`searchLibrary.test.ts` covers the ordering and the query match, `useSearchLibrary.test.tsx` the background loads (resuming a stopped Liked Music, and no refetch after a like), and `Search.test.tsx` the rendered rows: results before the library, one reorder when it is in, none after a like, and no badges signed out.
 
 ## Tests
 

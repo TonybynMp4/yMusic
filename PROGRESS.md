@@ -38,6 +38,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Search, with YouTube Music and local files in one box
 - [x] Search shows videos, albums, playlists and artists, with YouTube Music's chips
 - [x] A search chip loads more results as you scroll
+- [x] Search ranks liked and library songs that match the query first, with a badge on each
 - [x] Stream resolution on `VISIONOS`
 - [x] PO-token fallback on `TV_SIMPLY`, with BotGuard in an isolated frame
 - [x] Sign-in through Google's page, session sealed with a keyring-held key

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import type { PlaylistPage, SearchResults, Track, TrackId } from "@ymusic/core";
+import type { PlaylistPage, SearchResults, Track, TrackId, VideoId } from "@ymusic/core";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { BrowseActions } from "./Browse.tsx";
@@ -83,8 +84,14 @@ function searchState(results: SearchResults): YouTubeSearchState {
   };
 }
 
+/** The harness's `rate`, for rating a song as a row's menu would. */
+let rateSong: ReturnType<typeof useRatings>["rate"] = async () => {};
+
 function Harness({ account, results }: { account: string | null; results: SearchResults }) {
   const ratings = useRatings(account);
+  useEffect(() => {
+    rateSong = ratings.rate;
+  }, [ratings.rate]);
   const interactions: Interactions = {
     signedIn: account !== null,
     play: () => {},
@@ -203,6 +210,31 @@ describe("YouTubeResults library prioritization and indicators", () => {
     // Clear visual indicators with accessible labels for tooltips.
     expect(screen.getAllByLabelText("In Liked Music").length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText("In your library").length).toBe(1);
+  });
+
+  it("keeps the order once the library has loaded, even when a song is liked", async () => {
+    engine.librarySongs.mockResolvedValueOnce({
+      tracks: [track("saved1", "Saved Song")],
+      more: null,
+      sorts: [],
+      sort: null,
+    });
+    engine.playlist.mockResolvedValueOnce({
+      page: playlistPage([track("liked1", "Liked Track")]),
+      more: null,
+    });
+    render(<Harness account="alice" results={sampleResults} />);
+    const songButtons = () =>
+      [...screen.getByText("Songs").closest("section")!.querySelectorAll("button.block")].map(
+        (el) => el.textContent,
+      );
+    await waitFor(() => expect(songButtons()).toEqual(["Liked Track", "Saved Song", "Plain Song"]));
+
+    await act(async () => {
+      await rateSong("plain1" as VideoId, "like");
+    });
+    expect(screen.getAllByLabelText("In Liked Music").length).toBeGreaterThan(1);
+    expect(songButtons()).toEqual(["Liked Track", "Saved Song", "Plain Song"]);
   });
 
   it("shows no badges and keeps raw order while signed out", () => {

@@ -9,6 +9,7 @@ import type { engine as realEngine } from "./engine.ts";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
 import { queryClient } from "./query.ts";
 import { useRatings } from "./useRatings.ts";
+import { playlistStale } from "./useBrowse.ts";
 import { useSearchLibrary } from "./useSearchLibrary.ts";
 
 type Engine = typeof realEngine;
@@ -96,9 +97,10 @@ function renderSearchLibrary(initialAccount: string | null) {
   }
 
   return renderHook(
-    ({ account }: { account: string | null }) => useSearchLibrary(account, currentSync),
+    ({ account, query }: { account: string | null; query: string }) =>
+      useSearchLibrary(account, currentSync, query),
     {
-      initialProps: { account: initialAccount },
+      initialProps: { account: initialAccount, query: "first" },
       wrapper: ({ children }) => <Wrapper account={initialAccount}>{children}</Wrapper>,
     },
   );
@@ -121,7 +123,8 @@ afterEach(cleanup);
 describe("useSearchLibrary", () => {
   it("loads nothing and returns null while signed out", () => {
     const { result } = renderSearchLibrary(null);
-    expect(result.current).toBeNull();
+    expect(result.current.statusOf).toBeNull();
+    expect(result.current.complete).toBe(false);
     expect(engine.librarySongs).not.toHaveBeenCalled();
     expect(engine.libraryCards).not.toHaveBeenCalled();
     expect(engine.playlist).not.toHaveBeenCalled();
@@ -160,14 +163,15 @@ describe("useSearchLibrary", () => {
     const { result } = renderSearchLibrary("alice");
 
     await waitFor(() => {
-      expect(result.current?.(track("lib1"))).toBe("library");
-      expect(result.current?.(track("fromAlbum", "MPREb_saved"))).toBe("library");
-      expect(result.current?.(track("lm1"))).toBe("liked");
+      expect(result.current.statusOf?.(track("lib1"))).toBe("library");
+      expect(result.current.statusOf?.(track("fromAlbum", "MPREb_saved"))).toBe("library");
+      expect(result.current.statusOf?.(track("lm1"))).toBe("liked");
     });
 
     // Second pages have not arrived yet, and search was never blocked.
-    expect(result.current?.(track("lib2"))).toBe("none");
-    expect(result.current?.(track("lm2"))).toBe("none");
+    expect(result.current.complete).toBe(false);
+    expect(result.current.statusOf?.(track("lib2"))).toBe("none");
+    expect(result.current.statusOf?.(track("lm2"))).toBe("none");
 
     act(() => {
       resolveSongsPage2({ tracks: [track("lib2")], itemIds: [null], more: null });
@@ -175,8 +179,9 @@ describe("useSearchLibrary", () => {
     });
 
     await waitFor(() => {
-      expect(result.current?.(track("lib2"))).toBe("library");
-      expect(result.current?.(track("lm2"))).toBe("liked");
+      expect(result.current.statusOf?.(track("lib2"))).toBe("library");
+      expect(result.current.statusOf?.(track("lm2"))).toBe("liked");
+      expect(result.current.complete).toBe(true);
     });
   });
 
@@ -192,9 +197,43 @@ describe("useSearchLibrary", () => {
 
     const { result } = renderSearchLibrary("alice");
     await waitFor(() => {
-      expect(result.current?.(track("fromAlbum", "MPREb_saved"))).toBe("library");
+      expect(result.current.statusOf?.(track("fromAlbum", "MPREb_saved"))).toBe("library");
     });
-    expect(result.current?.(track("other"))).toBe("none");
+    expect(result.current.statusOf?.(track("other"))).toBe("none");
     vi.restoreAllMocks();
+  });
+
+  it("resumes a Liked Music load that stopped short once for each new search", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    engine.playlist.mockResolvedValueOnce({ page: playlistPage([track("lm1")]), more: "lm-2" });
+    engine.playlistMore.mockRejectedValueOnce(new Error("offline"));
+
+    const { result, rerender } = renderSearchLibrary("alice");
+    await waitFor(() => expect(engine.playlistMore).toHaveBeenCalledTimes(1));
+    // Stopped short: nothing more is coming, so search counts the library as loaded.
+    await waitFor(() => expect(result.current.complete).toBe(true));
+    expect(result.current.statusOf?.(track("lm1"))).toBe("liked");
+
+    engine.playlistMore.mockResolvedValueOnce({
+      tracks: [track("lm2")],
+      itemIds: [null],
+      more: null,
+    });
+    rerender({ account: "alice", query: "second" });
+    await waitFor(() => expect(result.current.statusOf?.(track("lm2"))).toBe("liked"));
+    expect(engine.playlistMore).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
+  it("does not download Liked Music again when a like marks it out of date", async () => {
+    engine.playlist.mockResolvedValue({ page: playlistPage([track("lm1")]), more: null });
+    const { result } = renderSearchLibrary("alice");
+    await waitFor(() => expect(result.current.complete).toBe(true));
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+
+    act(() => playlistStale("LM"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+    expect(result.current.statusOf?.(track("lm1"))).toBe("liked");
   });
 });

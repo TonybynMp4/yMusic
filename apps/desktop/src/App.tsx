@@ -40,7 +40,7 @@ import { TitleBar } from "./TitleBar.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
 import { useAccount } from "./useAccount.ts";
-import { forgetPage, playlistChanged, viewKey, type View } from "./useBrowse.ts";
+import { forgetPage, playlistChanged, playlistStale, viewKey, type View } from "./useBrowse.ts";
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
@@ -221,9 +221,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
         if (value === "like") notify("Saved to Liked Music");
         else if (before === "like") notify("Removed from Liked Music");
         // A liked song is a saved one, so the library's Songs chip and Liked Music change too.
+        // Liked Music is only marked out of date: the ratings already show the change, and
+        // fetching it again now would download all of it for each like.
         if (value === "like" || before === "like") {
           forgetSaved("songs");
-          playlistChanged(LIKED_MUSIC);
+          playlistStale(LIKED_MUSIC);
         }
       })
       .catch((error: unknown) => notify(errorMessage(error)));

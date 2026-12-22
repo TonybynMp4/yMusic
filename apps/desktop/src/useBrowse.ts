@@ -3,6 +3,7 @@ import {
   hashKey,
   QueryObserver,
   queryOptions,
+  skipToken,
   useQuery,
   type Query,
   type QueryKey,
@@ -433,19 +434,46 @@ const pending: Snapshot = {
 
 const EMPTY_TRACKS: readonly Track[] = [];
 
+/** Where `usePlaylistTracks` points while it has no playlist: outside "browse", so it takes no slot there. */
+const NO_PLAYLIST = ["no-playlist"] as const;
+
+export interface PlaylistTracks {
+  /** Every track so far, or empty while nothing has arrived. */
+  tracks: readonly Track[];
+  /** Whether the whole playlist has arrived: no page is loading and none is left. */
+  complete: boolean;
+  /** Fetches the rest of a playlist that stopped short, or null when none did. */
+  resume: (() => void) | null;
+}
+
 /**
- * The tracks of a playlist as they stream in, or empty while `id` is null or
- * nothing has arrived yet. Shares the browse cache with `useBrowse`, so opening
- * the playlist reuses what arrived here and vice versa.
+ * A playlist's tracks as they stream in, for reading it without showing its
+ * page. Shares the browse cache with `useBrowse`, so opening the playlist
+ * reuses what arrived here and vice versa. Unlike its page, a copy marked out
+ * of date is not fetched again when this mounts: the page does that when it
+ * next opens.
  */
-export function usePlaylistTracks(id: string | null): readonly Track[] {
+export function usePlaylistTracks(id: string | null): PlaylistTracks {
   const route: Route | null = id === null ? null : { kind: "playlist", id };
   if (route !== null) touch(route);
-  const { data } = useQuery({
-    ...browseOptions(route ?? { kind: "playlist", id: "" }),
-    enabled: route !== null,
+  const { data, status, fetchStatus } = useQuery<Loaded, Error, Loaded, QueryKey>({
+    queryKey: route === null ? NO_PLAYLIST : keyOf(route),
+    queryFn: route === null ? skipToken : () => load(route),
+    // As `browseOptions`: dropped by `capQueries`, not by time.
+    gcTime: Infinity,
+    refetchOnMount: false,
   });
-  return data?.page.kind === "playlist" ? data.page.page.tracks : EMPTY_TRACKS;
+  return useMemo(() => {
+    const tracks = data?.page.kind === "playlist" ? data.page.page.tracks : EMPTY_TRACKS;
+    const idle = fetchStatus === "idle";
+    const stopped = id !== null && idle && (data?.more != null || status === "error");
+    return {
+      tracks,
+      complete:
+        id !== null && idle && data !== undefined && data.more === null && status !== "error",
+      resume: stopped ? () => retry({ kind: "playlist", id }) : null,
+    };
+  }, [id, data, status, fetchStatus]);
 }
 
 export function useBrowse(route: Route): BrowseState {
@@ -529,10 +557,14 @@ export function patchPage(route: Route, patch: (page: Page) => Page): void {
  * here out of step. The copy shows until the new one is in.
  */
 export function refreshPage(route: Route): void {
+  markStale(route, "active");
+}
+
+function markStale(route: Route, refetchType: "active" | "none"): void {
   const key = keyOf(route);
   // A playlist that stopped short reloads rather than resuming.
   queryClient.setQueryData<Loaded>(key, (loaded) => loaded && { ...loaded, more: null });
-  void queryClient.invalidateQueries({ queryKey: key, exact: true });
+  void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType });
 }
 
 /**
@@ -544,6 +576,17 @@ export function refreshPage(route: Route): void {
 export function playlistChanged(id: string): void {
   const bare = id.startsWith("VL") ? id.slice(2) : id;
   for (const key of [bare, `VL${bare}`]) refreshPage({ kind: "playlist", id: key });
+}
+
+/**
+ * Marks a playlist's copy out of date without fetching it now: its page
+ * fetches it again the next time it opens. For Liked Music after a like,
+ * whose change the ratings already show, so search (which keeps Liked Music
+ * loaded) does not download it all again for each like.
+ */
+export function playlistStale(id: string): void {
+  const bare = id.startsWith("VL") ? id.slice(2) : id;
+  for (const key of [bare, `VL${bare}`]) markStale({ kind: "playlist", id: key }, "none");
 }
 
 /** Drops a page that no longer exists, such as a playlist just deleted. */

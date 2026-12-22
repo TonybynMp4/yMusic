@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
-import type { SearchFilter, SearchResults, Track, VideoId } from "@ymusic/core";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { SearchFilter, SearchResults, Track } from "@ymusic/core";
 
 import { Chip } from "@/components/Chip";
 import { Button } from "@/components/ui/button";
@@ -10,11 +10,17 @@ import {
   combineSearchPages,
   prioritizeResults,
   searchMatcher,
-  type SongLibraryStatus,
+  type SongStatusOf,
 } from "./searchLibrary.ts";
 import { TrackList } from "./TrackList.tsx";
-import { useSearchLibrary } from "./useSearchLibrary.ts";
+import { useSearchLibrary, type SyncLiked } from "./useSearchLibrary.ts";
 import type { YouTubeSearchState } from "./useYouTubeSearch.ts";
+
+/** An answer's order as first shown, and whether the library had finished loading by then. */
+interface Frozen {
+  results: SearchResults;
+  complete: boolean;
+}
 
 /** Each chip's label, and the title of its shelf. */
 const LABELS: Record<SearchFilter, string> = {
@@ -63,18 +69,36 @@ export function YouTubeResults({
   actions: BrowseActions;
   /** The signed-in account's name, or null while signed out. */
   account: string | null;
-  syncLiked: (videoIds: Iterable<VideoId>) => void;
+  syncLiked: SyncLiked;
 }) {
   const { filter, pages, query, results: rawResults } = youtube;
-  const statusOf = useSearchLibrary(account, syncLiked);
+  const { statusOf, complete } = useSearchLibrary(account, syncLiked, query);
   const matches = useMemo(() => searchMatcher(query), [query]);
+  // Each answer's order as first shown, for this account.
+  const [kept, setKept] = useState(() => ({
+    account,
+    frozen: new WeakMap<SearchResults, Frozen>(),
+  }));
+  if (kept.account !== account) setKept({ account, frozen: new WeakMap() });
+  const { frozen } = kept;
   const results = useMemo(() => {
     if (pages.length === 0) return null;
     if (statusOf === null) return rawResults;
     // Prioritize each page on its own so loading page 2+ on a scrolled chip
     // never jumps new matches above the viewport.
-    return combineSearchPages(pages.map((page) => prioritizeResults(page, statusOf, matches)));
-  }, [pages, rawResults, statusOf, matches]);
+    return combineSearchPages(
+      pages.map((page) => {
+        // An answer keeps the order it first showed in, so a row never moves
+        // under the pointer as the library streams in or a song is liked. It
+        // is sorted once more when the library finishes loading.
+        const before = frozen.get(page);
+        if (before && (before.complete || !complete)) return before.results;
+        const sorted = prioritizeResults(page, statusOf, matches);
+        frozen.set(page, { results: sorted, complete });
+        return sorted;
+      }),
+    );
+  }, [pages, rawResults, statusOf, matches, complete, frozen]);
   if (results === null) return youtube.loading ? <Loading /> : null;
   const libraryStatus = statusOf ?? undefined;
   return filter === null ? (
@@ -100,7 +124,7 @@ function Everything({
 }: {
   results: SearchResults;
   actions: BrowseActions;
-  libraryStatus: ((track: Track) => SongLibraryStatus) | undefined;
+  libraryStatus: SongStatusOf | undefined;
   onFilter: (filter: SearchFilter) => void;
 }) {
   return (
@@ -146,7 +170,7 @@ function TopResult({
 }: {
   top: NonNullable<SearchResults["top"]>;
   actions: BrowseActions;
-  libraryStatus: ((track: Track) => SongLibraryStatus) | undefined;
+  libraryStatus: SongStatusOf | undefined;
 }) {
   const { item } = top;
   return (
@@ -185,7 +209,7 @@ function Filtered({
   results: SearchResults;
   filter: SearchFilter;
   actions: BrowseActions;
-  libraryStatus: ((track: Track) => SongLibraryStatus) | undefined;
+  libraryStatus: SongStatusOf | undefined;
 }) {
   const shelf = results.shelves.find((s) => s.filter === filter);
   if (!shelf) return null;
@@ -241,7 +265,7 @@ function Tracks({
 }: {
   tracks: Track[];
   actions: BrowseActions;
-  libraryStatus: ((track: Track) => SongLibraryStatus) | undefined;
+  libraryStatus: SongStatusOf | undefined;
 }) {
   return (
     <TrackList

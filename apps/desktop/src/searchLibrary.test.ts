@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { BrowseCard, SearchResults, Track, TrackId, VideoId } from "@ymusic/core";
-import type { Rating } from "@ymusic/youtube/host";
 
 import {
   combineSearchPages,
@@ -195,17 +194,6 @@ describe("prioritizeResults", () => {
       "yt:l1",
       "yt:p2a",
     ]);
-  });
-
-  it("does not mutate the original rating lookup", () => {
-    const rating: Rating = "none";
-    expect(
-      songLibraryStatus(track("yt:x"), {
-        libraryVideoIds: new Set(),
-        savedAlbumIds: new Set(),
-        ratingOf: () => rating,
-      }),
-    ).toBe("none");
   });
 });
 

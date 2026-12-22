@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { formatDuration } from "./format.ts";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
 import { useScrollParent } from "./scroll.ts";
-import type { SongLibraryStatus } from "./searchLibrary.ts";
+import type { SongLibraryStatus, SongStatusOf } from "./searchLibrary.ts";
 import { SongLibraryBadge } from "./SongLibraryBadge.tsx";
 import type { Route } from "./useBrowse.ts";
 import { UnavailableBadge } from "./UnavailableBadge.tsx";
@@ -34,7 +34,7 @@ interface Props {
   /** Leave the album out of the byline, as on the album's own page. */
   hideAlbum?: boolean;
   /** Signed-in library status per row, when a list shows liked/library badges. */
-  libraryStatus?: ((track: Track) => SongLibraryStatus) | undefined;
+  libraryStatus?: SongStatusOf | undefined;
   /** Set on your own playlist: rows can be removed, and reordered by dragging. */
   editing?:
     | { onRemove: (index: number) => void; onMove: (from: number, to: number) => void }

@@ -40,6 +40,8 @@ export function useAccount(): AccountState {
   const expiries = useRef(0);
   // The cookie the engine has, which is the one an expiry is about.
   const current = useRef<string | null>(null);
+  // The last account signed in, so another one signing in drops its Liked Music.
+  const lastName = useRef<string | null>(null);
 
   const adopt = useCallback(async (cookie: string | null) => {
     const expiry = expiries.current;
@@ -53,10 +55,13 @@ export function useAccount(): AccountState {
       throw e;
     }
     if (expiries.current !== expiry) return;
-    setAccount((previous) => {
-      if (previous?.name !== summary?.name) forgetPage({ kind: "playlist", id: LIKED_MUSIC });
-      return summary;
-    });
+    if (summary !== null) {
+      if (lastName.current !== null && lastName.current !== summary.name) {
+        forgetPage({ kind: "playlist", id: LIKED_MUSIC });
+      }
+      lastName.current = summary.name;
+    }
+    setAccount(summary);
     setError(null);
   }, []);
 

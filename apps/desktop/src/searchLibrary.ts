@@ -4,6 +4,9 @@ import type { Rating } from "@ymusic/youtube/host";
 /** Whether a YouTube track is liked, saved in the library, or neither. */
 export type SongLibraryStatus = "liked" | "library" | "none";
 
+/** Classifies a song row as liked, in the library, or neither. */
+export type SongStatusOf = (track: Track) => SongLibraryStatus;
+
 export interface LibraryMembership {
   /** Video ids loaded from Library > Songs (`FEmusic_liked_videos`). */
   libraryVideoIds: ReadonlySet<VideoId>;
@@ -153,7 +156,7 @@ export function searchRelevance(query: string): (track: Track) => boolean {
  */
 export function prioritizeTracks(
   tracks: readonly Track[],
-  statusOf: (track: Track) => SongLibraryStatus,
+  statusOf: SongStatusOf,
   isRelevant: (track: Track) => boolean,
 ): Track[] {
   if (tracks.length <= 1) return [...tracks];
@@ -176,7 +179,7 @@ export function prioritizeTracks(
  */
 export function prioritizeResults(
   results: SearchResults,
-  statusOf: (track: Track) => SongLibraryStatus,
+  statusOf: SongStatusOf,
   matches: (text: string) => boolean,
 ): SearchResults {
   const isRelevant = (track: Track) => matches(trackText(track));

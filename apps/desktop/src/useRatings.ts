@@ -61,6 +61,10 @@ export class RatingStore {
   readonly #liked = new Set<VideoId>();
   /** Songs confirmed unrated in this session, so a stale `LM` snapshot does not re-like them. */
   readonly #cleared = new Set<VideoId>();
+  /** Songs liked or answered as liked in this session, which a Liked Music snapshot can't overrule. */
+  readonly #likedNow = new Set<VideoId>();
+  /** Whether `#liked` holds all of Liked Music, so a stored like missing from it is out of date. */
+  #likedComplete = false;
   readonly #given = new Map<VideoId, Given>();
   /** Counts ratings given and settled, to order them against answers. */
   #clock = 0;
@@ -85,9 +89,16 @@ export class RatingStore {
     const ratings = this.#ratings;
     const given = this.#given;
     const liked = this.#liked;
+    const likedNow = this.#likedNow;
+    const complete = this.#likedComplete;
     return (videoId) => {
       if (ratings === null) return null;
       const known = ratings.get(videoId);
+      // A like stored in an earlier run, missing from all of Liked Music, was
+      // taken back elsewhere since.
+      if (known === "like" && complete && !liked.has(videoId) && !likedNow.has(videoId)) {
+        return "none";
+      }
       if (known !== undefined) return known;
       if (given.has(videoId)) return "none";
       return liked.has(videoId) ? "like" : "none";
@@ -125,6 +136,8 @@ export class RatingStore {
     const hadLiked = this.#liked.has(videoId);
     // Most songs are unrated: nothing to move or save.
     if (stored === "none" && rating === "none" && !hadLiked) return;
+    if (rating === "like") this.#likedNow.add(videoId);
+    else this.#likedNow.delete(videoId);
     if (rating === "like") {
       this.#cleared.delete(videoId);
     } else {
@@ -150,15 +163,19 @@ export class RatingStore {
   /**
    * Records the songs currently loaded from Liked Music (`LM`), without
    * writing them to localStorage. Ratings set or confirmed unrated in this
-   * session still take precedence.
+   * session still take precedence. With `complete`, these are all of Liked
+   * Music, so a like stored in an earlier run that is missing from them reads
+   * as unrated.
    */
-  syncLiked = (videoIds: Iterable<VideoId>): void => {
+  syncLiked = (videoIds: Iterable<VideoId>, complete = false): void => {
     if (this.account === null || this.#ratings === null || this.#retired) return;
     const next = new Set<VideoId>();
     for (const id of videoIds) {
       if (!this.#cleared.has(id) && !this.#given.has(id)) next.add(id);
     }
-    if (next.size === this.#liked.size) {
+    if (complete !== this.#likedComplete) {
+      this.#likedComplete = complete;
+    } else if (next.size === this.#liked.size) {
       let same = true;
       for (const id of next) {
         if (!this.#liked.has(id)) {

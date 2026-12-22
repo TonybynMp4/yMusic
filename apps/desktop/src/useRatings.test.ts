@@ -119,4 +119,26 @@ describe("useRatings", () => {
     });
     expect(result.current.ratingOf(song)).toBe("like");
   });
+
+  it("reads a like stored in an earlier run as unrated once all of Liked Music lacks it", () => {
+    const fresh = "fresh000001" as VideoId;
+    localStorage.setItem(
+      "ymusic.ratings",
+      JSON.stringify({ account: "a", ratings: [[song, "like"]] }),
+    );
+    const { result } = render("a");
+    expect(result.current.ratingOf(song)).toBe("like");
+
+    // Partly loaded: the song may still be on a later page.
+    act(() => result.current.syncLiked([], false));
+    expect(result.current.ratingOf(song)).toBe("like");
+
+    act(() => result.current.syncLiked([], true));
+    expect(result.current.ratingOf(song)).toBe("none");
+
+    // A like answered in this session stands, whatever the snapshot says.
+    act(() => result.current.learn(fresh, "like"));
+    act(() => result.current.syncLiked([], true));
+    expect(result.current.ratingOf(fresh)).toBe("like");
+  });
 });

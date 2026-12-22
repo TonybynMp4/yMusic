@@ -76,10 +76,11 @@ export function FullPlayer({
 
   // Escape collapses, because a view that covers everything needs a way out
   // from the keyboard. Back in the top bar and the player bar's arrow are the
-  // ones for the mouse, as in YouTube Music.
+  // ones for the mouse, as in YouTube Music. An Escape something else took,
+  // such as a dragged queue row going back, is not for the player.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCollapse();
+      if (event.key === "Escape" && !event.defaultPrevented) onCollapse();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

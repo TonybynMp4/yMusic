@@ -25,6 +25,11 @@ export function isNotPlayable(error: unknown): error is NotPlayableError {
   return error instanceof Error && error.name === "NotPlayableError" && "status" in error;
 }
 
+/** YouTube's "this video does not exist": no client will do better. */
+export function isGone(error: unknown): boolean {
+  return isNotPlayable(error) && error.status === "ERROR";
+}
+
 /**
  * YouTube's refusal of a song only Premium members may play: status
  * `UNPLAYABLE`, reason "This video is only available to Music Premium members".
@@ -48,11 +53,10 @@ export function sendPlayabilityStatus(): void {
     serialize(value) {
       const [sent, transfer] = thrown.serialize(value);
       const error = (value as { value: unknown }).value;
-      if (isNotPlayable(error))
-        (sent as { value: object }).value = {
-          ...(sent as { value: object }).value,
-          status: error.status,
-        };
+      if (isNotPlayable(error)) {
+        // Comlink builds this object for each error, so it can be added to.
+        Object.assign((sent as { value: object }).value, { status: error.status });
+      }
       return [sent, transfer];
     },
   });

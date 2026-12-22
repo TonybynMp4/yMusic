@@ -1,6 +1,6 @@
 import type { TrackId } from "@ymusic/core";
 import { MissingTrackError } from "@ymusic/ipc";
-import { isNotPlayable, needsPremium } from "@ymusic/youtube/host";
+import { isGone, needsPremium } from "@ymusic/youtube/host";
 
 import { errorMessage } from "./errors.ts";
 
@@ -32,7 +32,7 @@ export interface PlaybackFailure {
  */
 export function classifyFailure(error: unknown, online = true): FailureKind {
   if (error instanceof MissingTrackError) return "missing";
-  if (isNotPlayable(error) && error.status === "ERROR") return "unavailable";
+  if (isGone(error)) return "unavailable";
   if (needsPremium(error)) return "premium";
   if (
     !online ||

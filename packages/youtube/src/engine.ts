@@ -63,7 +63,7 @@ import {
   type Play,
   type WatchReport,
 } from "./history.ts";
-import { isNotPlayable, needsPremium } from "./not-playable.ts";
+import { isGone, needsPremium } from "./not-playable.ts";
 import { inProcessPlayerScript, LIBRARY_VERSION } from "./player-extract.ts";
 import { currentPlayerId, type PlayerScript, type PlayerScriptSource } from "./player-script.ts";
 import { type BotGuardVm, PoTokenMinter } from "./po-token.ts";
@@ -753,11 +753,6 @@ export function degradedReason(lease: StreamLease, premium: boolean): string {
     : `${codec} (itag ${lease.itag})`;
   const best = premium ? "Premium's 256 kbps" : "160 kbps Opus";
   return `Playing at ${playing} instead of ${best}. YouTube Music's web player would not play this song, so it came through another client.`;
-}
-
-/** YouTube's "this video does not exist": no client will do better. */
-function isGone(error: unknown): boolean {
-  return isNotPlayable(error) && error.status === "ERROR";
 }
 
 function describe(error: unknown): string {

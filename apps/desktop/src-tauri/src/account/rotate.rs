@@ -13,9 +13,13 @@
 //! (`accounts.google.com/RotateCookies`, which clients of Google's other web
 //! apps use, answers a youtube.com session with 401.)
 
-use std::{sync::OnceLock, time::Duration};
+use std::{
+    sync::OnceLock,
+    time::{Duration, SystemTime},
+};
 
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
+use tauri::webview::Cookie;
 
 const URL: &str = "https://accounts.youtube.com/RotateCookies";
 const BODY: &str = r#"[000,"-0000000000000000000"]"#;
@@ -34,23 +38,20 @@ pub async fn rotate(cookie: &str) -> Result<Option<String>, String> {
         .send()
         .await
         .map_err(|error| format!("could not rotate the session: {error}"))?;
-    let set: Vec<SetCookie> = response
+    let set: Vec<Cookie> = response
         .headers()
         .get_all(SET_COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
-        .filter_map(SetCookie::parse)
+        .filter_map(|header| Cookie::parse(header).ok())
         .collect();
     // Names and domains only: `describe` never includes a value.
     tracing::info!(
         status = response.status().as_u16(),
         "rotating the session: set {}",
-        set.iter()
-            .map(SetCookie::describe)
-            .collect::<Vec<_>>()
-            .join(" ")
+        set.iter().map(describe).collect::<Vec<_>>().join(" ")
     );
-    if !set.iter().any(|c| c.name == ROTATED && c.value.is_some()) {
+    if !set.iter().any(|c| c.name() == ROTATED && !deletes(c)) {
         return Ok(None);
     }
     Ok(Some(merge(cookie, &set)))
@@ -69,61 +70,39 @@ fn client() -> &'static reqwest::Client {
     })
 }
 
-#[derive(Debug, PartialEq)]
-struct SetCookie {
-    name: String,
-    domain: Option<String>,
-    /// None when the header deletes the cookie.
-    value: Option<String>,
+/// Whether a `Set-Cookie` header deletes the cookie: no value, or a lifetime
+/// already over. `Max-Age` wins over `Expires` when a header has both.
+fn deletes(cookie: &Cookie) -> bool {
+    if cookie.value().is_empty() {
+        return true;
+    }
+    if let Some(age) = cookie.max_age() {
+        return !age.is_positive();
+    }
+    cookie
+        .expires_datetime()
+        .is_some_and(|expires| SystemTime::from(expires) <= SystemTime::now())
 }
 
-impl SetCookie {
-    fn parse(header: &str) -> Option<Self> {
-        let mut parts = header.split(';');
-        let (name, value) = parts.next()?.trim().split_once('=')?;
-        let mut domain = None;
-        let mut deleted = value.is_empty();
-        for attribute in parts {
-            let attribute = attribute.trim();
-            let (key, val) = attribute.split_once('=').unwrap_or((attribute, ""));
-            match key.to_ascii_lowercase().as_str() {
-                "domain" => domain = Some(val.to_string()),
-                "max-age" => deleted |= val.trim().parse::<i64>().is_ok_and(|age| age <= 0),
-                "expires" => deleted |= val.contains("1970"),
-                _ => {}
-            }
-        }
-        Some(Self {
-            name: name.to_string(),
-            domain,
-            value: (!deleted).then(|| value.to_string()),
-        })
-    }
-
-    fn describe(&self) -> String {
-        let domain = self.domain.as_deref().unwrap_or("host");
-        let deleted = if self.value.is_none() {
-            " (deleted)"
-        } else {
-            ""
-        };
-        format!("{}@{domain}{deleted}", self.name)
-    }
+fn describe(cookie: &Cookie) -> String {
+    let domain = cookie.domain().unwrap_or("host");
+    let deleted = if deletes(cookie) { " (deleted)" } else { "" };
+    format!("{}@{domain}{deleted}", cookie.name())
 }
 
 /// Replaces the cookies the answer set and appends new ones. Deletions are
 /// left alone: dropping a cookie from the session is not worth the risk.
-fn merge(cookie: &str, set: &[SetCookie]) -> String {
+fn merge(cookie: &str, set: &[Cookie]) -> String {
     let mut jar: Vec<(String, String)> = cookie
         .split(';')
         .filter_map(|pair| pair.trim().split_once('='))
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect();
-    for SetCookie { name, value, .. } in set {
-        let Some(value) = value else { continue };
-        match jar.iter_mut().find(|(existing, _)| existing == name) {
-            Some(entry) => entry.1 = value.clone(),
-            None => jar.push((name.clone(), value.clone())),
+    for fresh in set.iter().filter(|cookie| !deletes(cookie)) {
+        let value = fresh.value().to_string();
+        match jar.iter_mut().find(|(name, _)| name == fresh.name()) {
+            Some(entry) => entry.1 = value,
+            None => jar.push((fresh.name().to_string(), value)),
         }
     }
     jar.iter()
@@ -136,28 +115,50 @@ fn merge(cookie: &str, set: &[SetCookie]) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn reads_a_set_cookie_header() {
-        let set = SetCookie::parse(
-            "__Secure-1PSIDTS=new; Domain=.youtube.com; Path=/; Secure; HttpOnly; Max-Age=31536000",
-        );
-        insta::assert_debug_snapshot!(set);
+    fn set(header: &str) -> Cookie<'_> {
+        Cookie::parse(header).unwrap()
     }
 
     #[test]
-    fn a_past_expiry_is_a_deletion() {
-        insta::assert_debug_snapshot!([
-            SetCookie::parse("SIDCC=; Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
-            SetCookie::parse("SIDCC=x; Max-Age=0"),
-        ]);
+    fn describes_a_cookie_by_name_and_domain() {
+        let cookie = set(
+            "__Secure-1PSIDTS=new; Domain=.youtube.com; Path=/; Secure; HttpOnly; Max-Age=31536000",
+        );
+        assert_eq!(describe(&cookie), "__Secure-1PSIDTS@youtube.com");
+        assert_eq!(describe(&set("SIDCC=x; Max-Age=0")), "SIDCC@host (deleted)");
+    }
+
+    #[test]
+    fn a_lifetime_already_over_is_a_deletion() {
+        for header in [
+            "SIDCC=",
+            "SIDCC=x; Max-Age=0",
+            "SIDCC=x; Max-Age=-1",
+            "SIDCC=x; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+            // How Google expires a session's cookies.
+            "SID=EXPIRED; Expires=Mon, 01-Jan-1990 00:00:00 GMT",
+            "SIDCC=x; Expires=Wed, 01 Jan 2025 00:00:00 GMT",
+            "SIDCC=x; Max-Age=0; Expires=Fri, 31 Dec 9999 23:59:59 GMT",
+        ] {
+            assert!(deletes(&set(header)), "{header}");
+        }
+        for header in [
+            "SIDCC=x",
+            "SIDCC=x; Max-Age=60",
+            "SIDCC=x; Expires=Fri, 31 Dec 9999 23:59:59 GMT",
+            "SIDCC=x; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+            "SIDCC=1970; Path=/",
+        ] {
+            assert!(!deletes(&set(header)), "{header}");
+        }
     }
 
     #[test]
     fn merging_replaces_and_appends_but_never_deletes() {
         let set = [
-            SetCookie::parse("__Secure-1PSIDTS=new").unwrap(),
-            SetCookie::parse("SIDCC=fresh").unwrap(),
-            SetCookie::parse("SID=; Max-Age=0").unwrap(),
+            set("__Secure-1PSIDTS=new"),
+            set("SIDCC=fresh"),
+            set("SID=EXPIRED; Expires=Mon, 01-Jan-1990 00:00:00 GMT"),
         ];
         assert_eq!(
             merge("SID=a; __Secure-1PSIDTS=old", &set),

@@ -42,6 +42,8 @@ import {
   type PlaylistTarget,
 } from "./browse.ts";
 import {
+  addActions,
+  addedFrom,
   coverAction,
   coverOf,
   deletePlaylist,
@@ -51,6 +53,7 @@ import {
   removeActions,
   removeCoverAction,
   uploadCover,
+  type AddedToPlaylist,
   type PlaylistDetails,
   type PlaylistItem,
 } from "./edit.ts";
@@ -294,9 +297,10 @@ export class YouTubeEngine {
     return createPlaylist(await this.#signedIn(), playlist, videoIds);
   }
 
-  async addToPlaylist(playlistId: string, videoIds: VideoId[]): Promise<void> {
-    if (videoIds.length === 0) return;
-    await (await this.#signedIn()).playlist.addVideos(playlistId, videoIds);
+  /** Adds songs, even ones already there, as "Add anyway" does. */
+  async addToPlaylist(playlistId: string, videoIds: VideoId[]): Promise<AddedToPlaylist> {
+    const response = await editPlaylist(await this.#signedIn(), playlistId, addActions(videoIds));
+    return addedFrom(response, videoIds.length);
   }
 
   /** Renames one of your playlists, or changes its description or who can see it. */

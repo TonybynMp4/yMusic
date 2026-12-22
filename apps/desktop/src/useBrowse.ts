@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   hashKey,
   QueryObserver,
@@ -192,8 +192,13 @@ async function loadPlaylist(id: string): Promise<Loaded> {
   const before = queryClient.getQueryData<Loaded>(key);
   if (before?.page.kind !== "playlist") return stream(id, live, await firstPage(id), null);
   if (before.more !== null) return resume(id, live, before.page.page, before.more);
-  return stream(id, live, await playlistStart(id), before.page.page);
+  const checked = differing.get(id);
+  differing.delete(id);
+  return stream(id, live, checked ?? (await playlistStart(id)), before.page.page);
 }
+
+/** First pages `checkPlaylist` found to differ from the copy here, for the reload it starts. */
+const differing = new Map<string, FirstPage>();
 
 const FIRST_PAGE_RETRY_MS = 500;
 
@@ -305,8 +310,8 @@ const PUBLISH_EVERY_MS = 250;
  * playlist is browsable at once and complete in the end. The rows arrive
  * through `setQueryData` while the query is still fetching, and the query
  * settles once every row is in, or with the handle of a page that failed.
- * Each showing keeps the page as it stands apart from its rows, so an edit
- * made meanwhile (a rename, say) is kept. `live` turns false when a newer
+ * A reload takes the title, cover and the rest of the header from YouTube too,
+ * apart from what was edited meanwhile (a rename, say), which is kept. `live` turns false when a newer
  * fetch takes over, which stops this one.
  *
  * `held` are the rows already on screen when reloading, kept there until as
@@ -317,7 +322,7 @@ async function stream(
   id: string,
   live: () => boolean,
   first: FirstPage,
-  held: Rows | null,
+  held: PlaylistPage | null,
 ): Promise<Loaded> {
   const key = keyOf({ kind: "playlist", id });
 
@@ -330,7 +335,8 @@ async function stream(
   const caughtUp = () => held === null || tracks.length >= held.tracks.length;
   const loaded = (rows: Rows, more: string | null): Loaded => {
     const current = queryClient.getQueryData<Loaded>(key);
-    const base = current?.page.kind === "playlist" ? current.page.page : header;
+    const shown = current?.page.kind === "playlist" ? current.page.page : header;
+    const base = held === null ? shown : withHeader(shown, held, header);
     return {
       page: {
         kind: "playlist",
@@ -376,6 +382,23 @@ async function stream(
   clearTimeout(timer);
   // Complete: the playlist may have shrunk since the rows held were shown.
   return loaded({ tracks, itemIds }, null);
+}
+
+/**
+ * `shown` with what `fetched` says of the playlist itself, its rows aside. A
+ * part that no longer reads as in `before`, the copy the fetch started from,
+ * was edited since and stays.
+ */
+function withHeader(
+  shown: PlaylistPage,
+  before: PlaylistPage,
+  fetched: PlaylistPage,
+): PlaylistPage {
+  const { tracks, itemIds } = shown;
+  const edited = Object.entries(shown).filter(
+    ([part, value]) => value !== before[part as keyof PlaylistPage],
+  );
+  return { ...fetched, ...Object.fromEntries(edited), tracks, itemIds };
 }
 
 /** The engine's answer for a continuation it no longer holds (`playlistMore`). */
@@ -523,6 +546,86 @@ export function refreshPage(route: Route): void {
   // A playlist that stopped short reloads rather than resuming.
   queryClient.setQueryData<Loaded>(key, (loaded) => loaded && { ...loaded, more: null });
   void queryClient.invalidateQueries({ queryKey: key, exact: true });
+}
+
+/**
+ * How old a playlist's copy gets before opening it looks for changes. An edit
+ * made here counts as fresh, and for a few seconds after one YouTube can still
+ * answer with the playlist from before it.
+ */
+const CHECK_AFTER_MS = 30_000;
+
+/** The playlists `checkPlaylist` is asking about. */
+const checking = new Set<string>();
+
+/**
+ * Looks for changes made to a playlist elsewhere, such as on a phone, by
+ * fetching its first page alone. The same rows and song count leave the copy
+ * here as it is, with the title, cover and so on brought up to date. Anything
+ * else reloads the playlist, starting from the page just fetched. Reordering
+ * songs past the first page goes unseen until Refresh.
+ *
+ * Done beside the query rather than as a refetch of it, which would hold off
+ * moving and removing rows on every visit and show a failed check as an error.
+ */
+export async function checkPlaylist(id: string): Promise<void> {
+  const route: Route = { kind: "playlist", id };
+  const key = keyOf(route);
+  const state = queryClient.getQueryState<Loaded>(key);
+  const copy = state?.data;
+  if (copy?.page.kind !== "playlist" || copy.more !== null) return;
+  if (state?.fetchStatus !== "idle" || state.isInvalidated) return;
+  if (Date.now() - state.dataUpdatedAt < CHECK_AFTER_MS || checking.has(id)) return;
+  checking.add(id);
+  try {
+    const first = await engine.playlist(id);
+    const now = queryClient.getQueryState<Loaded>(key);
+    // Edited, reloaded or dropped meanwhile: this answer may be from before that.
+    if (now?.data !== copy || now.fetchStatus !== "idle" || now.isInvalidated) return;
+    const page = copy.page.page;
+    if (sameRows(page, first)) {
+      patchPage(route, () => ({ kind: "playlist", page: withHeader(page, page, first.page) }));
+    } else {
+      differing.set(id, first);
+      retry(route);
+    }
+  } catch (error) {
+    console.error("could not check the playlist for changes", error);
+  } finally {
+    checking.delete(id);
+  }
+}
+
+/** Whether a playlist's first page and song count match a whole copy of it. */
+function sameRows(copy: PlaylistPage, { page, more }: FirstPage): boolean {
+  const whole =
+    more === null
+      ? page.tracks.length === copy.tracks.length
+      : page.trackCount === copy.trackCount && page.tracks.length <= copy.tracks.length;
+  return (
+    whole &&
+    page.tracks.every(
+      (track, i) => track.id === copy.tracks[i]!.id && page.itemIds[i] === copy.itemIds[i],
+    )
+  );
+}
+
+/** Checks a playlist for changes when its page opens, and when the window gets focus back. */
+export function usePlaylistCheck(id: string): void {
+  useEffect(() => {
+    const check = () => void checkPlaylist(id);
+    check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [id]);
+}
+
+/** Refresh: fetches the playlist on screen afresh, and any other kept here on its next visit. */
+export function refreshPlaylists(): void {
+  for (const { queryKey } of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["browse", "playlist"] }))
+    refreshPage({ kind: "playlist", id: queryKey[2] as string });
 }
 
 /** The pages a playlist can be cached under: its bare id, and with the `VL` browse prefix. */

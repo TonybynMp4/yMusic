@@ -39,7 +39,7 @@ import { TitleBar } from "./TitleBar.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
 import { useAccount } from "./useAccount.ts";
-import { forgetPage, viewKey, type View } from "./useBrowse.ts";
+import { forgetPage, refreshPlaylists, viewKey, type View } from "./useBrowse.ts";
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
@@ -324,6 +324,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               onRefresh={() => {
                 playlists.reload();
                 forgetSaved();
+                refreshPlaylists();
                 if (library.folders.length > 0) void library.rescan();
               }}
             />

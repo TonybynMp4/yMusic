@@ -43,6 +43,7 @@ import { errorMessage } from "./errors.ts";
 import {
   discographyOptions,
   useBrowse,
+  usePlaylistCheck,
   type ArtistLibraryView,
   type DiscographyView,
   type Route,
@@ -204,6 +205,7 @@ function Playlist({
   // The same icons as the sidebar: Liked Music always shows the heart, and a
   // playlist whose artwork is missing shows the playlist icon.
   const liked = route.id === LIKED_MUSIC;
+  usePlaylistCheck(route.id);
   const editing = usePlaylistEditing(page);
   const replaceSaved = useReplaceSaved();
   // Every row is in: not still loading, and not stopped early by a failure.

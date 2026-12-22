@@ -525,3 +525,149 @@ describe("songs saved to a playlist from outside its page", () => {
     expect(engine.playlist).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a playlist changed on another device", () => {
+  const route = { kind: "playlist", id: "PL30" } as const;
+  const LATER = 60_000;
+  const answer = (from: number, count: number, more: string | null, changes = {}) => ({
+    page: {
+      id: "PL30",
+      title: "Mix",
+      description: null,
+      tracks: tracks(from, count),
+      itemIds: ids(from, count),
+      trackCount: more === null ? count : 3 * PAGE,
+      ...changes,
+    } as unknown as PlaylistPage,
+    more,
+  });
+  const shown = () => {
+    const state = browse.browseState(route);
+    if (state.status !== "ready" || state.page.kind !== "playlist") throw new Error("not open");
+    return { ...state.page.page, loadingMore: state.loadingMore, resume: state.resume };
+  };
+  const rename = (title: string) =>
+    browse.patchPage(route, (p) =>
+      p.kind === "playlist" ? { ...p, page: { ...p.page, title } } : p,
+    );
+  const open = async (page: ReturnType<typeof answer>) => {
+    engine.playlist.mockResolvedValue(page);
+    engine.playlistMore.mockImplementation(continuations(3, 50));
+    browse.browseState(route);
+    await vi.runAllTimersAsync();
+    engine.playlist.mockClear();
+    engine.playlistMore.mockClear();
+  };
+  const check = async () => {
+    const done = browse.checkPlaylist("PL30");
+    await vi.runAllTimersAsync();
+    await done;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("costs one request when nothing changed, however long it is", async () => {
+    await open(answer(0, PAGE, "1"));
+    vi.advanceTimersByTime(LATER);
+    await check();
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+    expect(engine.playlistMore).not.toHaveBeenCalled();
+    expect(shown().tracks).toHaveLength(3 * PAGE);
+  });
+
+  it("is not looked at again soon after it loaded, was checked or was edited", async () => {
+    await open(answer(0, 5, null));
+    await check();
+    expect(engine.playlist).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(LATER);
+    await check();
+    await check();
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(LATER);
+    rename("Mine");
+    await check();
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a new title without loading the rows again", async () => {
+    await open(answer(0, PAGE, "1"));
+    vi.advanceTimersByTime(LATER);
+    engine.playlist.mockResolvedValue(answer(0, PAGE, "1", { title: "Renamed" }));
+    await check();
+    expect(shown().title).toBe("Renamed");
+    expect(shown().tracks).toHaveLength(3 * PAGE);
+    expect(engine.playlistMore).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["songs were added", answer(0, 7, null)],
+    ["songs were removed", answer(2, 3, null)],
+    [
+      "songs were reordered",
+      answer(0, 5, null, { tracks: tracks(0, 5).toReversed(), itemIds: ids(0, 5).toReversed() }),
+    ],
+  ])("shows them when %s, from the page already fetched", async (_, changed) => {
+    await open(answer(0, 5, null));
+    vi.advanceTimersByTime(LATER);
+    engine.playlist.mockResolvedValue(changed);
+    await check();
+    expect(shown().itemIds).toEqual(changed.page.itemIds);
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads a long one again when only its song count changed", async () => {
+    await open(answer(0, PAGE, "1"));
+    vi.advanceTimersByTime(LATER);
+    engine.playlist.mockResolvedValue(answer(0, PAGE, "1", { trackCount: 301 }));
+    await check();
+    expect(engine.playlistMore).toHaveBeenCalledTimes(2);
+    expect(shown().trackCount).toBe(301);
+  });
+
+  it("drops the answer when the playlist was edited meanwhile", async () => {
+    await open(answer(0, 5, null));
+    vi.advanceTimersByTime(LATER);
+    const done = browse.checkPlaylist("PL30");
+    rename("Mine");
+    await vi.runAllTimersAsync();
+    await done;
+    expect(shown().title).toBe("Mine");
+  });
+
+  it("leaves the page as it was when the check fails", async () => {
+    await open(answer(0, 5, null));
+    vi.advanceTimersByTime(LATER);
+    engine.playlist.mockRejectedValue(new Error("offline"));
+    await check();
+    expect(shown()).toMatchObject({ title: "Mix", loadingMore: false, resume: undefined });
+  });
+
+  it("shows its new title and rows after Refresh", async () => {
+    await open(answer(0, 5, null));
+    engine.playlist.mockResolvedValue(answer(0, 7, null, { title: "Renamed" }));
+    browse.refreshPlaylists();
+    expect(engine.playlist).not.toHaveBeenCalled();
+    const next = browse.settledPage(route);
+    await vi.runAllTimersAsync();
+    await next;
+    expect(shown().title).toBe("Renamed");
+    expect(shown().tracks).toHaveLength(7);
+  });
+
+  it("keeps a rename made while Refresh loads", async () => {
+    await open(answer(0, PAGE, "1"));
+    const { stop } = follow("PL30");
+    browse.refreshPlaylists();
+    rename("Mine");
+    await vi.runAllTimersAsync();
+    expect(shown().title).toBe("Mine");
+    stop();
+  });
+});

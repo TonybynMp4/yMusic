@@ -256,28 +256,40 @@
 }
 
 /* Loading placeholders (Skeleton): one slanted highlight sweeping left to right.
-   The fixed background is laid out against the window, so every placeholder
-   shows its part of the same band instead of running its own. */
+   Each placeholder clips its own copy of the highlight, but a fixed box is
+   placed against the window, so the copies line up as a single band. Moving it
+   with `translate` rather than `background-position` keeps the sweep smooth
+   while the main thread is busy rendering what just loaded. */
 @keyframes skeleton-shimmer {
   from {
-    background-position: 150% 0;
+    translate: -74vw;
   }
   to {
-    background-position: -50% 0;
+    translate: 126vw;
   }
 }
 @layer components {
   @media (prefers-reduced-motion: no-preference) {
     .skeleton-shimmer {
+      /* Follows the border radius. `overflow` would not clip a fixed box. */
+      clip-path: border-box;
+    }
+    .skeleton-shimmer::after {
+      content: "";
+      position: fixed;
+      top: 0;
+      left: 0;
+      /* Only as wide as the highlight: each placeholder has its own GPU layer. */
+      width: 48vw;
+      height: 100vh;
+      transform: skewX(-30deg);
       background-image: linear-gradient(
-        120deg,
-        transparent 40%,
-        color-mix(in oklab, var(--foreground) 10%, transparent) 50%,
-        transparent 60%
+        90deg,
+        transparent,
+        color-mix(in oklab, var(--foreground) 10%, transparent),
+        transparent
       );
-      background-size: 200% 100%;
-      background-repeat: no-repeat;
-      background-attachment: fixed;
+      pointer-events: none;
       animation: skeleton-shimmer 1.8s linear infinite;
     }
   }

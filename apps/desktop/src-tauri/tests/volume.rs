@@ -224,8 +224,10 @@ fn an_appended_track_joins_with_no_gap_at_its_own_gain() {
 
     let bytes = std::fs::read(&out).expect("mpv should have written a pcm file");
     let samples: Vec<f64> = pcm_data(&bytes, &out)
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f64)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair) as f64)
         .collect();
     let seconds = samples.len() as f64 / 48_000.0;
     assert!(
@@ -332,9 +334,11 @@ fn rms_of(path: &Path) -> f64 {
     let bytes = std::fs::read(path).expect("mpv should have written a pcm file");
     let samples = pcm_data(&bytes, path);
     let sum: f64 = samples
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
-            let sample = i16::from_le_bytes([pair[0], pair[1]]) as f64;
+            let sample = i16::from_le_bytes(*pair) as f64;
             sample * sample
         })
         .sum();

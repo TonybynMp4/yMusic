@@ -83,6 +83,25 @@ export type ExtractorWorker = Endpoint & { terminate(): void };
 /** Where the last analysed player script is kept, as JSON. */
 const PLAYER_SCRIPT_KEY = "ymusic.player-script";
 
+/** Bytes the cached analysed player script takes in `storage`, or 0 when absent. */
+export function playerScriptCacheBytes(storage?: Storage): number {
+  try {
+    const raw = storage?.getItem(PLAYER_SCRIPT_KEY);
+    return raw ? new TextEncoder().encode(raw).length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Removes the cached analysed player script from `storage`. */
+export function clearPlayerScriptCache(storage?: Storage): void {
+  try {
+    storage?.removeItem(PLAYER_SCRIPT_KEY);
+  } catch {
+    // Storage unavailable or read-only.
+  }
+}
+
 /**
  * Analyses player scripts in a worker started for the job and ended after it,
  * so the memory the parse leaves resident goes with it. The result is kept in

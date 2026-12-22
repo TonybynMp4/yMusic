@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Thumbnail } from "@ymusic/core";
 import {
+  cacheClear,
   isTauri,
   libraryAddFolder,
   libraryFolderCover,
@@ -123,7 +124,20 @@ export function useLocalLibrary(query: string) {
 
   const rescan = useCallback(() => change(libraryScan), [change]);
 
-  return { ...state, addFolder, removeFolder, rescan };
+  /**
+   * Reads every cover again: empties the art cache, then rescans, since
+   * nothing else brings the covers back.
+   */
+  const rebuildArt = useCallback(
+    () =>
+      change(async () => {
+        await cacheClear("localArt");
+        return libraryScan();
+      }),
+    [change],
+  );
+
+  return { ...state, addFolder, removeFolder, rescan, rebuildArt };
 }
 
 /** The tracks under `folder`, by path prefix. Either separator, for Windows. */

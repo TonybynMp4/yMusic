@@ -188,6 +188,18 @@ export class YouTubeEngine {
     if (this.#sending) this.#sending.cookie = cookie;
   }
 
+  /**
+   * Drops the cached player script, signature timestamp and stream-resolving
+   * clients so the next stream resolution fetches fresh ones. Browsing
+   * sessions and active watch-history plays stay intact.
+   */
+  clearPlaybackCache(): void {
+    this.#playerScript = null;
+    this.#signedInPlayer = null;
+    this.#fallback = null;
+    this.#signatureTimestamp = null;
+  }
+
   /** None when signed out. Rejects when the saved session has expired. */
   async account(): Promise<AccountSummary | null> {
     if (this.#cookie === null) return null;

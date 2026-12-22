@@ -36,7 +36,7 @@ const ALLOWED_HOSTS: [&str; 3] = [".googleusercontent.com", ".ggpht.com", ".ytim
 /// query. It is the one path on `music.youtube.com` the scheme fetches.
 const RADIO_ART: &str = "music.youtube.com/image/radioart?";
 /// The cache trims itself back to `TRIM_TO_BYTES` once it passes this.
-const CAP_BYTES: u64 = 100 * 1024 * 1024;
+pub const CAP_BYTES: u64 = 100 * 1024 * 1024;
 const TRIM_TO_BYTES: u64 = 90 * 1024 * 1024;
 /// How much is written between two checks of the cache's size.
 const CHECK_EVERY_BYTES: u64 = 4 * 1024 * 1024;
@@ -132,9 +132,9 @@ impl Images {
         Ok(())
     }
 
-    /// The bytes the cache takes on disk.
-    pub fn size(&self) -> std::io::Result<u64> {
-        size(&self.dir)
+    /// What the cache takes on disk.
+    pub fn stats(&self) -> std::io::Result<DiskCache> {
+        stats(&self.dir)
     }
 
     fn wrote(&self, bytes: u64) {
@@ -369,14 +369,26 @@ fn clear(store: &Store, dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn size(dir: &Path) -> std::io::Result<u64> {
-    Ok(files(dir)?.iter().map(|(_, len, _)| len).sum())
+/// How much a cache folder holds, not counting its subfolders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskCache {
+    pub bytes: u64,
+    pub files: u64,
+}
+
+pub(crate) fn stats(dir: &Path) -> std::io::Result<DiskCache> {
+    let entries = files(dir)?;
+    Ok(DiskCache {
+        bytes: entries.iter().map(|(_, len, _)| len).sum(),
+        files: entries.len() as u64,
+    })
 }
 
 /// The files in the folder with their modification time and size. A folder
 /// not created yet is empty, and an entry that cannot be read (a write
 /// renaming it away, say) is skipped.
-fn files(dir: &Path) -> std::io::Result<Vec<(SystemTime, u64, PathBuf)>> {
+pub(crate) fn files(dir: &Path) -> std::io::Result<Vec<(SystemTime, u64, PathBuf)>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -736,16 +748,16 @@ mod tests {
         std::fs::write(dir.join("b.3.part"), [0u8; 50]).unwrap();
         std::fs::create_dir(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub").join("c"), [0u8; 1000]).unwrap();
-        let before = size(&dir).unwrap();
+        let before = stats(&dir).unwrap();
         clear(&Store::default(), &dir).unwrap();
-        let after = size(&dir).unwrap();
+        let after = stats(&dir).unwrap();
         let left = names(&dir);
-        let missing = size(&dir.join("missing")).unwrap();
+        let missing = stats(&dir.join("missing")).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(before, 150);
-        assert_eq!(after, 0);
+        assert_eq!((before.bytes, before.files), (150, 2));
+        assert_eq!((after.bytes, after.files), (0, 0));
         assert_eq!(left, ["sub"]);
-        assert_eq!(missing, 0);
+        assert_eq!((missing.bytes, missing.files), (0, 0));
     }
 
     #[test]

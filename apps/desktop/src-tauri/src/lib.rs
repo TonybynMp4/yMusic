@@ -80,7 +80,7 @@ macro_rules! ymusic_specta {
                 update_check::<$r>,
                 update_install::<$r>,
                 open_logs_folder::<$r>,
-                cache_size,
+                cache_info::<$r>,
                 cache_clear::<$r>,
             ])
             .constant("defaultSettings", $crate::settings::Settings::default())

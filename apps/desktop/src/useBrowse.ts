@@ -141,19 +141,6 @@ export function discographyOptions(view: DiscographyView) {
   });
 }
 
-/**
- * Forgets every page and discography nothing shows or follows, so the next
- * visit fetches it again.
- */
-export function clearBrowseCache(): void {
-  for (const queryKey of [["browse"], ["discography"]]) {
-    queryClient.removeQueries({
-      queryKey,
-      predicate: (query) => query.getObserversCount() === 0,
-    });
-  }
-}
-
 async function load(route: Route): Promise<Loaded> {
   switch (route.kind) {
     case "album":

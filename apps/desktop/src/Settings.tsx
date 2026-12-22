@@ -6,8 +6,7 @@ import {
   type Browser,
   autostartGet,
   autostartSet,
-  cacheClear,
-  cacheSize,
+  type DiskCache,
   isTauri,
   openLogsFolder,
   platformSummary,
@@ -43,8 +42,15 @@ import { ScanSummary } from "./Sidebar.tsx";
 import type { AccountState } from "./useAccount.ts";
 import { searchHistoryIn } from "./useSearchHistory.ts";
 import type { LocalLibrary } from "./useLocalLibrary.ts";
-import { clearBrowseCache } from "./useBrowse.ts";
-import { clearSongYears } from "./useSongYear.ts";
+import {
+  type Cache,
+  clearCache,
+  clearEveryCache,
+  type DiskUse,
+  diskUse,
+  useHeldCount,
+} from "./caches.ts";
+import { formatBytes, plural } from "./format.ts";
 import { queryClient } from "./query.ts";
 import { errorMessage } from "./errors.ts";
 import type { UpdatesState } from "./useUpdates.ts";
@@ -248,7 +254,6 @@ export function SettingsView({ settings: { settings, update }, library, updates,
             />
           }
         />
-        {isTauri && <CacheRow />}
         <div className="flex items-center gap-6 px-4 py-3">
           <span className="flex-1 text-sm text-muted-foreground">
             {updates.installError ?? updates.status ?? "Find out whether a newer version is out."}
@@ -270,6 +275,8 @@ export function SettingsView({ settings: { settings, update }, library, updates,
           )}
         </div>
       </Section>
+
+      {isTauri && <CacheSection library={library} />}
 
       <Section title="About">
         <Row label="Version" control={<span className="text-sm">{version ?? "Unknown"}</span>} />
@@ -445,54 +452,115 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
   );
 }
 
+const PAGES = ["browse", "discography", "saved", "library-playlists"] as const;
+const SONG_YEARS = ["song-year"] as const;
+const STREAMS = ["stream"] as const;
+
 /**
- * Every cache the app keeps, with the artwork's size and a way to empty them
- * all, so the app fetches and draws as on a cold start.
+ * Each cache with what it holds and a button to empty it. Clear all leaves the
+ * covers of local files alone: only a rescan brings them back, and a scan
+ * takes out the songs of a folder that is not mounted.
  */
-function CacheRow() {
-  const [size, setSize] = useState<number | null>(null);
-  const [clearing, setClearing] = useState(false);
-  useEffect(() => {
-    cacheSize()
-      .then(setSize)
-      .catch((error: unknown) => console.warn("could not read the cache size", error));
-  }, []);
-  const clear = () => {
-    setClearing(true);
-    clearBrowseCache();
-    clearSongYears();
-    cacheClear()
-      .catch((error: unknown) => console.warn("could not clear the cache", error))
-      .then(cacheSize)
-      .then(setSize)
-      .catch((error: unknown) => console.warn("could not read the cache size", error))
-      .finally(() => setClearing(false));
-  };
-  return (
+function CacheSection({ library }: { library: LocalLibrary }) {
+  const disk = useQuery({
+    queryKey: ["disk-use"],
+    queryFn: () =>
+      diskUse().catch((error: unknown) => {
+        console.warn("could not read the cache sizes", error);
+        throw error;
+      }),
+    staleTime: 0,
+  });
+  const reread = () => queryClient.invalidateQueries({ queryKey: ["disk-use"] });
+  const clearing = useMutation({
+    mutationFn: (cache: Cache | "all") => (cache === "all" ? clearEveryCache() : clearCache(cache)),
+    onError: (error) => console.warn("could not clear the cache", error),
+    onSettled: reread,
+  });
+  const pages = useHeldCount(PAGES);
+  const years = useHeldCount(SONG_YEARS);
+  const streams = useHeldCount(STREAMS);
+  const use = disk.data;
+
+  const row = (cache: Cache | "all", label: string, description: string) => (
     <Row
-      label="Cache"
+      label={label}
       action
-      description={cacheDescription(size)}
+      description={
+        clearing.error && clearing.variables === cache
+          ? `Could not clear: ${errorMessage(clearing.error)}`
+          : description
+      }
       control={
-        <Button variant="outline" disabled={clearing} onClick={clear}>
+        <Button
+          variant="outline"
+          aria-label={cache === "all" ? undefined : `Clear ${label.toLowerCase()}`}
+          disabled={clearing.isPending}
+          onClick={() => clearing.mutate(cache)}
+        >
           <IconTrash />
-          Clear
+          {cache === "all" ? "Clear all" : "Clear"}
         </Button>
       }
     />
   );
+
+  return (
+    <Section title="Cache">
+      {row("artwork", "Artwork", artworkDetail(use))}
+      {row(
+        "pages",
+        "Pages and lists",
+        `${plural(pages, "page or list", "pages and lists")} and ${plural(years, "song year")} in memory until yMusic closes. Clear to load them from YouTube again.`,
+      )}
+      {row(
+        "playback",
+        "Playback",
+        `${plural(streams, "stream address", "stream addresses")} in memory${
+          use && use.playerScriptBytes > 0
+            ? `, and ${formatBytes(use.playerScriptBytes)} of YouTube's player script on disk`
+            : ""
+        }. Clear if songs won't start.`,
+      )}
+      {(library.folders.length > 0 || (use && use.localArt.files > 0)) && (
+        <Row
+          label="Local file covers"
+          action
+          description={`${use ? `${diskDetail(use.localArt, "cover")} copied from your music files. ` : ""}Rebuild rescans your folders to read the covers again.`}
+          control={
+            <Button
+              variant="outline"
+              aria-label="Rebuild local file covers"
+              disabled={library.loading}
+              onClick={() => void library.rebuildArt().then(reread)}
+            >
+              <IconRefresh />
+              Rebuild
+            </Button>
+          }
+        />
+      )}
+      {row(
+        "all",
+        "All caches",
+        `Your sign-in, settings, queue, ratings and history stay${library.folders.length > 0 ? ", and so do local file covers" : ""}.`,
+      )}
+    </Section>
+  );
 }
 
-function cacheDescription(bytes: number | null): string {
-  const kept = "Sign-in, settings and history stay.";
-  const memory = "the pages and song years kept in memory this session";
-  if (bytes === 0) return `No album art on disk yet. Clearing still empties ${memory}. ${kept}`;
-  const what = `album art and thumbnails kept on this computer. Clearing deletes them, along with ${memory}. ${kept}`;
-  if (bytes === null) return `The ${what}`;
-  const mb = bytes / (1024 * 1024);
-  const size =
-    mb >= 10 ? `${Math.round(mb)} MB` : mb >= 0.1 ? `${mb.toFixed(1)} MB` : "Under 0.1 MB";
-  return `${size} of ${what}`;
+function artworkDetail(use: DiskUse | undefined): string {
+  const what = "Album art and thumbnails from YouTube.";
+  if (!use) return what;
+  const webview =
+    use.webviewBytes !== null && use.webviewBytes > 0
+      ? ` The app's web view keeps another ${formatBytes(use.webviewBytes)}.`
+      : "";
+  return `${what} ${diskDetail(use.artwork, "image")} on disk, up to ${formatBytes(use.artworkCapBytes)}.${webview}`;
+}
+
+function diskDetail({ bytes, files }: DiskCache, noun: string): string {
+  return files === 0 ? `No ${noun}s` : `${plural(files, noun)} (${formatBytes(bytes)})`;
 }
 
 function useBrowsers(enabled: boolean): Browser[] {

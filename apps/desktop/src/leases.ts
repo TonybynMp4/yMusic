@@ -52,3 +52,8 @@ export function leaseOptions(quality: AudioQuality, id: TrackId) {
     ...(sourceOf(id) === "local" && { gcTime: 0 }),
   });
 }
+
+/** Forgets every resolved stream lease so the next song resolves fresh. */
+export function clearStreamLeases(): void {
+  queryClient.removeQueries({ queryKey: ["stream"] });
+}

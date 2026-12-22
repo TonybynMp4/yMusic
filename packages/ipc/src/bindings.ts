@@ -185,17 +185,14 @@ export const commands = {
 	 *  report.
 	 */
 	openLogsFolder: () => __TAURI_INVOKE<null>("open_logs_folder"),
+	/**  How much each disk cache holds. */
+	cacheInfo: () => __TAURI_INVOKE<CacheInfo>("cache_info"),
 	/**
-	 *  How many bytes the artwork cache takes on disk, the only cache with a size
-	 *  worth showing.
+	 *  Empties one cache. Cookies, storage, settings, the account, the saved queue
+	 *  and the library's folders stay. The frontend drops what it keeps in memory
+	 *  itself.
 	 */
-	cacheSize: () => __TAURI_INVOKE<number>("cache_size"),
-	/**
-	 *  Deletes the cached artwork and empties the webview's own memory and disk
-	 *  caches, so the app fetches and draws as on a cold start. Cookies and
-	 *  storage stay. The frontend drops its in-memory pages itself.
-	 */
-	cacheClear: () => __TAURI_INVOKE<null>("cache_clear"),
+	cacheClear: (scope: CacheScope) => __TAURI_INVOKE<null>("cache_clear", { scope }),
 };
 
 /* Constants */
@@ -256,6 +253,25 @@ export type Browser = {
 	name: string,
 };
 
+/**  The disk caches Rust owns, and the webview's. */
+export type CacheInfo = {
+	/**  Remote artwork and thumbnails kept in `<cache>/images`. */
+	artwork: DiskCache,
+	/**  The size past which `artwork` drops its least recently drawn images. */
+	artworkCapBytes: number,
+	/**  Covers copied out of local files and folders into `<cache>/art`. */
+	localArt: DiskCache,
+	/**  The webview's own disk cache, where the platform reports it (Linux). */
+	webviewBytes: number | null,
+};
+
+/**  Which cache to empty. */
+export type CacheScope = 
+/**  Remote artwork on disk, and the webview's memory and disk caches. */
+"artwork" | 
+/**  Covers of local files. Only a rescan brings them back. */
+"localArt";
+
 /**
  *  Mirrors `Thumbnail` in `@ymusic/core`. Cover art is extracted to the cache
  *  directory during a scan; the frontend converts `path` with Tauri's
@@ -265,6 +281,12 @@ export type CoverArt = {
 	path: string,
 	width: number,
 	height: number,
+};
+
+/**  How much a cache folder holds, not counting its subfolders. */
+export type DiskCache = {
+	bytes: number,
+	files: number,
 };
 
 /**  What the app can do with an update. */

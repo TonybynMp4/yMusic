@@ -510,36 +510,123 @@ pub fn autostart_set<R: Runtime>(app: tauri::AppHandle<R>, on: bool) -> Result<b
     Ok(on)
 }
 
-/// How many bytes the artwork cache takes on disk, the only cache with a size
-/// worth showing.
-#[tauri::command]
-#[specta::specta]
-pub async fn cache_size(images: State<'_, Images>) -> Result<u64, String> {
-    let images = images.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || images.size())
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+/// The disk caches Rust owns, and the webview's.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheInfo {
+    /// Remote artwork and thumbnails kept in `<cache>/images`.
+    pub artwork: crate::images::DiskCache,
+    /// The size past which `artwork` drops its least recently drawn images.
+    pub artwork_cap_bytes: u64,
+    /// Covers copied out of local files and folders into `<cache>/art`.
+    pub local_art: crate::images::DiskCache,
+    /// The webview's own disk cache, where the platform reports it (Linux).
+    pub webview_bytes: Option<u64>,
 }
 
-/// Deletes the cached artwork and empties the webview's own memory and disk
-/// caches, so the app fetches and draws as on a cold start. Cookies and
-/// storage stay. The frontend drops its in-memory pages itself.
+/// Which cache to empty.
+#[derive(Debug, Clone, Copy, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CacheScope {
+    /// Remote artwork on disk, and the webview's memory and disk caches.
+    Artwork,
+    /// Covers of local files. Only a rescan brings them back.
+    LocalArt,
+}
+
+/// How much each disk cache holds.
+#[tauri::command]
+#[specta::specta]
+pub async fn cache_info<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    images: State<'_, Images>,
+) -> Result<CacheInfo, String> {
+    let images = images.inner().clone();
+    let handle = app.clone();
+    let (artwork, local_art) = tauri::async_runtime::spawn_blocking(move || {
+        let local = handle.state::<Library>().art_cache_stats()?;
+        Ok::<_, std::io::Error>((images.stats()?, local))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    let webview_bytes = match app.get_webview_window("main") {
+        Some(window) => webview_cache_size(&window).await,
+        None => None,
+    };
+    Ok(CacheInfo {
+        artwork,
+        artwork_cap_bytes: crate::images::CAP_BYTES,
+        local_art,
+        webview_bytes,
+    })
+}
+
+/// Empties one cache. Cookies, storage, settings, the account, the saved queue
+/// and the library's folders stay. The frontend drops what it keeps in memory
+/// itself.
 #[tauri::command]
 #[specta::specta]
 pub async fn cache_clear<R: Runtime>(
     app: tauri::AppHandle<R>,
     images: State<'_, Images>,
+    scope: CacheScope,
 ) -> Result<(), String> {
-    let images = images.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || images.clear())
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-    if let Some(window) = app.get_webview_window("main") {
-        clear_webview_cache(&window).await?;
+    match scope {
+        CacheScope::Artwork => {
+            let images = images.inner().clone();
+            tauri::async_runtime::spawn_blocking(move || images.clear())
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            if let Some(window) = app.get_webview_window("main") {
+                clear_webview_cache(&window).await?;
+            }
+            Ok(())
+        }
+        CacheScope::LocalArt => {
+            tauri::async_runtime::spawn_blocking(move || app.state::<Library>().clear_art_cache())
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())
+        }
     }
-    Ok(())
+}
+
+/// How many bytes WebKitGTK's disk and offline application caches hold.
+#[cfg(target_os = "linux")]
+async fn webview_cache_size<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Option<u64> {
+    let (done, finished) = tokio::sync::oneshot::channel();
+    let sent = window.with_webview(move |webview| {
+        use webkit2gtk::{WebViewExt, WebsiteDataManagerExt, WebsiteDataTypes};
+        let Some(manager) = webview.inner().website_data_manager() else {
+            let _ = done.send(None);
+            return;
+        };
+        let types = WebsiteDataTypes::DISK_CACHE | WebsiteDataTypes::OFFLINE_APPLICATION_CACHE;
+        manager.fetch(
+            types,
+            None::<&webkit2gtk::gio::Cancellable>,
+            move |result| {
+                let total = result.ok().map(|entries| {
+                    entries
+                        .into_iter()
+                        .map(|entry| entry.size(types))
+                        .sum::<u64>()
+                });
+                let _ = done.send(total);
+            },
+        );
+    });
+    if sent.is_err() {
+        return None;
+    }
+    finished.await.ok().flatten()
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn webview_cache_size<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> Option<u64> {
+    None
 }
 
 /// Empties WebKitGTK's memory and disk caches and waits until it is done.
@@ -569,7 +656,11 @@ async fn clear_webview_cache<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Re
             );
         })
         .map_err(|e| e.to_string())?;
-    finished.await.map_err(|e| e.to_string())?
+    match finished.await {
+        Ok(result) => result,
+        // The closure never ran (window closing or MockRuntime in tests).
+        Err(_) => Ok(()),
+    }
 }
 
 /// Windows: WebView2's `ClearBrowsingData` with the disk cache kind would do

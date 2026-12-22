@@ -108,19 +108,24 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         seen.push(id.clone());
 
         let mtime = mtime_of(path);
-        let known_mtime: Option<i64> = library.with_conn(|conn| {
+        let known: Option<(i64, Option<String>)> = library.with_conn(|conn| {
             Ok(conn
-                .query_row("SELECT mtime FROM tracks WHERE id = ?1", [&id], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    "SELECT mtime, art_path FROM tracks WHERE id = ?1",
+                    [&id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
                 .ok())
         })?;
 
-        if known_mtime == Some(mtime) {
-            report.unchanged += 1;
-            continue;
+        if let Some((known_mtime, art_path)) = &known {
+            let art_ok = art_path.as_deref().is_none_or(|p| Path::new(p).exists());
+            if *known_mtime == mtime && art_ok {
+                report.unchanged += 1;
+                continue;
+            }
         }
-        let is_update = known_mtime.is_some();
+        let is_update = known.is_some();
 
         match index_file(library, &folder_key, &id, path, mtime) {
             Ok(()) if is_update => report.updated += 1,

@@ -309,3 +309,32 @@ fn a_deleted_file_is_pruned_on_the_next_scan() {
     assert_eq!(report.removed, 1);
     assert_eq!(library.tracks().expect("tracks").len(), 1);
 }
+
+#[test]
+fn clearing_art_cache_empties_disk_and_rescan_rebuilds_it() {
+    let home = TempHome::new("clear-art");
+    let library = home.library();
+    library.add_folder(&fixture_dir()).expect("add folder");
+    library.scan_all().expect("scan");
+
+    let before = library.art_cache_stats().expect("stats");
+    assert!(before.bytes > 0);
+    assert_eq!(before.files, 1);
+
+    library.clear_art_cache().expect("clear art cache");
+    let cleared = library.art_cache_stats().expect("stats after clear");
+    assert_eq!((cleared.bytes, cleared.files), (0, 0));
+    assert!(
+        library
+            .tracks()
+            .expect("tracks")
+            .iter()
+            .all(|t| t.cover_art.is_none()),
+        "cleared art paths are dropped from tracks"
+    );
+
+    let rescan = library.scan_all().expect("rescan");
+    assert_eq!(rescan.updated, 1, "the track with cover art is re-indexed");
+    assert_eq!(rescan.unchanged, 2, "tracks without art stay skipped");
+    assert_eq!(library.art_cache_stats().expect("rebuilt stats"), before);
+}

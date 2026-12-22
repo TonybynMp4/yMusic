@@ -309,6 +309,28 @@ impl Library {
     pub(crate) fn art_dir(&self) -> &Path {
         &self.art_dir
     }
+
+    /// What the covers copied out of songs and folders take on disk.
+    pub fn art_cache_stats(&self) -> std::io::Result<crate::images::DiskCache> {
+        crate::images::stats(&self.art_dir)
+    }
+
+    /// Deletes every cover in `art_dir` and has the next scan read the songs
+    /// that had one again.
+    pub fn clear_art_cache(&self) -> Result<()> {
+        self.with_conn(|conn| {
+            for (_, _, path) in crate::images::files(&self.art_dir)? {
+                std::fs::remove_file(path)?;
+            }
+            conn.execute(
+                "UPDATE tracks
+                 SET art_path = NULL, art_width = NULL, art_height = NULL, mtime = -1
+                 WHERE art_path IS NOT NULL",
+                [],
+            )?;
+            Ok(())
+        })
+    }
 }
 
 /// mpv wants a URL, and a percent-encoded `file://` is the portable way to

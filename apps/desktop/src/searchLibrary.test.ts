@@ -277,6 +277,21 @@ describe("prioritizeTracks relevance", () => {
       "yt:unravelling",
     ]);
   });
+
+  it("lifts a liked song past a liked one that matches fewer words", () => {
+    const m = membership({ liked: ["impose", "love", "bad"] });
+    const sorted = prioritizeTracks(
+      [
+        song("yt:impose", "Impose", "Bad Omens"),
+        song("yt:careful", "Careful What You Wish For", "Bad Omens"),
+        song("yt:love", "The Love You Want", "Sleep Token"),
+        song("yt:bad", "bad decisions", "Bad Omens"),
+      ],
+      (t) => songLibraryStatus(t, m),
+      searchRelevance("bad omens what do you want from me"),
+    );
+    expect(sorted.map((t) => t.id)).toEqual(["yt:impose", "yt:bad", "yt:careful", "yt:love"]);
+  });
 });
 
 describe("prioritizeResults top result", () => {

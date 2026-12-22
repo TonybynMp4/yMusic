@@ -155,9 +155,10 @@ export function searchRelevance(query: string): (track: Track) => number {
 
 /**
  * Moves liked songs, then songs in the user's library, up through YouTube's
- * order. A song only passes one that matches no more of the query's words than
- * it does, so for "muse hush" a liked Muse song stays below "Hush". A song
- * that matches none of them (`relevance` 0) keeps its place.
+ * order. Such a song passes those that match fewer of the query's words, and
+ * those that match as many but rank lower. So for "muse hush" a liked Muse
+ * song stays below "Hush". A song that matches no word (`relevance` 0) keeps
+ * its place, and so do songs neither liked nor in the library.
  */
 export function prioritizeTracks(
   tracks: readonly Track[],
@@ -169,7 +170,11 @@ export function prioritizeTracks(
     const score = relevance(track);
     const rank = score > 0 ? RANK[statusOf(track)] : RANK.none;
     let at = placed.length;
-    while (at > 0 && placed[at - 1]!.rank > rank && placed[at - 1]!.score <= score) at -= 1;
+    if (rank < RANK.none) {
+      const passes = (other: { rank: number; score: number }) =>
+        other.score < score || (other.score === score && other.rank > rank);
+      while (at > 0 && passes(placed[at - 1]!)) at -= 1;
+    }
     placed.splice(at, 0, { track, rank, score });
   }
   return placed.map(({ track }) => track);

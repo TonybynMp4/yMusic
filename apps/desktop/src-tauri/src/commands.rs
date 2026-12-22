@@ -562,6 +562,19 @@ pub async fn history_recap(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn history_set_artist_picture(
+    history: State<'_, History>,
+    channel_id: String,
+    picture: String,
+) -> Result<(), String> {
+    with_history(&history, move |history| {
+        history.set_artist_picture(&channel_id, &picture)
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn history_chart(
     history: State<'_, History>,
     range: RecapChartRange,

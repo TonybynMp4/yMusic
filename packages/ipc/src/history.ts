@@ -97,6 +97,11 @@ export async function historyRecap(range: RecapRange): Promise<Recap> {
   return call("historyRecap", range);
 }
 
+/** Keeps an artist's picture for Recap, so YouTube is only asked for it once. */
+export async function historySetArtistPicture(channelId: string, picture: string): Promise<void> {
+  await call("historySetArtistPicture", channelId, picture);
+}
+
 /** The listening chart: time heard per day or month, and per hour. */
 export async function historyChart(range: RecapChartRange): Promise<RecapChart> {
   return call("historyChart", range);

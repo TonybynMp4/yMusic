@@ -204,6 +204,8 @@ pub struct RecapSong {
 pub struct RecapArtist {
     pub name: String,
     pub channel_id: Option<String>,
+    /// The artist's own picture, once `set_artist_picture` has saved it.
+    pub picture: Option<String>,
     /// The cover of the artist's most played song, for want of a picture of them.
     pub cover: Option<String>,
     pub listens: u32,
@@ -523,6 +525,16 @@ impl History {
         Ok(())
     }
 
+    /// Keeps an artist's picture, so YouTube is only asked for it once. An
+    /// artist no longer in the history is left out.
+    pub fn set_artist_picture(&self, channel_id: &str, picture: &str) -> Result<()> {
+        self.state().conn.execute(
+            "UPDATE artists SET picture = ?2 WHERE COALESCE(channel_id, lower(name)) = ?1",
+            [channel_id, picture],
+        )?;
+        Ok(())
+    }
+
     /// Everything Recap shows for `range`. The plays are added up per song once,
     /// and every total and top list is built from that: there are far fewer
     /// songs than plays, and only the songs that make a list are looked up.
@@ -605,7 +617,7 @@ impl History {
         )?;
         let top_artists = conn
             .prepare(
-                "SELECT ar.id, ar.name, ar.channel_id, t.n, t.s * 1000
+                "SELECT ar.id, ar.name, ar.channel_id, ar.picture, t.n, t.s * 1000
                  FROM (SELECT sa.artist, SUM(h.n) AS n, SUM(h.s) AS s
                        FROM heard h JOIN song_artists sa ON sa.song = h.song
                        GROUP BY sa.artist HAVING SUM(h.n) > 0
@@ -617,11 +629,12 @@ impl History {
                 Ok(RecapArtist {
                     name: row.get(1)?,
                     channel_id: row.get(2)?,
+                    picture: row.get(3)?,
                     cover: cover_of_artist
                         .query_row([row.get::<_, i64>(0)?], |song| song.get(0))
                         .optional()?,
-                    listens: row.get(3)?,
-                    listened_ms: row.get(4)?,
+                    listens: row.get(4)?,
+                    listened_ms: row.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

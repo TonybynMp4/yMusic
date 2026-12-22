@@ -81,6 +81,8 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE songs ADD COLUMN kind TEXT NOT NULL DEFAULT 'video';
     UPDATE songs SET kind = 'local' WHERE track_id LIKE 'local:%';
     UPDATE songs SET kind = 'song' WHERE album IS NOT NULL AND track_id NOT LIKE 'local:%';",
+    // 5: an artist's own picture, as a URL, once Recap has asked YouTube for it.
+    "ALTER TABLE artists ADD COLUMN picture TEXT;",
 ];
 
 /// Brings `conn` up to the latest schema. A database from a newer build is

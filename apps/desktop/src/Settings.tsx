@@ -205,7 +205,7 @@ export function SettingsView({ settings: { settings, update }, library, updates,
         />
         <Row
           label="Listening history on this device"
-          description="Every song you hear, from YouTube or your files, kept on this computer for Recap. Nothing leaves it. If you turn this off, the song playing now is still recorded."
+          description="Every song you hear, from YouTube or your files, kept on this computer for Recap. Recap asks YouTube for pictures of your top artists, without your account. If you turn this off, the song playing now is still recorded."
           control={
             <Switch
               checked={settings.keepListeningHistory}

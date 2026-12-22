@@ -30,13 +30,13 @@ A file that is damaged, read-only or from a newer build is refused and left as i
 
 The migrations are a dozen lines, written by hand rather than with `rusqlite_migration`. That crate pins one rusqlite minor version per release, and the app already moved rusqlite twice.
 
-Six tables (through migration 4):
+Six tables (through migration 5):
 
 - `listens` has one row per play: the song, when it started, the time heard, the UTC offset at the time, whether it counted, and an optional `import_id` for imported batches.
 - `songs` has the track id, title, album, length, `kind` (`song`, `video`, or `local`), `version_of` for another version of a known song, and `version_by`, which says who decided that: `rule`, `youtube`, `user` or `model` for a link, `none` for a song kept separate, and `reviewed` for one confirmed as it is. `none` stops other songs linking to it too. A `reviewed` song can still have versions of its own. Plays point at its row number, so the track id is stored once.
 - `imports` records each imported batch (service, timestamp, file name) so an import can be undone cleanly.
 - `albums` has the title, YouTube's browse id if any, the artist and the cover.
-- `artists` has the name and, if any, the channel id.
+- `artists` has the name and, if any, the channel id and the picture's URL.
 - `song_artists` links each song to its artists, in order.
 
 Times are stored in whole seconds. The rest of the app counts in milliseconds, and `history/mod.rs` converts on the way in and out. Whether a play counts is decided before rounding.
@@ -58,13 +58,19 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 `history_recap` returns, for the range:
 
 - Minutes listened, plays, and how many songs and artists were played.
-- The top ten songs, artists and albums, ranked by plays, then by time. An artist's picture is the art of their most played song, since the history has no artist images.
+- The top ten songs, artists and albums, ranked by plays, then by time. An artist's picture comes from their YouTube Music page (see [Artist pictures](#artist-pictures)).
 
 The page is a grid of cards: the top song, which plays from its cover or its Play button, beside the top artist, then the totals, the chart, the top songs beside the top artists, and the top albums. It lays out by its own width through container queries rather than the window's, since the sidebar takes part of it. Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page.
 
 The top song's card glows in its cover's colour from one corner. `coverColor.ts` draws the cover onto an 8 by 8 canvas, averages the pixels weighted by how vivid each is, then lifts the result to a set brightness so a mostly dark cover still shows its hue. Black and white art glows grey. The glow fades in once the colour is read. The canvas can read the pixels because the `img` scheme answers any origin. A blurred copy of the cover was used before, but WebKit drew it with vertical streaks. A light grain over the gradient hides its 8-bit colour steps. It sits inside the layer that fades in: beside it, WebKit ignored the grain's blend mode during the fade, and the card darkened in one step at the end.
 
 While a period not read yet loads, the cards turn into skeletons of their shape and the picked chip shows a spinner, once the read has taken 150 ms. Most reads take a few milliseconds, so this rarely shows. A period with nothing heard says so and still shows the chart, whose own timeframe may have plays.
+
+### Artist pictures
+
+A play doesn't come with a picture of the artist, and an imported one has no cover either. So when Recap shows an artist with a channel id and no saved picture, it reads their artist page and `history_set_artist_picture` keeps the URL in `artists.picture`. That is one request per artist, for the ones in the top list only. It goes out through the client with no cookie, so YouTube sees which artists were asked for but not the account. The setting's description says so.
+
+A saved picture is not refreshed. An artist only heard from local files, or whose page has no picture, gets the cover of their most played song, and an icon when there is none. A page that couldn't be read is asked for again the next time Recap opens.
 
 ### The chart
 

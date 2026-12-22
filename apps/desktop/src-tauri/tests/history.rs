@@ -168,6 +168,27 @@ fn an_album_gives_its_songs_their_cover() {
 }
 
 #[test]
+fn an_artists_picture_is_kept_across_plays_and_beside_the_cover() {
+    let history = History::open_in_memory().unwrap();
+    let channel = "UCband000000000000000000";
+    let mut one = song("yt:1", "One", ("Band", Some(channel)), None);
+    one.cover = Some("frame.jpg".into());
+    history.record(&listen(&one, DAY, 150_000)).unwrap();
+    let top = || history.recap(&all_time()).unwrap().top_artists.remove(0);
+    assert_eq!(top().picture, None);
+
+    history.set_artist_picture(channel, "band.jpg").unwrap();
+    history
+        .set_artist_picture("UCsomeone", "other.jpg")
+        .unwrap();
+    history
+        .record(&listen(&one, DAY + MINUTE, 150_000))
+        .unwrap();
+    assert_eq!(top().picture.as_deref(), Some("band.jpg"));
+    assert_eq!(top().cover.as_deref(), Some("frame.jpg"));
+}
+
+#[test]
 fn artists_and_albums_group_across_songs() {
     let history = History::open_in_memory().unwrap();
     let one = song(

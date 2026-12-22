@@ -128,6 +128,7 @@ export const commands = {
 	 */
 	historyRecord: (listen: Listen) => __TAURI_INVOKE<null>("history_record", { listen }),
 	historyRecap: (range: RecapRange) => __TAURI_INVOKE<Recap>("history_recap", { range }),
+	historySetArtistPicture: (channelId: string, picture: string) => __TAURI_INVOKE<null>("history_set_artist_picture", { channelId, picture }),
 	historyChart: (range: RecapChartRange) => __TAURI_INVOKE<RecapChart>("history_chart", { range }),
 	historyClear: () => __TAURI_INVOKE<null>("history_clear"),
 	/**
@@ -664,6 +665,8 @@ export type RecapAlbum = {
 export type RecapArtist = {
 	name: string,
 	channelId: string | null,
+	/**  The artist's own picture, once `set_artist_picture` has saved it. */
+	picture: string | null,
 	/**  The cover of the artist's most played song, for want of a picture of them. */
 	cover: string | null,
 	listens: number,

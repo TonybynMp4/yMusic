@@ -3,7 +3,6 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   IconArrowBackUp,
   IconCheck,
-  IconCircleDashed,
   IconExternalLink,
   IconLibrary,
   IconLink,
@@ -131,17 +130,11 @@ function PreviewArt(props: {
   );
 }
 
-function LibraryStatusIcon(props: { status: LibraryStatus | null; loading: boolean }) {
-  if (props.status === null) return null;
-  let icon = <IconCircleDashed size={14} className="shrink-0 text-muted-foreground/60" />;
-  let label = props.loading ? "Checking your library..." : "Not in your library";
-  if (props.status === "liked") {
-    icon = <IconThumbUpFilled size={14} className="shrink-0 text-primary" />;
-    label = "Liked on YouTube Music";
-  } else if (props.status === "library") {
-    icon = <IconLibrary size={14} className="shrink-0 text-foreground" />;
-    label = "In your YouTube Music library";
-  }
+/** Says a candidate is already liked or in the library. Nothing otherwise. */
+function LibraryStatusIcon(props: { status: LibraryStatus | null }) {
+  if (props.status !== "liked" && props.status !== "library") return null;
+  const liked = props.status === "liked";
+  const label = liked ? "Liked on YouTube Music" : "In your YouTube Music library";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -151,7 +144,11 @@ function LibraryStatusIcon(props: { status: LibraryStatus | null; loading: boole
             aria-label={label}
             className="inline-flex shrink-0 items-center rounded p-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            {icon}
+            {liked ? (
+              <IconThumbUpFilled size={14} className="text-primary" />
+            ) : (
+              <IconLibrary size={14} className="text-foreground" />
+            )}
           </span>
         }
       />
@@ -265,7 +262,6 @@ const CandidateRow = memo(function CandidateRow(props: {
   pick: MatcherPick | null;
   score: number | null;
   status: LibraryStatus | null;
-  libraryLoading: boolean;
   previewing: boolean;
   previewLoading: boolean;
   isBusy: boolean;
@@ -293,25 +289,21 @@ const CandidateRow = memo(function CandidateRow(props: {
         onToggle={() => props.onTogglePreview(cand)}
       />
       <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-1.5">
-          <span className="mt-0.5 shrink-0 empty:hidden">
-            <LibraryStatusIcon status={props.status} loading={props.libraryLoading} />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span className="text-sm leading-snug break-words">{cand.title}</span>
-            {badge && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <span className="shrink-0 rounded bg-primary/20 px-1.5 py-0.5 text-[11px] font-medium text-primary tabular-nums">
-                      {badge.text}
-                    </span>
-                  }
-                />
-                <TooltipContent>{badge.tooltip}</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <span className="text-sm leading-snug break-words">{cand.title}</span>
+          <LibraryStatusIcon status={props.status} />
+          {badge && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className="shrink-0 rounded bg-primary/20 px-1.5 py-0.5 text-[11px] font-medium text-primary tabular-nums">
+                    {badge.text}
+                  </span>
+                }
+              />
+              <TooltipContent>{badge.tooltip}</TooltipContent>
+            </Tooltip>
+          )}
         </div>
         <p className="text-xs leading-snug break-words text-muted-foreground">
           <ArtistLinks
@@ -368,7 +360,6 @@ export const UnmatchedRow = memo(function UnmatchedRow(props: {
   isBusy: boolean;
   modelInstalled: boolean;
   lookup: LibraryLookup;
-  libraryLoading: boolean;
   /** The track of this card's own that is playing or loading, see `ownPreview`. */
   previewPlayingId: TrackId | null;
   previewLoadingId: TrackId | null;
@@ -662,7 +653,6 @@ export const UnmatchedRow = memo(function UnmatchedRow(props: {
                   pick={pick}
                   score={state.scoresById[cand.id] ?? null}
                   status={libraryStatusOf(cand, lookup)}
-                  libraryLoading={props.libraryLoading}
                   previewing={props.previewPlayingId === cand.id}
                   previewLoading={props.previewLoadingId === cand.id}
                   isBusy={isBusy}

@@ -588,7 +588,6 @@ export function MatchReviewDialog(props: {
                       isBusy={busyIds.has(item.song.id)}
                       modelInstalled={Boolean(modelStatus?.installed)}
                       lookup={lookup}
-                      libraryLoading={libraryLoading}
                       previewPlayingId={unmatchedPreview(
                         preview.playingId,
                         item,

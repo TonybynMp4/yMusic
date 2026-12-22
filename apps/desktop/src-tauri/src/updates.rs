@@ -324,28 +324,15 @@ pub fn verify(data: &[u8], name: &str, signature: &str, public_key: &str) -> Res
 /// install by anything running as the user, and root would install that.
 #[cfg(target_os = "linux")]
 fn sealed(data: &[u8]) -> std::io::Result<std::fs::File> {
+    use rustix::fs::{fcntl_add_seals, memfd_create, MemfdFlags, SealFlags};
     use std::io::{Seek, Write};
-    use std::os::fd::{AsRawFd, FromRawFd};
 
-    // SAFETY: memfd_create takes a NUL-terminated name and returns a new fd we own.
-    let fd = unsafe {
-        libc::memfd_create(
-            c"ymusic-update".as_ptr(),
-            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: fd is valid and owned by nothing else.
-    let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+    let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
+    let mut file = std::fs::File::from(memfd_create(c"ymusic-update", flags)?);
     file.write_all(data)?;
     file.rewind()?;
-    let seals = libc::F_SEAL_SEAL | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE;
-    // SAFETY: plain fcntl on an fd we own.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_ADD_SEALS, seals) } < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
+    let seals = SealFlags::SEAL | SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE;
+    fcntl_add_seals(&file, seals)?;
     Ok(file)
 }
 

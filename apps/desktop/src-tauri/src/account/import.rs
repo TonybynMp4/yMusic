@@ -17,6 +17,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::webview::Cookie;
+use tempfile::TempDir;
 
 use super::sign_in::cookie_header;
 
@@ -241,12 +242,12 @@ fn now_secs() -> i64 {
 /// and its most recent writes may still sit in the write-ahead log beside it,
 /// so both are copied to a private folder first.
 fn open_copy(db: &Path) -> Result<(Connection, TempDir), String> {
-    let dir = TempDir::new()?;
-    let copy = dir.0.join("cookies.sqlite");
+    let dir = private_dir().map_err(|error| error.to_string())?;
+    let copy = dir.path().join("cookies.sqlite");
     fs::copy(db, &copy).map_err(|error| error.to_string())?;
     let mut wal = db.as_os_str().to_owned();
     wal.push("-wal");
-    let _ = fs::copy(&wal, dir.0.join("cookies.sqlite-wal"));
+    let _ = fs::copy(&wal, dir.path().join("cookies.sqlite-wal"));
     let connection = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|error| error.to_string())?;
     Ok((connection, dir))
@@ -254,30 +255,12 @@ fn open_copy(db: &Path) -> Result<(Connection, TempDir), String> {
 
 /// A folder only this user can read, removed when dropped. It briefly holds
 /// the copied cookies.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    fn new() -> Result<Self, String> {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(0);
-        let path =
-            std::env::temp_dir().join(format!("ymusic-import-{}-{nanos}", std::process::id()));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder
-            .create(&path)
-            .map_err(|error| format!("could not create {path:?}: {error}"))?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn private_dir() -> std::io::Result<TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("ymusic-import-");
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+    builder.tempdir()
 }
 
 fn read_firefox(db: &Path) -> Result<Vec<Cookie<'static>>, String> {
@@ -629,6 +612,21 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_copied_cookies_sit_in_a_folder_only_this_user_can_read() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = private_dir().unwrap();
+        let path = dir.path().to_path_buf();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        drop(dir);
+        assert!(!path.exists());
     }
 
     #[test]

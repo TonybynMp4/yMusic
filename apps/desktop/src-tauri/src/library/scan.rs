@@ -390,33 +390,10 @@ fn cover_in(dir: &Path) -> Option<(PathBuf, String)> {
         .map(|(_, path, extension)| (path, extension))
 }
 
-/// Minimal PNG/JPEG header reads. Avoids pulling in a full image crate for two
-/// numbers that only affect layout.
+/// Read from the header, for the formats a cover comes in.
 fn image_dimensions(data: &[u8]) -> Option<(u32, u32)> {
-    if data.starts_with(&[0x89, b'P', b'N', b'G']) && data.len() >= 24 {
-        let width = u32::from_be_bytes(data[16..20].try_into().ok()?);
-        let height = u32::from_be_bytes(data[20..24].try_into().ok()?);
-        return Some((width, height));
-    }
-    if data.starts_with(&[0xFF, 0xD8]) {
-        let mut i = 2;
-        while i + 9 < data.len() {
-            if data[i] != 0xFF {
-                i += 1;
-                continue;
-            }
-            let marker = data[i + 1];
-            // SOF0..SOF15, excluding the non-frame markers DHT/JPG/DAC.
-            if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
-                let height = u16::from_be_bytes([data[i + 5], data[i + 6]]) as u32;
-                let width = u16::from_be_bytes([data[i + 7], data[i + 8]]) as u32;
-                return Some((width, height));
-            }
-            let length = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
-            i += 2 + length;
-        }
-    }
-    None
+    let size = imagesize::blob_size(data).ok()?;
+    Some((size.width.try_into().ok()?, size.height.try_into().ok()?))
 }
 
 fn codec_of(file_type: FileType) -> AudioCodec {
@@ -458,6 +435,18 @@ mod tests {
             Some((dir.join("cover.png"), "png".to_string()))
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reads_the_size_of_a_webp_cover() {
+        // A black 30 by 20 image.
+        let webp = [
+            0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50,
+            0x38, 0x4c, 0x0e, 0x00, 0x00, 0x00, 0x2f, 0x1d, 0xc0, 0x04, 0x00, 0x07, 0x10, 0x11,
+            0xfd, 0x0f, 0x44, 0x44, 0xff, 0x03,
+        ];
+        assert_eq!(image_dimensions(&webp), Some((30, 20)));
+        assert_eq!(image_dimensions(b"not an image"), None);
     }
 
     #[test]

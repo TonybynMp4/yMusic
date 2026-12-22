@@ -2030,6 +2030,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagesize"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
+
+[[package]]
 name = "indexmap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6036,6 +6042,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "gtk",
+ "imagesize",
  "insta",
  "keyring",
  "libc",
@@ -6046,6 +6053,7 @@ dependencies = [
  "percent-encoding",
  "reqwest 0.12.28",
  "rusqlite",
+ "rustix",
  "secret-service 6.0.0",
  "semver",
  "serde",
@@ -6063,6 +6071,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tauri-specta",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

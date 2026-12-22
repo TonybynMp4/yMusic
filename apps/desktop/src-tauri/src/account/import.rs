@@ -241,7 +241,10 @@ fn now_secs() -> i64 {
 /// Opens a copy of a browser's cookie database. The browser may hold it open,
 /// and its most recent writes may still sit in the write-ahead log beside it,
 /// so both are copied to a private folder first.
-fn open_copy(db: &Path) -> Result<(Connection, TempDir), String> {
+///
+/// Bind the folder first, as here. Variables drop in reverse order, and Windows
+/// won't delete the copied cookies while the connection has them open.
+fn open_copy(db: &Path) -> Result<(TempDir, Connection), String> {
     let dir = private_dir().map_err(|error| error.to_string())?;
     let copy = dir.path().join("cookies.sqlite");
     fs::copy(db, &copy).map_err(|error| error.to_string())?;
@@ -250,7 +253,7 @@ fn open_copy(db: &Path) -> Result<(Connection, TempDir), String> {
     let _ = fs::copy(&wal, dir.path().join("cookies.sqlite-wal"));
     let connection = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|error| error.to_string())?;
-    Ok((connection, dir))
+    Ok((dir, connection))
 }
 
 /// A folder only this user can read, removed when dropped. It briefly holds
@@ -264,7 +267,7 @@ fn private_dir() -> std::io::Result<TempDir> {
 }
 
 fn read_firefox(db: &Path) -> Result<Vec<Cookie<'static>>, String> {
-    let (connection, _dir) = open_copy(db)?;
+    let (_dir, connection) = open_copy(db)?;
     // Container tabs keep their own cookies under a non-empty origin
     // attribute; the session to import is the one outside any container.
     let mut statement = connection
@@ -432,7 +435,7 @@ mod chromium {
     }
 
     pub fn read(db: &Path, keyring: &str) -> Result<Vec<Cookie<'static>>, String> {
-        let (connection, _dir) = open_copy(db)?;
+        let (_dir, connection) = open_copy(db)?;
         // From schema version 24, each value starts with a hash of its domain.
         let version: i64 = connection
             .query_row("SELECT value FROM meta WHERE key = 'version'", [], |row| {

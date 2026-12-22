@@ -342,6 +342,18 @@ fn library_commands_round_trip_over_ipc() {
     .expect("library_resolve should succeed")
     .deserialize::<serde_json::Value>()
     .expect("lease json");
+    let missing = get_ipc_response(
+        &webview,
+        request("library_resolve", serde_json::json!({ "id": "local:gone" })),
+    )
+    .expect_err("a track not in the library has no lease");
+    assert_eq!(
+        missing,
+        serde_json::json!({
+            "missing": true,
+            "message": "no track in the library with id `local:gone`",
+        })
+    );
     // The lease must satisfy the same schema a YouTube lease will. A local
     // file never expires and has no YouTube loudness.
     insta::assert_json_snapshot!("library_lease", lease, {

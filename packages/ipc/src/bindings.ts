@@ -423,6 +423,16 @@ export type QueuePosition = {
 	positionMs: number,
 };
 
+/**  Why a track has no lease, as the webview gets it. */
+export type ResolveError = {
+	/**
+	 *  The file is no longer on disk, or the track no longer in the library:
+	 *  trying again will not help.
+	 */
+	missing: boolean,
+	message: string,
+};
+
 /**  Both files, as read at launch. */
 export type SavedQueue = {
 	queue: unknown | null,

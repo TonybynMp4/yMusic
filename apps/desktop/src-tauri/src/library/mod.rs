@@ -31,6 +31,28 @@ pub enum LibraryError {
     NotADirectory(PathBuf),
 }
 
+/// Why a track has no lease, as the webview gets it.
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveError {
+    /// The file is no longer on disk, or the track no longer in the library:
+    /// trying again will not help.
+    pub missing: bool,
+    pub message: String,
+}
+
+impl From<LibraryError> for ResolveError {
+    fn from(error: LibraryError) -> Self {
+        Self {
+            missing: matches!(
+                error,
+                LibraryError::UnknownTrack(_) | LibraryError::MissingFile(..)
+            ),
+            message: error.to_string(),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, LibraryError>;
 
 /// The codec a file holds, the local half of `AudioCodec` in `@ymusic/core`.

@@ -19,9 +19,11 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
 use percent_encoding::percent_decode_str;
-use reqwest::{redirect, Url};
+use reqwest::Url;
 use sha2::{Digest, Sha256};
 use tauri::http::{header, Request, Response, StatusCode};
+
+use crate::http::{describe, redirects_within};
 
 pub const SCHEME: &str = "img";
 
@@ -38,7 +40,6 @@ const ALLOWED_HOSTS: [&str; 3] = [".googleusercontent.com", ".ggpht.com", ".ytim
 /// query. It is the one path on `music.youtube.com` the scheme fetches.
 const RADIO_ART_HOST: &str = "music.youtube.com";
 const RADIO_ART_PATH: &str = "/image/radioart";
-const MAX_REDIRECTS: usize = 10;
 /// The cache trims itself back to `TRIM_TO_BYTES` once it passes this.
 const CAP_BYTES: u64 = 100 * 1024 * 1024;
 const TRIM_TO_BYTES: u64 = 90 * 1024 * 1024;
@@ -75,15 +76,7 @@ impl Images {
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(TIMEOUT)
-            .redirect(redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() > MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if allowed(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirected off the image hosts")
-                }
-            }))
+            .redirect(redirects_within(allowed))
             .build()
             .expect("a client with timeouts and a redirect policy");
         let images = Self {
@@ -209,7 +202,14 @@ impl Images {
                         return None;
                     }
                 }
-                Err(error) => tracing::debug!(url, attempt, %error, "artwork request failed"),
+                Err(error) => {
+                    // A refused redirect is refused again next time.
+                    let refused = error.is_redirect();
+                    tracing::debug!(url, attempt, error = %describe(error), "artwork request failed");
+                    if refused {
+                        return None;
+                    }
+                }
             }
         }
         tracing::debug!(url, attempts, "gave up on artwork");
@@ -709,10 +709,10 @@ mod tests {
         let (url, served) = serve(vec![(redirect.leak(), b"")]);
         let dir = scratch("fetch-redirect");
         let images = Images::new(dir.join("images"));
-        let fetched = tauri::async_runtime::block_on(images.fetch(&url, 1));
+        let fetched = tauri::async_runtime::block_on(images.fetch(&url, ATTEMPTS));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(fetched, None);
-        assert_eq!(served.load(Ordering::SeqCst), 1);
+        assert_eq!(served.load(Ordering::SeqCst), 1, "not asked again");
         assert_eq!(reached.load(Ordering::SeqCst), 0);
     }
 

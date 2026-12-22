@@ -48,6 +48,21 @@ pub struct Http {
     client: reqwest::Client,
 }
 
+/// Follows redirects as long as `allowed` takes each one. The error names the
+/// host only: the rest of the URL can hold a signature.
+pub(crate) fn redirects_within(allowed: fn(&Url) -> bool) -> redirect::Policy {
+    redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if allowed(attempt.url()) {
+            attempt.follow()
+        } else {
+            let host = attempt.url().host_str().unwrap_or("no host").to_string();
+            attempt.error(format!("redirected to {host}, which is not allowed"))
+        }
+    })
+}
+
 impl Default for Http {
     fn default() -> Self {
         Self::new()
@@ -63,16 +78,7 @@ impl Http {
             // back, as the HTTP plugin's jar did. Signed in, the engine sends
             // its own Cookie header and the jar stays out of the way.
             .cookie_provider(Arc::new(reqwest::cookie::Jar::default()))
-            .redirect(redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() > MAX_REDIRECTS {
-                    attempt.error("too many redirects")
-                } else if allowed(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    let url = attempt.url().to_string();
-                    attempt.error(format!("redirected off YouTube to {url}"))
-                }
-            }))
+            .redirect(redirects_within(allowed))
             .user_agent(concat!("ymusic/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("a client with a timeout, a jar and a redirect policy");
@@ -181,7 +187,7 @@ fn allowed(url: &Url) -> bool {
 }
 
 /// reqwest's `Display` leaves out the cause, which is the part worth reading.
-fn describe(err: reqwest::Error) -> String {
+pub(crate) fn describe(err: reqwest::Error) -> String {
     let mut message = err.to_string();
     let mut source = std::error::Error::source(&err);
     while let Some(cause) = source {

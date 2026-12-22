@@ -28,9 +28,9 @@ export function useTopTracks(recap: Recap, actions: BrowseActions) {
   return { tracks, play };
 }
 
-function Stat(props: { label: string; value: string; className?: string | undefined }) {
+function Stat(props: { label: string; value: string }) {
   return (
-    <div className={cn("flex flex-col gap-1 rounded-xl bg-secondary px-4 py-3", props.className)}>
+    <div className="flex flex-col gap-1 rounded-xl bg-card px-4 py-4">
       <dt className="text-xs text-muted-foreground">{props.label}</dt>
       <dd className="text-xl font-semibold tabular-nums">{props.value}</dd>
     </div>
@@ -38,18 +38,14 @@ function Stat(props: { label: string; value: string; className?: string | undefi
 }
 
 /** Minutes, plays, songs and artists, as a list of tiles. */
-export function Totals(props: {
-  recap: Recap;
-  className?: string | undefined;
-  tile?: string | undefined;
-}) {
+export function Totals(props: { recap: Recap; className?: string | undefined }) {
   const { recap } = props;
   return (
     <dl className={cn("grid grid-cols-2 gap-3 @xl:grid-cols-4", props.className)}>
-      <Stat className={props.tile} label="Listened" value={formatMinutes(recap.listenedMs)} />
-      <Stat className={props.tile} label="Plays" value={recap.listens.toLocaleString()} />
-      <Stat className={props.tile} label="Songs" value={recap.songs.toLocaleString()} />
-      <Stat className={props.tile} label="Artists" value={recap.artists.toLocaleString()} />
+      <Stat label="Listened" value={formatMinutes(recap.listenedMs)} />
+      <Stat label="Plays" value={recap.listens.toLocaleString()} />
+      <Stat label="Songs" value={recap.songs.toLocaleString()} />
+      <Stat label="Artists" value={recap.artists.toLocaleString()} />
     </dl>
   );
 }
@@ -138,11 +134,11 @@ export function SongRows(props: { recap: Recap; actions: BrowseActions }) {
   );
 }
 
-function Cards(props: { children: ReactNode; className?: string | undefined }) {
+function Cards(props: { children: ReactNode }) {
   return (
     <ul
       // Five across fits a top ten in two full rows; two across below that.
-      className={cn("grid grid-cols-2 gap-4 @xl:grid-cols-5", props.className)}
+      className="grid grid-cols-2 gap-4 @xl:grid-cols-5"
     >
       {props.children}
     </ul>
@@ -241,10 +237,9 @@ export function ArtistRows(props: {
 export function AlbumCards(props: {
   albums: readonly RecapAlbum[];
   onOpen: BrowseActions["onOpen"];
-  className?: string | undefined;
 }) {
   return (
-    <Cards className={props.className}>
+    <Cards>
       {props.albums.map((album) => {
         const albumId = album.albumId;
         return (

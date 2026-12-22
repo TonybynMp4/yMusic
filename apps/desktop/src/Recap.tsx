@@ -103,9 +103,20 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
       {recap.isError ? (
         <Empty text="Recap could not be read. The log has the details." />
       ) : empty && !loading ? (
-        <Empty
-          text={`Nothing heard ${shown.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
-        />
+        <>
+          <Empty
+            text={`Nothing heard ${shown.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
+          />
+          {/* The chart has its own timeframe, which may well have plays. */}
+          {shown.kind !== "all" && (
+            <RecapChart
+              controls={chart}
+              onControls={setChart}
+              now={now}
+              firstListenAt={data.firstListenAt}
+            />
+          )}
+        </>
       ) : (
         <div aria-busy={data === undefined || loading} className="grid grid-cols-12 gap-3">
           {data === undefined || loading ? (
@@ -147,7 +158,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
         <section
           aria-label="Top song"
           className={cn(
-            "group relative col-span-12 overflow-hidden rounded-xl bg-card",
+            "relative col-span-12 overflow-hidden rounded-xl bg-card",
             artist && "@3xl:col-span-8",
           )}
         >
@@ -160,13 +171,20 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
           )}
           <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-card/20" />
           <div className="relative flex items-center gap-4 p-4 @md:gap-5">
-            <PlayableArt
-              track={track}
-              actions={actions}
-              width={144}
-              iconSize={36}
-              className="size-24 shrink-0 rounded-lg shadow-xl @md:size-28 @xl:size-36"
-            />
+            <button
+              type="button"
+              aria-label={playing ? `Pause ${track.title}` : `Play ${track.title}`}
+              onClick={() => play(track)}
+              className="group shrink-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <PlayableArt
+                track={track}
+                actions={actions}
+                width={144}
+                iconSize={36}
+                className="size-24 rounded-lg shadow-xl @md:size-28 @xl:size-36"
+              />
+            </button>
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-xs font-medium text-muted-foreground">
                 Top song, {periodLabel(props.period).toLowerCase()}
@@ -225,7 +243,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
           )}
         </button>
       )}
-      <Totals recap={recap} className="col-span-12" tile="bg-card py-4" />
+      <Totals recap={recap} className="col-span-12" />
     </>
   );
 }

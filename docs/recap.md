@@ -56,11 +56,15 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 - The top ten songs, artists and albums, ranked by plays, then by time. Artists with a channel id group by it, and the rest group by name with case ignored. Albums group by album id, or by title and first artist for local files. An artist's picture is the art of their most played song, since the history has no artist images.
 - Time heard per day, and per hour of the day.
 
-Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page. The chart shows a bar a day for the day ranges, a month for a year, and a year for all time. The chart card switches between that and the hours of the day, and between bars and an area. Its y axis steps by 1, 2 or 5 times a power of ten, in minutes or past ten hours in hours (`axisFor` in `recap.ts`), and hovering a bar shows its exact time.
+The page is a grid of cards: the top song, with a Play button, beside the top artist, then the totals, the chart, the top songs beside the top artists, and the top albums. It lays out by its own width through container queries rather than the window's, since the sidebar takes part of it. Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page.
 
-### Preview
+While a period not read yet loads, the cards turn into skeletons of their shape and the picked chip shows a spinner, once the read has taken 150 ms. Most reads take a few milliseconds, so this rarely shows.
 
-Settings has a temporary Recap preview group to compare designs in the app before one is kept. Layout picks Classic (the totals, lists, then the chart), Spotlight (the top song large with a sentence for the totals), Grid (tiles and cards on one grid) or Story (one figure or top item per section). Loading picks what shows while a period not read yet loads, once it has taken 150 ms: Fade, Skeleton, a spinner in the chip, a progress bar under the chips, or nothing. The choice is kept in `localStorage` under `recapPreview` rather than in `settings.json`, so dropping it later leaves nothing in Rust. Once a layout and a loading style are chosen, the others, the group and `recapPreview.ts` go.
+### The chart
+
+The chart has its own timeframe, apart from the page's chips: the last week or 30 days a bar a day, the last twelve months a bar a month, or all time a bar a month, or a year once that is more than two years (`chartBars` in `recap.ts`). It reads that range with `history_recap` under its own query key, asking for no top lists. Rust returns days, and the chart adds them up into months and years, at most a few thousand numbers. It switches between that and the hours of the day, and between bars and an area. Its controls are kept by the page, above anything that changes with the period, so picking another period leaves them as they were. They are not saved across restarts.
+
+It is shadcn's chart component, on Recharts. Its y axis steps by 1, 2 or 5 times a power of ten, in minutes or past ten hours in hours (`axisFor`), and hovering shows the exact time and date or hour. Bars and areas animate in, except with reduced motion.
 
 The query adds the range's plays up per song once, into a temporary table, and builds every total and top list from that. Titles, artists and covers are only looked up for the songs that make a list. Reading the plays again for each list took about 14 times as long on a year of 500 songs a day.
 

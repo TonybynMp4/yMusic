@@ -34,6 +34,7 @@ pub(crate) const LABEL_WORDS: &[&str] = &[
     "m/v",
     "officiel",
     "official",
+    "stream",
     "video",
     "visualiser",
     "visualizer",

@@ -458,6 +458,30 @@ mod tests {
     }
 
     #[test]
+    fn an_audio_stream_is_the_song_and_a_live_stream_is_not() {
+        let album = [cand(
+            "yt:song",
+            "What do you want from me?",
+            "Bad Omens",
+            Some(176_000),
+            Some("THE DEATH OF PEACE OF MIND"),
+            LibraryStatus::None,
+        )];
+        let pick = |label: &str| {
+            let query = MatcherQuery {
+                title: format!("Bad Omens - What do you want from me? ({label})"),
+                artist: "SUMERIAN".into(),
+                duration_ms: Some(176_000),
+                candidate_kind: CandidateKind::Songs,
+                counterpart: None,
+            };
+            deterministic_pick(&query, &album).and_then(|pick| pick.choice_id)
+        };
+        assert_eq!(pick("Official Audio Stream").as_deref(), Some("yt:song"));
+        assert_eq!(pick("Official Live Stream"), None);
+    }
+
+    #[test]
     fn deterministic_pick_matches_reuploaders_and_rejects_live_and_wrong_artists() {
         let geth_query = MatcherQuery {
             title: "Sleep Token - Gethsemane".into(),

@@ -110,22 +110,21 @@ function words(text: string): string[] {
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 
 /**
- * Whether a track has anything to do with `query`: it shares a meaningful word
- * (three or more characters, not a stopword) with the track's title, artists
- * or album. A word may be the start of a longer one, since the query trails
- * what is typed. A query with no meaningful word matches nothing.
+ * Whether a text has anything to do with `query`: it shares a meaningful word
+ * (three or more characters, not a stopword) with it. A word may be the start
+ * of a longer one, since the query trails what is typed. A query with no
+ * meaningful word matches nothing.
  *
  * YouTube Music pads a search page with loosely related filler from the same
  * genre, so a liked song that only shares a genre with the query must keep its
  * place rather than jump above the real matches.
  */
-export function searchRelevance(query: string): (track: Track) => boolean {
+export function searchMatcher(query: string): (text: string) => boolean {
   const tokens = words(query).filter((word) =>
     UNSPACED.test(word) ? word.length >= 2 : word.length >= 3 && !STOPWORDS.has(word),
   );
   if (tokens.length === 0) return () => false;
-  return (track) => {
-    const text = [track.title, track.album ?? "", ...track.artists.map((a) => a.name)].join(" ");
+  return (text) => {
     const haystack = words(text);
     const joined = haystack.join(" ");
     return tokens.some((token) =>
@@ -134,6 +133,17 @@ export function searchRelevance(query: string): (track: Track) => boolean {
         : haystack.some((word) => word.startsWith(token)),
     );
   };
+}
+
+/** A track's title, album and artists, for `searchMatcher`. */
+function trackText(track: Track): string {
+  return [track.title, track.album ?? "", ...track.artists.map((a) => a.name)].join(" ");
+}
+
+/** Whether a track's title, artists or album match `query`, as `searchMatcher` decides. */
+export function searchRelevance(query: string): (track: Track) => boolean {
+  const matches = searchMatcher(query);
+  return (track) => matches(trackText(track));
 }
 
 /**
@@ -159,16 +169,28 @@ export function prioritizeTracks(
  * Keeps YouTube Music's top result item first (so an obvious non-library top
  * hit is never hidden) and preserves YouTube's cross-kind shelf order, while
  * prioritizing `top.tracks` and every track shelf (`songs` and `videos`).
+ *
+ * `matches` is the query's `searchMatcher`. The songs listed under the top
+ * result come without artists, so when the top result itself matches (an
+ * artist card for "boston manor"), every song under it counts as a match.
  */
 export function prioritizeResults(
   results: SearchResults,
   statusOf: (track: Track) => SongLibraryStatus,
-  isRelevant: (track: Track) => boolean,
+  matches: (text: string) => boolean,
 ): SearchResults {
+  const isRelevant = (track: Track) => matches(trackText(track));
+  const top = results.top;
+  const topMatches =
+    top !== null &&
+    (top.item.kind === "card" ? matches(top.item.card.title) : isRelevant(top.item.track));
   return {
     ...results,
-    top: results.top
-      ? { ...results.top, tracks: prioritizeTracks(results.top.tracks, statusOf, isRelevant) }
+    top: top
+      ? {
+          ...top,
+          tracks: prioritizeTracks(top.tracks, statusOf, topMatches ? () => true : isRelevant),
+        }
       : null,
     shelves: results.shelves.map((shelf) =>
       shelf.kind === "tracks"

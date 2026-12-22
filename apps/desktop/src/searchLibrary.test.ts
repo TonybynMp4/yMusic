@@ -6,6 +6,7 @@ import {
   combineSearchPages,
   prioritizeResults,
   prioritizeTracks,
+  searchMatcher,
   searchRelevance,
   songLibraryStatus,
   type LibraryMembership,
@@ -267,5 +268,45 @@ describe("prioritizeTracks relevance", () => {
       "yt:filler1",
       "yt:filler2",
     ]);
+  });
+});
+
+describe("prioritizeResults top result", () => {
+  const m = membership({ liked: ["liked"] });
+  const statusOf = (t: Track) => songLibraryStatus(t, m);
+  // Songs under a top result card come without artists, as YouTube lists them.
+  const bare = (id: string, title: string) => ({ ...song(id, title, ""), artists: [] });
+  const artistCard: BrowseCard = {
+    kind: "artist",
+    id: "UCboston",
+    title: "Boston Manor",
+    subtitle: "Artist",
+    thumbnails: [],
+  };
+
+  it("counts every song under a matching top result as a match", () => {
+    const results: SearchResults = {
+      top: {
+        item: { kind: "card", card: artistCard },
+        tracks: [bare("yt:a", "Algorithm (Acoustic)"), bare("yt:liked", "Liquid")],
+      },
+      shelves: [],
+      filters: [],
+    };
+    const prioritized = prioritizeResults(results, statusOf, searchMatcher("boston manor"));
+    expect(prioritized.top?.tracks.map((t) => t.id)).toEqual(["yt:liked", "yt:a"]);
+  });
+
+  it("leaves the songs under a top result that does not match in YouTube's order", () => {
+    const results: SearchResults = {
+      top: {
+        item: { kind: "card", card: artistCard },
+        tracks: [bare("yt:a", "Algorithm (Acoustic)"), bare("yt:liked", "Liquid")],
+      },
+      shelves: [],
+      filters: [],
+    };
+    const prioritized = prioritizeResults(results, statusOf, searchMatcher("sleep token"));
+    expect(prioritized.top?.tracks.map((t) => t.id)).toEqual(["yt:a", "yt:liked"]);
   });
 });

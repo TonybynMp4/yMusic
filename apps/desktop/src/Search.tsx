@@ -9,7 +9,7 @@ import { Card, Shelf, ShelfHeader, type BrowseActions } from "./Browse.tsx";
 import {
   combineSearchPages,
   prioritizeResults,
-  searchRelevance,
+  searchMatcher,
   type SongLibraryStatus,
 } from "./searchLibrary.ts";
 import { TrackList } from "./TrackList.tsx";
@@ -67,14 +67,14 @@ export function YouTubeResults({
 }) {
   const { filter, pages, query, results: rawResults } = youtube;
   const statusOf = useSearchLibrary(account, syncLiked);
-  const isRelevant = useMemo(() => searchRelevance(query), [query]);
+  const matches = useMemo(() => searchMatcher(query), [query]);
   const results = useMemo(() => {
     if (pages.length === 0) return null;
     if (statusOf === null) return rawResults;
     // Prioritize each page on its own so loading page 2+ on a scrolled chip
     // never jumps new matches above the viewport.
-    return combineSearchPages(pages.map((page) => prioritizeResults(page, statusOf, isRelevant)));
-  }, [pages, rawResults, statusOf, isRelevant]);
+    return combineSearchPages(pages.map((page) => prioritizeResults(page, statusOf, matches)));
+  }, [pages, rawResults, statusOf, matches]);
   if (results === null) return youtube.loading ? <Loading /> : null;
   const libraryStatus = statusOf ?? undefined;
   return filter === null ? (

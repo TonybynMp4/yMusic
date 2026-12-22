@@ -707,10 +707,9 @@ mod tests {
         let (elsewhere, reached) = serve(vec![("200 OK", JPEG)]);
         let redirect = format!("302 Found\r\nLocation: {elsewhere}");
         let (url, served) = serve(vec![(redirect.leak(), b"")]);
-        let dir = scratch("fetch-redirect");
-        let images = Images::new(dir.join("images"));
+        // Fetching alone never writes to the cache, so it needs no folder.
+        let images = Images::new(PathBuf::from("no-such-folder"));
         let fetched = tauri::async_runtime::block_on(images.fetch(&url, ATTEMPTS));
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(fetched, None);
         assert_eq!(served.load(Ordering::SeqCst), 1, "not asked again");
         assert_eq!(reached.load(Ordering::SeqCst), 0);

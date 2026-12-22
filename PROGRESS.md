@@ -67,7 +67,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Shuffle mixes rows that arrive later into the tracks still to come
 - [x] A search result starts that song's radio
 - [x] Autoplay: YouTube Music's suggestions after the queue, with a switch
-- [x] Reorder the queue by dragging
+- [x] Reorder the queue by dragging or from the keyboard
 - [x] The queue follows the playing song, with a button back to it when it is out of view
 - [x] "Play next" and "Add to queue" in a track's menu
 

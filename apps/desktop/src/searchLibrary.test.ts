@@ -6,6 +6,7 @@ import {
   combineSearchPages,
   prioritizeResults,
   prioritizeTracks,
+  searchRelevance,
   songLibraryStatus,
   type LibraryMembership,
 } from "./searchLibrary.ts";
@@ -46,6 +47,12 @@ function membership(
       return "none";
     },
   };
+}
+
+const anything = () => true;
+
+function song(id: string, title: string, artist: string, album: string | null = null): Track {
+  return { ...track(id), title, album, artists: [{ name: artist, channelId: null }] };
 }
 
 describe("songLibraryStatus", () => {
@@ -89,7 +96,7 @@ describe("prioritizeTracks", () => {
       track("yt:o2"),
       track("yt:l2"),
     ];
-    const sorted = prioritizeTracks(list, (t) => songLibraryStatus(t, m));
+    const sorted = prioritizeTracks(list, (t) => songLibraryStatus(t, m), anything);
     expect(sorted.map((t) => t.id)).toEqual([
       "yt:l1",
       "yt:l2",
@@ -135,7 +142,7 @@ describe("prioritizeResults", () => {
       filters: ["songs", "videos", "albums"],
     };
 
-    const prioritized = prioritizeResults(results, statusOf);
+    const prioritized = prioritizeResults(results, statusOf, anything);
     expect(prioritized.top?.item).toEqual(results.top?.item);
     expect(prioritized.top?.tracks.map((t) => t.id)).toEqual(["yt:l1", "yt:s1", "yt:o1"]);
     expect(prioritized.shelves.map((s) => s.filter)).toEqual(["albums", "songs", "videos"]);
@@ -161,7 +168,7 @@ describe("prioritizeResults", () => {
       shelves: [],
       filters: [],
     };
-    const prioritized = prioritizeResults(results, statusOf);
+    const prioritized = prioritizeResults(results, statusOf, anything);
     expect(prioritized.top?.item).toEqual({ kind: "card", card });
     expect(prioritized.top?.tracks.map((t) => t.id)).toEqual(["yt:l1", "yt:s1", "yt:o1"]);
   });
@@ -178,7 +185,7 @@ describe("prioritizeResults", () => {
       filters: [],
     };
     const combined = combineSearchPages(
-      [page1, page2].map((page) => prioritizeResults(page, statusOf)),
+      [page1, page2].map((page) => prioritizeResults(page, statusOf, anything)),
     );
     const shelf = combined?.shelves[0];
     expect(shelf?.kind === "tracks" ? shelf.tracks.map((t) => t.id) : []).toEqual([
@@ -198,5 +205,67 @@ describe("prioritizeResults", () => {
         ratingOf: () => rating,
       }),
     ).toBe("none");
+  });
+});
+
+describe("searchRelevance", () => {
+  it("matches meaningful words against the title, artists and album", () => {
+    const isRelevant = searchRelevance("Bad Omens - What do you want from me?");
+    expect(isRelevant(song("yt:a", "What Do You Want From Me?", "Bad Omens"))).toBe(true);
+    expect(isRelevant(song("yt:b", "Just Pretend", "Bad Omens"))).toBe(true);
+    // Shares only stopwords ("you", "what") with the query.
+    expect(isRelevant(song("yt:c", "Can You Feel My Heart", "Bring Me The Horizon"))).toBe(false);
+    expect(isRelevant(song("yt:d", "Take Me Back To Eden", "Sleep Token"))).toBe(false);
+  });
+
+  it("matches the start of a word, ignoring case and accents", () => {
+    const isRelevant = searchRelevance("beyonce halo");
+    expect(isRelevant(song("yt:a", "Crazy in Love", "Beyonc\u00e9"))).toBe(true);
+    expect(searchRelevance("bad ome")(song("yt:b", "Like A Villain", "Bad Omens"))).toBe(true);
+    expect(searchRelevance("eden")(song("yt:c", "Edenic", "Someone"))).toBe(true);
+    expect(searchRelevance("eden")(song("yt:d", "Garden", "Someone"))).toBe(false);
+  });
+
+  it("matches a word in the album", () => {
+    const isRelevant = searchRelevance("vessel");
+    expect(isRelevant(song("yt:a", "Car Radio", "Twenty One Pilots", "Vessel"))).toBe(true);
+  });
+
+  it("matches scripts without spaces as substrings", () => {
+    const isRelevant = searchRelevance("\u591c\u306b\u99c6\u3051\u308b");
+    expect(isRelevant(song("yt:a", "\u591c\u306b\u99c6\u3051\u308b", "YOASOBI"))).toBe(true);
+    expect(isRelevant(song("yt:b", "\u7fa4\u9752", "YOASOBI"))).toBe(false);
+  });
+
+  it("matches nothing when the query has no meaningful word", () => {
+    expect(searchRelevance("you me")(song("yt:a", "You and Me", "Someone"))).toBe(false);
+    expect(searchRelevance("")(song("yt:b", "Anything", "Someone"))).toBe(false);
+  });
+});
+
+describe("prioritizeTracks relevance", () => {
+  it("leaves liked genre filler in YouTube's place and boosts only matching library songs", () => {
+    const m = membership({ liked: ["filler1", "filler2", "match"], library: ["saved"] });
+    const list = [
+      song("yt:hit", "What Do You Want From Me?", "Bad Omens"),
+      song("yt:other", "Artificial Suicide", "Bad Omens"),
+      song("yt:filler1", "Take Me Back To Eden", "Sleep Token"),
+      song("yt:match", "Just Pretend", "Bad Omens"),
+      song("yt:filler2", "Can You Feel My Heart", "Bring Me The Horizon"),
+      song("yt:saved", "The Death of Peace of Mind", "Bad Omens"),
+    ];
+    const sorted = prioritizeTracks(
+      list,
+      (t) => songLibraryStatus(t, m),
+      searchRelevance("Bad Omens - What do you want from me?"),
+    );
+    expect(sorted.map((t) => t.id)).toEqual([
+      "yt:match",
+      "yt:saved",
+      "yt:hit",
+      "yt:other",
+      "yt:filler1",
+      "yt:filler2",
+    ]);
   });
 });

@@ -40,19 +40,121 @@ export function songLibraryStatus(track: Track, membership: LibraryMembership): 
 }
 
 /**
+ * Words too common to tie a result to a query: "what do you want from me"
+ * shares "you" with half of any genre's titles.
+ */
+const STOPWORDS = new Set([
+  "and",
+  "are",
+  "but",
+  "can",
+  "did",
+  "does",
+  "dont",
+  "for",
+  "from",
+  "feat",
+  "featuring",
+  "had",
+  "has",
+  "have",
+  "her",
+  "him",
+  "his",
+  "how",
+  "into",
+  "its",
+  "just",
+  "not",
+  "now",
+  "off",
+  "official",
+  "one",
+  "our",
+  "out",
+  "she",
+  "that",
+  "the",
+  "their",
+  "them",
+  "then",
+  "there",
+  "they",
+  "this",
+  "too",
+  "was",
+  "were",
+  "what",
+  "when",
+  "where",
+  "who",
+  "why",
+  "will",
+  "with",
+  "you",
+  "your",
+]);
+
+/** Lowercase, accent-free words, split on anything that is not a letter or digit. */
+function words(text: string): string[] {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['\u2019]/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word !== "");
+}
+
+/** Scripts written without spaces between words, matched as substrings. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+
+/**
+ * Whether a track has anything to do with `query`: it shares a meaningful word
+ * (three or more characters, not a stopword) with the track's title, artists
+ * or album. A word may be the start of a longer one, since the query trails
+ * what is typed. A query with no meaningful word matches nothing.
+ *
+ * YouTube Music pads a search page with loosely related filler from the same
+ * genre, so a liked song that only shares a genre with the query must keep its
+ * place rather than jump above the real matches.
+ */
+export function searchRelevance(query: string): (track: Track) => boolean {
+  const tokens = words(query).filter((word) =>
+    UNSPACED.test(word) ? word.length >= 2 : word.length >= 3 && !STOPWORDS.has(word),
+  );
+  if (tokens.length === 0) return () => false;
+  return (track) => {
+    const text = [track.title, track.album ?? "", ...track.artists.map((a) => a.name)].join(" ");
+    const haystack = words(text);
+    const joined = haystack.join(" ");
+    return tokens.some((token) =>
+      UNSPACED.test(token)
+        ? joined.includes(token)
+        : haystack.some((word) => word.startsWith(token)),
+    );
+  };
+}
+
+/**
  * Places liked songs first, then songs in the user's library, then the rest,
- * preserving YouTube's order within each group.
+ * preserving YouTube's order within each group. Only tracks `isRelevant`
+ * accepts move: the rest keep their place among YouTube's results.
  */
 export function prioritizeTracks(
   tracks: readonly Track[],
   statusOf: (track: Track) => SongLibraryStatus,
+  isRelevant: (track: Track) => boolean,
 ): Track[] {
   if (tracks.length <= 1) return [...tracks];
-  return tracks.toSorted((a, b) => RANK[statusOf(a)] - RANK[statusOf(b)]);
+  const rank = (track: Track) => (isRelevant(track) ? RANK[statusOf(track)] : RANK.none);
+  const ranks = new Map(tracks.map((track) => [track, rank(track)]));
+  return tracks.toSorted((a, b) => (ranks.get(a) ?? 0) - (ranks.get(b) ?? 0));
 }
 
 /**
- * Prioritizes liked and library songs within one search answer.
+ * Prioritizes liked and library songs that match the query within one search
+ * answer.
  *
  * Keeps YouTube Music's top result item first (so an obvious non-library top
  * hit is never hidden) and preserves YouTube's cross-kind shelf order, while
@@ -61,15 +163,16 @@ export function prioritizeTracks(
 export function prioritizeResults(
   results: SearchResults,
   statusOf: (track: Track) => SongLibraryStatus,
+  isRelevant: (track: Track) => boolean,
 ): SearchResults {
   return {
     ...results,
     top: results.top
-      ? { ...results.top, tracks: prioritizeTracks(results.top.tracks, statusOf) }
+      ? { ...results.top, tracks: prioritizeTracks(results.top.tracks, statusOf, isRelevant) }
       : null,
     shelves: results.shelves.map((shelf) =>
       shelf.kind === "tracks"
-        ? { ...shelf, tracks: prioritizeTracks(shelf.tracks, statusOf) }
+        ? { ...shelf, tracks: prioritizeTracks(shelf.tracks, statusOf, isRelevant) }
         : shelf,
     ),
   };

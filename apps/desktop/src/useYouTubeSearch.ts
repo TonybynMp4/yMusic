@@ -10,6 +10,8 @@ import { combineSearchPages } from "./searchLibrary.ts";
 export interface YouTubeSearchState {
   /** The results for `filter`, or null before the first arrive. */
   results: SearchResults | null;
+  /** The text `results` answer, which trails what is typed. */
+  query: string;
   /** Each fetched page on its own, so filtered views can prioritize per page. */
   pages: readonly SearchResults[];
   loading: boolean;
@@ -195,6 +197,7 @@ export function useYouTubeSearch(
   const filters = unfiltered?.filters ?? (chips.text === asked ? chips.filters : []);
   return {
     results,
+    query: asked,
     pages,
     loading:
       asked !== trimmed || search.isPlaceholderData || (search.isFetching && !isFetchingNextPage),

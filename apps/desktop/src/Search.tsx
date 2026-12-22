@@ -6,7 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Card, Shelf, ShelfHeader, type BrowseActions } from "./Browse.tsx";
-import { combineSearchPages, prioritizeResults, type SongLibraryStatus } from "./searchLibrary.ts";
+import {
+  combineSearchPages,
+  prioritizeResults,
+  searchRelevance,
+  type SongLibraryStatus,
+} from "./searchLibrary.ts";
 import { TrackList } from "./TrackList.tsx";
 import { useSearchLibrary } from "./useSearchLibrary.ts";
 import type { YouTubeSearchState } from "./useYouTubeSearch.ts";
@@ -60,15 +65,16 @@ export function YouTubeResults({
   account: string | null;
   syncLiked: (videoIds: Iterable<VideoId>) => void;
 }) {
-  const { filter, pages, results: rawResults } = youtube;
+  const { filter, pages, query, results: rawResults } = youtube;
   const statusOf = useSearchLibrary(account, syncLiked);
+  const isRelevant = useMemo(() => searchRelevance(query), [query]);
   const results = useMemo(() => {
     if (pages.length === 0) return null;
     if (statusOf === null) return rawResults;
     // Prioritize each page on its own so loading page 2+ on a scrolled chip
     // never jumps new matches above the viewport.
-    return combineSearchPages(pages.map((page) => prioritizeResults(page, statusOf)));
-  }, [pages, rawResults, statusOf]);
+    return combineSearchPages(pages.map((page) => prioritizeResults(page, statusOf, isRelevant)));
+  }, [pages, rawResults, statusOf, isRelevant]);
   if (results === null) return youtube.loading ? <Loading /> : null;
   const libraryStatus = statusOf ?? undefined;
   return filter === null ? (

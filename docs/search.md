@@ -58,6 +58,8 @@ While signed in, search prioritizes songs from the account's Liked Music (`LM`) 
 
 Search results never wait on the library. `useSearchLibrary` reads the shared Query client caches for library songs, saved albums and `LM`, streaming updates in the background and updating row order and badges as pages arrive. Loaded `LM` tracks sync into `RatingStore` in memory (without writing to `localStorage`) so a liked badge and the song's context menu stay in agreement, while ratings made or confirmed in this session still take precedence.
 
+Only a liked or library song that matches the query moves. YouTube Music pads the lower half of a search page with loosely related songs from the same genre, so boosting every liked song would put unrelated favourites above the real match: searching "Bad Omens - What do you want from me?" once lifted six liked Sleep Token and Bring Me The Horizon songs over it. A song matches when it shares a word of three or more characters with the query, in its title, artists or album, leaving out common words such as "you" and "what". A query word may be the start of a longer one, since the search trails what is typed, and accents and case are ignored. Scripts written without spaces, such as Japanese and Chinese, match as substrings. Songs that do not match keep YouTube's place and still show their badge.
+
 To keep YouTube Music's layout intact and avoid hiding an obvious non-library hit:
 
 - The top result card (or top result track) stays first, while the related songs listed under it (`top.tracks`) are ordered liked first, then library, then the rest.

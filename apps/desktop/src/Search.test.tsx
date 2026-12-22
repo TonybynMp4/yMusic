@@ -67,6 +67,8 @@ const actions: BrowseActions = {
 function searchState(results: SearchResults): YouTubeSearchState {
   return {
     results,
+    // Matches every sample row's title, so relevance never holds one back here.
+    query: "song track",
     pages: [results],
     loading: false,
     error: null,

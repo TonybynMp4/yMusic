@@ -255,7 +255,9 @@
   }
 }
 
-/* Loading placeholders (Skeleton): a soft highlight sweeping left to right. */
+/* Loading placeholders (Skeleton): one slanted highlight sweeping left to right.
+   The fixed background is laid out against the window, so every placeholder
+   shows its part of the same band instead of running its own. */
 @keyframes skeleton-shimmer {
   from {
     background-position: 150% 0;
@@ -264,21 +266,20 @@
     background-position: -50% 0;
   }
 }
-.skeleton-shimmer {
-  background-image: linear-gradient(
-    90deg,
-    transparent 30%,
-    color-mix(in oklch, var(--foreground) 10%, transparent) 50%,
-    transparent 70%
-  );
-  background-size: 200% 100%;
-  background-repeat: no-repeat;
-  animation: skeleton-shimmer 1.5s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-shimmer {
-    animation: none;
-    background-image: none;
+@layer components {
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton-shimmer {
+      background-image: linear-gradient(
+        120deg,
+        transparent 40%,
+        color-mix(in oklab, var(--foreground) 10%, transparent) 50%,
+        transparent 60%
+      );
+      background-size: 200% 100%;
+      background-repeat: no-repeat;
+      background-attachment: fixed;
+      animation: skeleton-shimmer 1.8s linear infinite;
+    }
   }
 }
 

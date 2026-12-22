@@ -16,9 +16,9 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@choochmeque/tauri-plugin-sharekit-api": "^0.3.1",
-    "@tabler/icons-react": "^3.57.0",
-    "@tanstack/react-query": "^5.108.7",
-    "@tanstack/react-virtual": "^3.14.34",
+    "@tabler/icons-react": "^3.59.0",
+    "@tanstack/react-query": "^5.108.8",
+    "@tanstack/react-virtual": "^3.15.3",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@ymusic/core": "workspace:*",
@@ -30,19 +30,19 @@
     "react-dom": "^19.3.1",
     "react-easy-crop": "^6.2.5",
     "tailwind-merge": "^3.7.3",
-    "tw-animate-css": "^1.4.0"
+    "tw-animate-css": "^1.5.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "jsdom": "^31.2.0",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
 }

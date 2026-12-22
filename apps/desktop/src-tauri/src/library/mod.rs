@@ -337,10 +337,12 @@ impl Library {
 }
 
 /// mpv wants a URL, and a percent-encoded `file://` is the portable way to
-/// hand it a path containing spaces or `#`. Only a relative path has none, and
-/// mpv takes that as it is.
+/// hand it a path containing spaces or `#`. A path with no URL goes as it is.
+/// So does one on a Windows network share: its URL names the server as the
+/// host, which mpv would read as the first folder of a relative path.
 fn file_url(path: &Path) -> String {
     Url::from_file_path(path)
-        .map(String::from)
-        .unwrap_or_else(|()| path.to_string_lossy().into_owned())
+        .ok()
+        .filter(|url| url.host_str().is_none())
+        .map_or_else(|| path.to_string_lossy().into_owned(), String::from)
 }

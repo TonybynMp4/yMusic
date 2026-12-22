@@ -5,7 +5,7 @@ description = "A native YouTube Music player"
 # The .deb Maintainer field.
 authors = ["Tony <97451137+TonybynMp4@users.noreply.github.com>"]
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.94"
 
 [lib]
 # Required so the same core can back the mobile targets later.

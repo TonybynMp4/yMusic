@@ -6,7 +6,7 @@ Album, artist and playlist pages load through `useBrowse.ts`, which keeps the pa
 
 Pages live in the app's TanStack Query client (`query.ts`), one query per page under `["browse", kind, id]`, and each query calls the engine worker. The queue and the menus read the same queries from outside React (`browseState`, `followPlaylist`, `settledPage`), so a page is fetched once whoever asks for it.
 
-- **Fresh for the run.** A page fetched this run is not fetched again unless something marks it stale: saving to a playlist, editing one, or Refresh (`refreshPage`). A stale page keeps showing while its new copy loads, and only a page on screen or followed by the queue refetches at once; any other waits for the next look.
+- **Fresh for the run.** A page fetched this run is not fetched again unless something marks it stale: an edit YouTube refused, songs saved to a playlist whose place in it is unclear, or Refresh (`refreshPage`). A stale page keeps showing while its new copy loads, and only a page on screen or followed by the queue refetches at once; any other waits for the next look.
 - **Ten pages.** The cache keeps the 10 most recently opened pages (`capQueries` in `query.ts`, see [Memory](memory.md#the-browse-page-cache)). Query's own garbage collection is by time, so it is off for pages (`gcTime: Infinity`) and the cap counts instead.
 - **A seam for a persister.** Data stamped before this run started counts as stale, so a page a persister restores shows at once and is fetched again in the background. That is how the SQLite page cache in [the plan](../PLAN.md) would plug in: restore into the client, and the rest already works.
 

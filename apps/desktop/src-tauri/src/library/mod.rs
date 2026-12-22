@@ -79,8 +79,8 @@ impl AudioCodec {
 }
 
 impl rusqlite::types::ToSql for AudioCodec {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-        Ok(self.as_str().into())
+    fn to_sql(&self, a: rusqlite::types::Assign<'_>) -> rusqlite::Result<()> {
+        self.as_str().to_sql(a)
     }
 }
 

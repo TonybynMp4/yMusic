@@ -50,6 +50,8 @@ export type QueueAction =
    */
   | { type: "extend"; tracks: readonly Track[]; rng?: () => number }
   | { type: "setSuggestions"; tracks: readonly Track[] }
+  /** Fuller details for a song already queued, such as its album and cover. */
+  | { type: "describe"; track: Track }
   | { type: "remove"; trackId: TrackId }
   /**
    * Drags the track at playing position `from` so it ends up at position `to`.
@@ -163,6 +165,22 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
       // A suggestion already queued would play twice.
       const queued = new Set(state.items.map((t) => t.id));
       return { ...state, suggestions: action.tracks.filter((t) => !queued.has(t.id)) };
+    }
+
+    case "describe": {
+      const { track } = action;
+      if (!state.items.some((t) => t.id === track.id)) return state;
+      const items = state.items.map((t) =>
+        t.id === track.id
+          ? {
+              ...t,
+              ...track,
+              durationMs: track.durationMs ?? t.durationMs,
+              availability: t.availability,
+            }
+          : t,
+      );
+      return { ...state, items };
     }
 
     case "remove": {

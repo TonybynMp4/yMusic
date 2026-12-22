@@ -33,6 +33,7 @@ import { usePlayback } from "./usePlayback.ts";
 import { useRatings } from "./useRatings.ts";
 import type { SettingsState } from "./useSettings.ts";
 import { useListenLog } from "./useListenLog.ts";
+import { useTrackDetails } from "./useTrackDetails.ts";
 import { useWatchHistory } from "./useWatchHistory.ts";
 
 /** The `attempt` the Rust log gives the reload on another player client. */
@@ -130,6 +131,8 @@ export function usePlayer(
 
   const track = currentTrack(queue);
   const trackId = track?.id ?? null;
+  const describe = useCallback((found: Track) => dispatch({ type: "describe", track: found }), []);
+  useTrackDetails(track, describe);
   /**
    * Whether the current track came up by moving on through the queue, at its
    * end or on Next, rather than being picked. Only those are skipped for

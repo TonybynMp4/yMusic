@@ -50,6 +50,17 @@ describe("queueReducer", () => {
     expect(currentTrack(atEnd)?.id).toBe("local:d");
   });
 
+  it("fills in a queued song's details without moving the queue", () => {
+    const thumbnails = [{ url: "https://example.com/c.jpg", width: 544, height: 544 }];
+    const found: Track = { ...track("c"), album: "Record", durationMs: null, thumbnails };
+    const state = apply(loaded(2), { type: "describe", track: found });
+    expect(currentTrack(state)).toMatchObject({ album: "Record", durationMs: 180_000, thumbnails });
+    expect(titles(state)).toEqual(["a", "b", "c", "d"]);
+
+    const other = loaded();
+    expect(apply(other, { type: "describe", track: track("z") })).toBe(other);
+  });
+
   it("wraps with repeat all", () => {
     const wrapped = apply(
       loaded(3),

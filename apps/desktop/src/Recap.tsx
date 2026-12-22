@@ -113,7 +113,13 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
           ) : (
             <Tops recap={data} period={shown} actions={props.actions} />
           )}
-          <RecapChart controls={chart} onControls={setChart} now={now} className="col-span-12" />
+          <RecapChart
+            controls={chart}
+            onControls={setChart}
+            now={now}
+            firstListenAt={data?.firstListenAt ?? null}
+            className="col-span-12"
+          />
           {data === undefined || loading ? (
             <ListsSkeleton />
           ) : (
@@ -153,19 +159,21 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-r from-card via-card/70 to-card/20" />
-          <div className="relative flex items-center gap-5 p-4">
+          <div className="relative flex items-center gap-4 p-4 @md:gap-5">
             <PlayableArt
               track={track}
               actions={actions}
               width={144}
               iconSize={36}
-              className="size-28 rounded-lg shadow-xl @xl:size-36"
+              className="size-24 shrink-0 rounded-lg shadow-xl @md:size-28 @xl:size-36"
             />
             <div className="flex min-w-0 flex-col gap-1">
               <span className="text-xs font-medium text-muted-foreground">
                 Top song, {periodLabel(props.period).toLowerCase()}
               </span>
-              <h2 className="line-clamp-2 text-2xl font-bold @xl:text-3xl">{track.title}</h2>
+              <h2 className="line-clamp-2 text-xl font-bold @md:text-2xl @xl:text-3xl">
+                {track.title}
+              </h2>
               <span className="truncate text-sm text-muted-foreground">
                 {track.artists.map((a) => a.name).join(", ")}
               </span>

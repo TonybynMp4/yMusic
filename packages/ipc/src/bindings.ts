@@ -266,6 +266,9 @@ export type Browser = {
 	name: string,
 };
 
+/**  The stretch of time one bar of the listening chart covers. */
+export type Bucket = "day" | "month" | "year";
+
 /**
  *  Mirrors `Thumbnail` in `@ymusic/core`. Cover art is extracted to the cache
  *  directory during a scan; the frontend converts `path` with Tauri's
@@ -477,8 +480,8 @@ export type Recap = {
 	topSongs: RecapSong[],
 	topArtists: RecapArtist[],
 	topAlbums: RecapAlbum[],
-	/**  Only the days with something heard, oldest first. */
-	days: RecapDay[],
+	/**  Only the buckets with something heard, oldest first. */
+	buckets: RecapBucket[],
 	/**  Time listened in each hour of the day, midnight first. */
 	hours: number[],
 	/**  When the history starts, across every range. */
@@ -504,11 +507,12 @@ export type RecapArtist = {
 };
 
 /**
- *  Time listened on one day, counted in days since the Unix epoch in the time
- *  zone each play was heard in.
+ *  Time listened in one day, month or year, by `RecapRange::bucket`, in the
+ *  time zone each play was heard in.
  */
-export type RecapDay = {
-	day: number,
+export type RecapBucket = {
+	/**  The bucket's first day, in days since the Unix epoch. */
+	start: number,
 	listenedMs: number,
 };
 
@@ -521,6 +525,8 @@ export type RecapRange = {
 	to: number,
 	/**  How many songs, artists and albums each top list holds. */
 	limit: number,
+	/**  How `buckets` adds the time up. Days when left out. */
+	bucket?: Bucket,
 };
 
 export type RecapSong = {

@@ -78,6 +78,19 @@ pub struct RecapRange {
     pub to: i64,
     /// How many songs, artists and albums each top list holds.
     pub limit: u32,
+    /// How `buckets` adds the time up. Days when left out.
+    #[serde(default)]
+    pub bucket: Bucket,
+}
+
+/// The stretch of time one bar of the listening chart covers.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Bucket {
+    #[default]
+    Day,
+    Month,
+    Year,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
@@ -110,12 +123,13 @@ pub struct RecapAlbum {
     pub listened_ms: i64,
 }
 
-/// Time listened on one day, counted in days since the Unix epoch in the time
-/// zone each play was heard in.
+/// Time listened in one day, month or year, by `RecapRange::bucket`, in the
+/// time zone each play was heard in.
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct RecapDay {
-    pub day: i64,
+pub struct RecapBucket {
+    /// The bucket's first day, in days since the Unix epoch.
+    pub start: i64,
     pub listened_ms: i64,
 }
 
@@ -132,12 +146,29 @@ pub struct Recap {
     pub top_songs: Vec<RecapSong>,
     pub top_artists: Vec<RecapArtist>,
     pub top_albums: Vec<RecapAlbum>,
-    /// Only the days with something heard, oldest first.
-    pub days: Vec<RecapDay>,
+    /// Only the buckets with something heard, oldest first.
+    pub buckets: Vec<RecapBucket>,
     /// Time listened in each hour of the day, midnight first.
     pub hours: Vec<i64>,
     /// When the history starts, across every range.
     pub first_listen_at: Option<i64>,
+}
+
+/// The first day of the bucket `day` falls in, both in days since the Unix
+/// epoch.
+fn bucket_start(day: i64, bucket: Bucket) -> i64 {
+    use chrono::{Datelike, NaiveDate};
+    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).expect("a valid date");
+    let date = match epoch.checked_add_signed(chrono::TimeDelta::days(day)) {
+        Some(date) => date,
+        None => return day,
+    };
+    let first = match bucket {
+        Bucket::Day => return day,
+        Bucket::Month => date.with_day(1),
+        Bucket::Year => date.with_ordinal(1),
+    };
+    first.map_or(day, |first| (first - epoch).num_days())
 }
 
 /// Whether a play counts as a listen, as a scrobbler would judge it: half the
@@ -421,7 +452,7 @@ impl History {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         conn.execute_batch("DROP TABLE temp.heard")?;
 
-        let mut by_day = BTreeMap::new();
+        let mut by_bucket = BTreeMap::new();
         let mut hours = vec![0i64; 24];
         let mut plays = conn.prepare(
             "SELECT started_at + utc_offset_minutes * 60, listened_s FROM listens
@@ -430,12 +461,14 @@ impl History {
         let mut rows = plays.query([from, to])?;
         while let Some(row) = rows.next()? {
             let (local, ms): (i64, i64) = (row.get(0)?, row.get::<_, i64>(1)? * 1000);
-            *by_day.entry(local.div_euclid(86_400)).or_insert(0) += ms;
+            *by_bucket
+                .entry(bucket_start(local.div_euclid(86_400), range.bucket))
+                .or_insert(0) += ms;
             hours[(local.rem_euclid(86_400) / 3_600) as usize] += ms;
         }
-        let days = by_day
+        let buckets = by_bucket
             .into_iter()
-            .map(|(day, listened_ms)| RecapDay { day, listened_ms })
+            .map(|(start, listened_ms)| RecapBucket { start, listened_ms })
             .collect();
 
         let first_listen_at: Option<i64> =
@@ -451,7 +484,7 @@ impl History {
             top_songs,
             top_artists,
             top_albums,
-            days,
+            buckets,
             hours,
             first_listen_at,
         })

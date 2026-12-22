@@ -38,12 +38,12 @@ describe("chartBars", () => {
     const year = chartBars(
       "year",
       [
-        { day: dayOf(2025, 6, 31), listenedMs: 1000 },
-        { day: dayOf(2026, 0, 1), listenedMs: 2000 },
-        { day: dayOf(2026, 0, 31), listenedMs: 500 },
-        { day: dayOf(2026, 5, 1), listenedMs: 300 },
+        { start: dayOf(2025, 6, 1), listenedMs: 1000 },
+        { start: dayOf(2026, 0, 1), listenedMs: 2500 },
+        { start: dayOf(2026, 5, 1), listenedMs: 300 },
       ],
       new Date(2026, 5, 15),
+      null,
     );
     expect(year.map((b) => b.listenedMs)).toEqual([1000, 0, 0, 0, 0, 0, 2500, 0, 0, 0, 0, 300]);
     expect(year[6]!.label).toBe("2026");
@@ -52,8 +52,9 @@ describe("chartBars", () => {
   it("gives the week a bar a day, ending today", () => {
     const week = chartBars(
       "week",
-      [{ day: dayOf(2026, 5, 10), listenedMs: 60_000 }],
+      [{ start: dayOf(2026, 5, 10), listenedMs: 60_000 }],
       new Date(2026, 5, 10, 12),
+      null,
     );
     expect(week).toHaveLength(7);
     expect(week.at(-1)?.listenedMs).toBe(60_000);
@@ -61,17 +62,22 @@ describe("chartBars", () => {
   });
 
   it("labels the month's bars by date once a week, ending today", () => {
-    const month = chartBars("month", [], new Date(2026, 5, 30, 12));
+    const month = chartBars("month", [], new Date(2026, 5, 30, 12), null);
     const labelled = month.flatMap((b, i) => (b.label === "" ? [] : [i]));
     expect(labelled).toEqual([1, 8, 15, 22, 29]);
   });
 
   it("draws all time by month up to two years, and by year past that", () => {
     const now = new Date(2026, 5, 15);
-    const short = chartBars("all", [{ day: dayOf(2025, 11, 3), listenedMs: 1 }], now);
+    const short = chartBars("all", [], now, new Date(2025, 11, 3).getTime());
     expect(short).toHaveLength(12);
     expect(short.at(-1)!.title).toContain("2026");
-    const long = chartBars("all", [{ day: dayOf(2022, 2, 3), listenedMs: 7 }], now);
+    const long = chartBars(
+      "all",
+      [{ start: dayOf(2022, 0, 1), listenedMs: 7 }],
+      now,
+      new Date(2022, 2, 3).getTime(),
+    );
     expect(long.map((b) => b.label)).toEqual(["2022", "2023", "2024", "2025", "2026"]);
     expect(long[0]!.listenedMs).toBe(7);
   });
@@ -79,9 +85,18 @@ describe("chartBars", () => {
 
 describe("chartRangeOf", () => {
   it("starts the year on the first of the month eleven months back, and reads no top lists", () => {
-    const range = chartRangeOf("year", new Date(2026, 5, 15, 12));
+    const range = chartRangeOf("year", new Date(2026, 5, 15, 12), null);
     expect(range.from).toBe(new Date(2025, 6, 1).getTime());
     expect(range.limit).toBe(0);
+    expect(range.bucket).toBe("month");
+  });
+
+  it("asks for all time by year once the history is past two years", () => {
+    const now = new Date(2026, 5, 15);
+    expect(chartRangeOf("all", now, null).bucket).toBe("month");
+    expect(chartRangeOf("all", now, new Date(2024, 6, 1).getTime()).bucket).toBe("month");
+    expect(chartRangeOf("all", now, new Date(2024, 5, 1).getTime()).bucket).toBe("year");
+    expect(chartRangeOf("week", now, null).bucket).toBe("day");
   });
 });
 

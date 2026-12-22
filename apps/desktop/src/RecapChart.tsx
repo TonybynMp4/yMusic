@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconChartArea, IconChartBar } from "@tabler/icons-react";
 import { historyRecap, isTauri } from "@ymusic/ipc";
@@ -28,6 +28,7 @@ import {
   type ChartRange,
   chartBars,
   chartRangeOf,
+  chartBucket,
   formatMinutes,
   hourBars,
 } from "./recap.ts";
@@ -57,13 +58,16 @@ export function RecapChart(props: {
   controls: ChartControls;
   onControls: (controls: ChartControls) => void;
   now: Date;
+  /** When the history starts, which decides whether all time goes by month or by year. */
+  firstListenAt: number | null;
   className?: string | undefined;
 }) {
-  const { controls, now } = props;
+  const { controls, now, firstListenAt } = props;
+  const bucket = chartBucket(controls.range, now, firstListenAt);
   const set = (change: Partial<ChartControls>) => props.onControls({ ...controls, ...change });
   const read = useQuery({
-    queryKey: ["recap", "chart", controls.range],
-    queryFn: () => historyRecap(chartRangeOf(controls.range, now)),
+    queryKey: ["recap", "chart", controls.range, bucket],
+    queryFn: () => historyRecap(chartRangeOf(controls.range, now, firstListenAt)),
     placeholderData: keepPreviousData,
     enabled: isTauri,
     staleTime: Infinity,
@@ -76,8 +80,8 @@ export function RecapChart(props: {
     if (data === undefined || read.isPlaceholderData) return null;
     return controls.series === "hours"
       ? hourBars(data.hours)
-      : chartBars(controls.range, data.days, now);
-  }, [data, read.isPlaceholderData, controls.range, controls.series, now]);
+      : chartBars(controls.range, data.buckets, now, firstListenAt);
+  }, [data, read.isPlaceholderData, controls.range, controls.series, now, firstListenAt]);
   const shown = useLastDefined(bars);
 
   return (
@@ -120,6 +124,10 @@ export function RecapChart(props: {
         </p>
       ) : shown === null ? (
         <Skeleton className="h-56 w-full rounded-lg bg-background/60" />
+      ) : shown.every((bar) => bar.listenedMs === 0) ? (
+        <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">
+          Nothing heard in this time.
+        </p>
       ) : (
         <Plot bars={shown} style={controls.style} />
       )}
@@ -230,6 +238,10 @@ function Plot(props: { bars: readonly Bar[]; style: ChartControls["style"] }) {
   );
 }
 
+/**
+ * A choice of one, as a radio group: Tab reaches the picked option, and the
+ * arrow keys, Home and End move the choice, as the ARIA pattern has it.
+ */
 function Segmented<T extends string>(props: {
   label: string;
   value: T;
@@ -238,15 +250,44 @@ function Segmented<T extends string>(props: {
   /** Shows a spinner in the picked option while its data loads. */
   busy?: boolean;
 }) {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const count = props.options.length;
+    const current = props.options.findIndex((o) => o.value === props.value);
+    const next =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? (current + 1) % count
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? (current - 1 + count) % count
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? count - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    props.onChange(props.options[next]!.value);
+    buttons.current[next]?.focus();
+  };
   return (
-    <div role="group" aria-label={props.label} className="flex rounded-lg bg-background p-0.5">
-      {props.options.map((option) => {
+    <div
+      role="radiogroup"
+      aria-label={props.label}
+      onKeyDown={onKeyDown}
+      className="flex rounded-lg bg-background p-0.5"
+    >
+      {props.options.map((option, index) => {
         const active = option.value === props.value;
         return (
           <button
             key={option.value}
+            ref={(button) => {
+              buttons.current[index] = button;
+            }}
             type="button"
-            aria-pressed={active}
+            role="radio"
+            aria-checked={active}
+            tabIndex={active ? 0 : -1}
             aria-label={option.title}
             title={option.title}
             onClick={() => props.onChange(option.value)}

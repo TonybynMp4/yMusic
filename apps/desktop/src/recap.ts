@@ -1,4 +1,4 @@
-import type { RecapDay, RecapRange } from "@ymusic/ipc";
+import type { Bucket, RecapBucket, RecapRange } from "@ymusic/ipc";
 
 const DAY_MS = 86_400_000;
 
@@ -102,47 +102,83 @@ export const CHART_RANGES: readonly { value: ChartRange; label: string }[] = [
 const MONTHS_BEFORE_YEARS = 24;
 
 /**
- * The range Rust reads for the chart: the last 7 or 30 days, the last twelve
- * months including this one, or everything. It needs no top lists.
+ * How Rust adds the chart's time up: by day for a week or a month, by month
+ * for the year, and for all time by month, or by year once the history is
+ * more than two years of months. Before the start of the history is known,
+ * all time goes by month.
  */
-export function chartRangeOf(range: ChartRange, now: Date): RecapRange {
-  const open = Number.MAX_SAFE_INTEGER;
+export function chartBucket(range: ChartRange, now: Date, firstListenAt: number | null): Bucket {
   switch (range) {
     case "week":
-      return rangeOf({ kind: "days", days: 7 }, now, 0);
     case "month":
-      return rangeOf({ kind: "days", days: 30 }, now, 0);
+      return "day";
+    case "year":
+      return "month";
+    case "all":
+      return monthsSince(firstListenAt, now) <= MONTHS_BEFORE_YEARS ? "month" : "year";
+  }
+}
+
+/** Months from the one `from` falls in to this one, both counted. */
+function monthsSince(from: number | null, now: Date): number {
+  if (from === null) return 1;
+  const first = new Date(from);
+  return (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth() + 1;
+}
+
+/**
+ * The range Rust reads for the chart: the last 7 or 30 days, the last twelve
+ * months including this one, or everything, added up by `chartBucket`. It
+ * needs no top lists.
+ */
+export function chartRangeOf(
+  range: ChartRange,
+  now: Date,
+  firstListenAt: number | null,
+): RecapRange {
+  const open = Number.MAX_SAFE_INTEGER;
+  const bucket = chartBucket(range, now, firstListenAt);
+  switch (range) {
+    case "week":
+      return { ...rangeOf({ kind: "days", days: 7 }, now, 0), bucket };
+    case "month":
+      return { ...rangeOf({ kind: "days", days: 30 }, now, 0), bucket };
     case "year":
       return {
         from: new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime(),
         to: open,
         limit: 0,
+        bucket,
       };
     case "all":
-      return { from: 0, to: open, limit: 0 };
+      return { from: 0, to: open, limit: 0, bucket };
   }
 }
 
 /**
- * The days Rust returned, laid out for the chart: a bar a day for a week or a
- * month, a bar a month for the year, and for all time a bar a month, or a
- * year once that is more than two years of months. A January is labelled
- * with its year. Empty days and months
- * still get a bar. A week is labelled by weekday, a month by the date once a
- * week, ending today. Rust counts days in the time zone each song was heard
- * in, so a day number read back as UTC gives the local date.
+ * The buckets Rust added up for `chartRangeOf`, laid out for the chart, empty
+ * ones included: a bar a day for a week or a month, a bar a month for the
+ * year, and for all time a bar a month (at least twelve) or a year. A week is
+ * labelled by weekday, a month by the date once a week, ending today, and a
+ * January by its year. Rust counts in the time zone each song was heard in,
+ * so a day number read back as UTC gives the local date.
  */
-export function chartBars(range: ChartRange, days: readonly RecapDay[], now: Date): Bar[] {
-  const heard = (from: number, to: number) =>
-    days.reduce((sum, d) => (d.day >= from && d.day < to ? sum + d.listenedMs : sum), 0);
+export function chartBars(
+  range: ChartRange,
+  buckets: readonly RecapBucket[],
+  now: Date,
+  firstListenAt: number | null,
+): Bar[] {
+  const heard = new Map(buckets.map((b) => [b.start, b.listenedMs]));
+  const at = (day: number) => heard.get(day) ?? 0;
   const month = (year: number, index: number): Bar => {
-    const from = Date.UTC(year, index, 1) / DAY_MS;
-    const date = new Date(from * DAY_MS);
+    const start = Date.UTC(year, index, 1) / DAY_MS;
+    const date = new Date(start * DAY_MS);
     // A January carries its year, so a run of months reads without the tooltip.
     return {
       label: date.getUTCMonth() === 0 ? String(date.getUTCFullYear()) : SHORT_MONTH.format(date),
       title: LONG_MONTH.format(date),
-      listenedMs: heard(from, Date.UTC(year, index + 1, 1) / DAY_MS),
+      listenedMs: at(start),
     };
   };
   const thisYear = now.getFullYear();
@@ -160,27 +196,21 @@ export function chartBars(range: ChartRange, days: readonly RecapDay[], now: Dat
         return {
           label: count <= 7 ? SHORT_DAY.format(date) : weekly ? SHORT_DATE.format(date) : "",
           title: LONG_DAY.format(date),
-          listenedMs: heard(day, day + 1),
+          listenedMs: at(day),
         };
       });
     }
     case "year":
       return Array.from({ length: 12 }, (_, i) => month(thisYear, thisMonth - 11 + i));
     case "all": {
-      const first = days[0] === undefined ? now : new Date(days[0].day * DAY_MS);
-      const firstYear = days[0] === undefined ? thisYear : first.getUTCFullYear();
-      const firstMonth = days[0] === undefined ? thisMonth : first.getUTCMonth();
-      const months = (thisYear - firstYear) * 12 + thisMonth - firstMonth + 1;
-      if (months <= MONTHS_BEFORE_YEARS) {
-        return Array.from({ length: Math.max(months, 12) }, (_, i) =>
-          month(thisYear, thisMonth - Math.max(months, 12) + 1 + i),
-        );
+      if (chartBucket(range, now, firstListenAt) === "month") {
+        const count = Math.max(monthsSince(firstListenAt, now), 12);
+        return Array.from({ length: count }, (_, i) => month(thisYear, thisMonth - count + 1 + i));
       }
       const years: Bar[] = [];
-      for (let year = firstYear; year <= thisYear; year++) {
-        const from = Date.UTC(year, 0, 1) / DAY_MS;
-        const to = Date.UTC(year + 1, 0, 1) / DAY_MS;
-        years.push({ label: String(year), title: String(year), listenedMs: heard(from, to) });
+      for (let year = new Date(firstListenAt ?? now).getFullYear(); year <= thisYear; year++) {
+        const label = String(year);
+        years.push({ label, title: label, listenedMs: at(Date.UTC(year, 0, 1) / DAY_MS) });
       }
       return years;
     }

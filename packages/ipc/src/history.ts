@@ -9,7 +9,8 @@ export type {
   Recap,
   RecapAlbum,
   RecapArtist,
-  RecapDay,
+  Bucket,
+  RecapBucket,
   RecapRange,
   RecapSong,
 } from "./bindings.ts";

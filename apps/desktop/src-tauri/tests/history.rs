@@ -1,6 +1,6 @@
 //! The listening history: what gets recorded, and the Recap built from it.
 
-use ymusic_lib::history::{HeardArtist, HeardSong, History, Listen, RecapRange};
+use ymusic_lib::history::{Bucket, HeardArtist, HeardSong, History, Listen, RecapRange};
 
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -35,6 +35,7 @@ fn all_time() -> RecapRange {
         from: 0,
         to: i64::MAX,
         limit: 5,
+        bucket: Bucket::Day,
     }
 }
 
@@ -75,7 +76,7 @@ fn a_skip_adds_time_but_not_a_listen() {
     assert_eq!(recap.songs, 0);
     assert_eq!(recap.artists, 0);
     assert_eq!(recap.listened_ms, 10_000);
-    assert_eq!(recap.days.len(), 1);
+    assert_eq!(recap.buckets.len(), 1);
     assert!(recap.top_songs.is_empty());
     assert!(recap.top_artists.is_empty());
     assert!(recap.top_albums.is_empty());
@@ -253,14 +254,13 @@ fn the_range_and_time_zone_are_respected() {
 
     let early = history
         .recap(&RecapRange {
-            from: 0,
             to: 15 * DAY,
-            limit: 5,
+            ..all_time()
         })
         .unwrap();
     assert_eq!(early.listens, 1);
-    assert_eq!(early.days.len(), 1);
-    assert_eq!(early.days[0].day, 11);
+    assert_eq!(early.buckets.len(), 1);
+    assert_eq!(early.buckets[0].start, 11);
     assert_eq!(early.hours[0], 120_000);
     // The start of the whole history, whatever the range.
     assert_eq!(
@@ -408,4 +408,37 @@ fn youtube_naming_the_counterpart_links_titles_that_differ() {
     assert_eq!(top[0].song.id, "yt:song");
     assert_eq!(top[0].listens, 2);
     assert_eq!(top[1].song.id, "yt:other");
+}
+
+#[test]
+fn the_chart_adds_time_up_by_day_month_or_year() {
+    let history = History::open_in_memory().unwrap();
+    let song = song("yt:1", "One", ("Band", None), None);
+    // 1970-01-31 23:30 UTC, which is February 1 an hour east.
+    let mut february = listen(&song, 30 * DAY + 23 * 60 * MINUTE + 30 * MINUTE, 60_000);
+    february.utc_offset_minutes = 60;
+    history.record(&february).unwrap();
+    // 1970-02-20 and 1971-03-05.
+    history.record(&listen(&song, 50 * DAY, 60_000)).unwrap();
+    history.record(&listen(&song, 428 * DAY, 60_000)).unwrap();
+
+    let by = |bucket| {
+        history
+            .recap(&RecapRange {
+                bucket,
+                ..all_time()
+            })
+            .unwrap()
+            .buckets
+            .into_iter()
+            .map(|b| (b.start, b.listened_ms))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        by(Bucket::Day),
+        vec![(31, 60_000), (50, 60_000), (428, 60_000)]
+    );
+    // February 1970 starts on day 31, March 1971 on day 424.
+    assert_eq!(by(Bucket::Month), vec![(31, 120_000), (424, 60_000)]);
+    assert_eq!(by(Bucket::Year), vec![(0, 120_000), (365, 60_000)]);
 }

@@ -36,10 +36,11 @@ const REPLAY_IDENTIFIER = "dev.tony.ymusic.replay";
  * What the app never sends to its core while replaying. The account
  * commands read and write the OS keyring, which every copy of the app
  * shares, so signing out here would sign the user's own app out. The login
- * entry is the desktop's, and the update check would reach GitHub.
+ * entry is the desktop's, and the update commands would reach GitHub and
+ * install a package over the user's own app.
  */
 function fromCassette(cmd: string): boolean {
-  return cmd.startsWith("account_") || cmd.startsWith("autostart_") || cmd === "update_check";
+  return cmd.startsWith("account_") || cmd.startsWith("autostart_") || cmd.startsWith("update_");
 }
 
 window.__replayMisses = [];

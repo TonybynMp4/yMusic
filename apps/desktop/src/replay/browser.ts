@@ -3,9 +3,12 @@ import { defaultSettings, fullVolume, type Settings } from "@ymusic/ipc";
 /** Settings changed in this tab, so a toggle on the settings page holds. */
 let settings: Settings = defaultSettings;
 
-/** Starts this tab's settings from a recorded copy. */
-export function seedSettings(recorded: Settings): void {
-  settings = recorded;
+/**
+ * Starts this tab's settings from a recorded copy. A setting added since the
+ * recording gets its default, as the core would give it.
+ */
+export function seedSettings(recorded: Partial<Settings>): void {
+  settings = { ...defaultSettings, ...recorded };
 }
 
 /**
@@ -37,6 +40,8 @@ export function browserAnswer(cmd: string, args: unknown): Promise<unknown> {
       return Promise.resolve((args as { on: boolean }).on);
     case "cache_size":
       return Promise.resolve(0);
+    case "update_install":
+      return Promise.reject(new Error("a replay does not install updates"));
     case "platform_summary":
     case "library_scan":
     case "library_resolve":

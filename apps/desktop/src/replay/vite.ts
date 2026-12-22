@@ -50,6 +50,15 @@ const MODES: Record<string, { recording: boolean; name: string }> = {
   "record-browser": { recording: true, name: process.env["YMUSIC_RECORD"] || "signed-out" },
 };
 
+/**
+ * How many calls this process has recorded. Kept on `globalThis` because
+ * Vite evaluates this module again when it restarts, which an edit to the
+ * config causes, and the recording has to carry on through that.
+ */
+const run = ((globalThis as { __ymusicRecording?: { seq: number } }).__ymusicRecording ??= {
+  seq: 0,
+});
+
 export function replayPlugin(mode: string): Plugin | null {
   const picked = MODES[mode];
   if (picked === undefined) return null;
@@ -72,28 +81,29 @@ export function replayPlugin(mode: string): Plugin | null {
     ],
     configureServer(server) {
       const log = (line: string) => server.config.logger.info(line, { timestamp: true });
-      if (recording) {
-        // A recording starts from nothing, so replay never mixes two of them.
-        mkdirSync(dir, { recursive: true });
-        for (const file of readdirSync(dir)) if (ENTRY.test(file)) rmSync(inside(dir, file));
-        log(`recording into ${dir}`);
-      } else {
-        log(`replaying ${dir}`);
-      }
-      let seq = 0;
+      log(`${recording ? "recording into" : "replaying"} ${dir}`);
       const missed = new Set<string>();
 
       server.middlewares.use("/__replay", (req, res, next) => {
         void (async () => {
           if (recording && req.method === "POST" && req.url === "/record") {
-            const saved = { seq: ++seq, ...(JSON.parse(await text(req)) as Omit<Entry, "seq">) };
+            const call = JSON.parse(await text(req)) as Omit<Entry, "seq">;
+            // The first call replaces the old cassette, so an app that never
+            // started leaves it alone and replay never mixes two of them.
+            if (run.seq === 0) emptyCassette(dir);
+            // Numbered after the body has arrived: calls overlap.
+            const saved = { seq: ++run.seq, ...call };
+            const number = String(saved.seq).padStart(5, "0");
             const slug = saved.cmd.replace(/[^a-z0-9]+/gi, "_");
-            writeFileSync(inside(dir, `${String(seq).padStart(5, "0")}-${slug}.json`), json(saved));
-            log(`[record] ${String(seq).padStart(5, "0")} ${clip(saved.key)}`);
+            writeFileSync(inside(dir, `${number}-${slug}.json`), json(saved));
+            log(`[record] ${number} ${clip(saved.key)}`);
             return send(res, 204, "");
           }
           if (recording && req.method === "POST" && req.url === "/fetch") {
             return send(res, 200, JSON.stringify(await live(JSON.parse(await text(req)))));
+          }
+          if (req.method === "GET" && req.url === "/mode") {
+            return send(res, 200, JSON.stringify(recording ? "record" : "replay"));
           }
           if (replaying && req.method === "GET" && req.url === "/cassette") {
             return send(res, 200, JSON.stringify(readCassette(dir)));
@@ -109,6 +119,11 @@ export function replayPlugin(mode: string): Plugin | null {
       });
     },
   };
+}
+
+function emptyCassette(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  for (const file of readdirSync(dir)) if (ENTRY.test(file)) rmSync(inside(dir, file));
 }
 
 function readCassette(dir: string): Entry[] {

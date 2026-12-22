@@ -1,6 +1,6 @@
 # Replay
 
-The app can run from a recording, with no account and no network: in a plain browser with no Rust core, or as the real app with its core. This is how an agent test-drives a change and takes before and after screenshots without ever holding a session cookie.
+The app can run from a recording, with no account and no YouTube requests: in a plain browser with no Rust core, or as the real app with its core. This is how an agent test-drives a change and takes before and after screenshots without ever holding a session cookie.
 
 ## Recording
 
@@ -9,7 +9,7 @@ pnpm --filter @ymusic/desktop record            # the real app, signed in as who
 pnpm --filter @ymusic/desktop record:browser    # a plain browser, signed out
 ```
 
-`record` runs `tauri dev` with the dev server in record mode, into the cassette called `default`. Open the screens a change might touch (home, the library, a playlist, an album, an artist, search, settings), then quit. The terminal prints one line per call. Recording again replaces the cassette, so record a fresh one whenever YouTube changes its answers or a screen needs data the cassette lacks.
+`record` runs `tauri dev` with the dev server in record mode, into the cassette called `default`. Open the screens a change might touch (home, the library, a playlist, an album, an artist, search, settings), then quit. The terminal prints one line per call. Recording again replaces the cassette once the first call arrives, so record a fresh one whenever YouTube changes its answers or a screen needs data the cassette lacks.
 
 `record:browser` needs no app and no account, so an agent can run it alone. The dev server sends YouTube's requests from Node instead of `http_fetch`, and only those are recorded. The cassette is called `signed-out`.
 
@@ -36,7 +36,7 @@ pnpm --filter @ymusic/desktop app:replay
 
 This runs the real app, core included, with YouTube's answers from the cassette. Settings, the local library, mpv, the window and the tray are the real ones, so a change to the core or to native chrome can be seen here. A local file plays.
 
-The build gets its own identifier (`dev.tony.ymusic.replay`, from `src-tauri/tauri.replay.conf.json`), so it keeps its settings, queue, library and log apart from the installed app's, and runs beside it. Some commands still never reach the core, because they would touch something every copy of the app shares: the account commands read and write the session's key in the OS keyring, and signing out in a replay would sign the real app out; the login entry is the desktop's; the update check would reach GitHub. Those come from the cassette, or get the browser's empty answer. A replay page loaded by a build under any other identifier refuses every call.
+The build gets its own identifier (`dev.tony.ymusic.replay`, from `src-tauri/tauri.replay.conf.json`), so it keeps its settings, queue, library and log apart from the installed app's, and runs beside it. On Linux its media controls are `org.mpris.MediaPlayer2.ymusic.replay`. Some commands still never reach the core, because they would touch something every copy of the app shares: the account commands read and write the session's key in the OS keyring, and signing out in a replay would sign the real app out; the login entry is the desktop's; the update commands would reach GitHub and install a package over the real app. Those come from the cassette, or get the browser's empty answer. A replay page loaded by a build under any other identifier refuses every call.
 
 The first launch on a cold Vite cache can stall: Vite finds dependencies while loading, reloads the page, and drops the answers in flight. Reload once and it settles.
 
@@ -52,6 +52,8 @@ pnpm --filter @ymusic/desktop drive eval 'return window.__replayMisses'
 pnpm --filter @ymusic/desktop drive shot after-album.png main  # the window, or one element
 pnpm --filter @ymusic/desktop drive stop
 ```
+
+A command that fails exits with 1. `start` refuses a build that isn't from `app:replay`, a page that isn't being replayed, and a `tauri-driver` it didn't start. The ports are fixed, so only one worktree can drive at a time.
 
 An element screenshot is already cropped to it. The window screenshot includes the title bar.
 

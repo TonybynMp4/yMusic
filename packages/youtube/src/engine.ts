@@ -58,7 +58,7 @@ import {
 import { inProcessPlayerScript } from "./player-extract.ts";
 import type { PlayerScriptSource } from "./player-script.ts";
 import type { BotGuardVm } from "./po-token.ts";
-import { getMix, getRadio, getSongYear } from "./radio.ts";
+import { getMix, getRadio, getSongYear, getTrackInfo } from "./radio.ts";
 import { setRating, type Rating } from "./rating.ts";
 import { getServerQueue, setServerQueue, type ServerQueue } from "./resume.ts";
 import { retryable } from "./retryable.ts";
@@ -72,8 +72,11 @@ import { watchSession } from "./session.ts";
 import { StreamResolver, type ResolveOptions } from "./stream-resolver.ts";
 import { getRadioArtist, getRadioChips, getRadioCover } from "./tuned-radio.ts";
 
-/** Playlists and searches that can be left half loaded and still resumed. */
-const MAX_CONTINUATIONS = 16;
+/** Playlists left half loaded that can still be resumed. */
+const MAX_PLAYLIST_CONTINUATIONS = 16;
+
+/** Searches left half loaded that can still be resumed (covers Match Songs batches). */
+const MAX_SEARCH_CONTINUATIONS = 64;
 
 /** Plays still being reported on. Two is typical: the one ending and the next. */
 const MAX_PLAYS = 4;
@@ -107,7 +110,8 @@ export class YouTubeEngine {
   readonly #streams: StreamResolver;
   readonly #onSessionExpired: () => void;
   #signatureTimestamp: { value: Promise<number>; expiresAt: number } | null = null;
-  readonly #continuations = new Map<string, Continuation>();
+  readonly #playlistContinuations = new Map<string, PlaylistMore>();
+  readonly #searchContinuations = new Map<string, SearchMore>();
   readonly #plays = new Map<string, Play>();
   #handles = 0;
   /** The cookie the signed-in browsing client sends, which `renewCookie` updates. */
@@ -188,13 +192,13 @@ export class YouTubeEngine {
   ): Promise<{ results: SearchResults; more: string | null }> {
     const youtube = signedOut ? await this.#anonymousClient() : await this.#browseClient();
     const { results, more } = await searchMusic(youtube, query, filter);
-    return { results, more: this.#hold(more) };
+    return { results, more: this.#hold(this.#searchContinuations, more, MAX_SEARCH_CONTINUATIONS) };
   }
 
   /** The next page of a chip's results, from the handle `search` or this returned. */
   async searchMore(handle: string): Promise<{ results: SearchResults; more: string | null }> {
-    const { results, more } = await this.#fetchMore<SearchMore>(handle, "search");
-    return { results, more: this.#hold(more) };
+    const { results, more } = await this.#fetchMore(this.#searchContinuations, handle, "search");
+    return { results, more: this.#hold(this.#searchContinuations, more, MAX_SEARCH_CONTINUATIONS) };
   }
 
   /** The account's recent searches, newest first. Empty when signed out. */
@@ -215,6 +219,20 @@ export class YouTubeEngine {
   /** The year a song's album came out, for the player's byline. */
   async songYear(videoId: VideoId): Promise<number | null> {
     return getSongYear(await this.#browseClient(), videoId);
+  }
+
+  /**
+   * Metadata for one track from its `/next` up-next row (duration, artists,
+   * album, cover, and signed-in counterpart id when `signedOut` is false).
+   * Defaults to `signedOut: true` so batch lookups do not tie imported or
+   * local history ids to the signed-in account unless explicitly requested.
+   */
+  async trackInfo(
+    videoId: VideoId,
+    { signedOut = true }: { signedOut?: boolean } = {},
+  ): Promise<Track | null> {
+    const youtube = signedOut ? await this.#anonymousClient() : await this.#browseClient();
+    return getTrackInfo(youtube, videoId);
   }
 
   /**
@@ -407,42 +425,58 @@ export class YouTubeEngine {
    */
   async playlist(id: string): Promise<{ page: PlaylistPage; more: string | null }> {
     const { page, more } = await openPlaylist(await this.#browseClient(), id);
-    return { page, more: this.#hold(more) };
+    return {
+      page,
+      more: this.#hold(this.#playlistContinuations, more, MAX_PLAYLIST_CONTINUATIONS),
+    };
   }
 
   async playlistMore(
     handle: string,
   ): Promise<{ tracks: Track[]; itemIds: (string | null)[]; more: string | null }> {
-    const { tracks, itemIds, more } = await this.#fetchMore<PlaylistMore>(handle, "playlist");
-    return { tracks, itemIds, more: this.#hold(more) };
+    const { tracks, itemIds, more } = await this.#fetchMore(
+      this.#playlistContinuations,
+      handle,
+      "playlist",
+    );
+    return {
+      tracks,
+      itemIds,
+      more: this.#hold(this.#playlistContinuations, more, MAX_PLAYLIST_CONTINUATIONS),
+    };
   }
 
   /**
    * A continuation is a youtubei.js closure and cannot cross the worker
-   * boundary, so it stays here under a handle. Only the newest few are kept:
-   * one abandoned per playlist or search left half loaded is not worth
-   * holding forever.
+   * boundary, so it stays here under a handle. Only the newest few are kept
+   * per kind (playlist vs search) so a burst of searches cannot evict an
+   * in-flight playlist or library load.
    */
-  #hold(more: Continuation | null): string | null {
+  #hold<C extends Continuation>(
+    store: Map<string, C>,
+    more: C | null,
+    limit: number,
+  ): string | null {
     if (more === null) return null;
     const handle = String(++this.#handles);
-    this.#continuations.set(handle, more);
-    for (const old of this.#continuations.keys()) {
-      if (this.#continuations.size <= MAX_CONTINUATIONS) break;
-      this.#continuations.delete(old);
+    store.set(handle, more);
+    for (const old of store.keys()) {
+      if (store.size <= limit) break;
+      store.delete(old);
     }
     return handle;
   }
 
   /** Fetches a held page. Dropped only once fetched, so a page that failed can be asked for again. */
   async #fetchMore<C extends Continuation>(
+    store: Map<string, C>,
     handle: string,
     what: "playlist" | "search",
   ): Promise<Awaited<ReturnType<C>>> {
-    const next = this.#continuations.get(handle) as C | undefined;
+    const next = store.get(handle);
     if (!next) throw new Error(`this ${what} page has expired; open it again`);
     const page = (await next()) as Awaited<ReturnType<C>>;
-    this.#continuations.delete(handle);
+    store.delete(handle);
     return page;
   }
 
@@ -472,7 +506,10 @@ export class YouTubeEngine {
   ): Promise<{ tracks: Track[]; more: string | null; sorts: string[]; sort: string | null }> {
     if (this.#cookie === null) return { tracks: [], more: null, sorts: [], sort: null };
     const songs = await openLibrarySongs(await this.#browseClient(), sort);
-    return { ...songs, more: this.#hold(songs.more) };
+    return {
+      ...songs,
+      more: this.#hold(this.#playlistContinuations, songs.more, MAX_PLAYLIST_CONTINUATIONS),
+    };
   }
 
   /**

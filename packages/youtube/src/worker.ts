@@ -59,6 +59,7 @@ export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): 
     removeSearchHistory: (token) => engine.removeSearchHistory(token),
     radio: (videoId) => engine.radio(videoId),
     songYear: (videoId) => engine.songYear(videoId),
+    trackInfo: (videoId, options) => engine.trackInfo(videoId, options),
     album: (id) => engine.album(id),
     artist: (id) => engine.artist(id),
     discography: (id, params) => engine.discography(id, params),

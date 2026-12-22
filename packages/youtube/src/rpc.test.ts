@@ -52,6 +52,21 @@ describe("the worker's forwarding", () => {
     port1.close();
     port2.close();
   });
+
+  // Without it, an artist from the listening history is asked for with the account.
+  it("passes an artist's options through to the engine", async () => {
+    const artist = vi.spyOn(YouTubeEngine.prototype, "artist").mockRejectedValue(new Error("stop"));
+    const { port1, port2 } = new MessageChannel();
+    exposeEngine(port1);
+    const engine = connectEngine(port2, globalThis.fetch);
+
+    await expect(engine.artist("UCband", { signedOut: true })).rejects.toThrow("stop");
+    expect(artist).toHaveBeenCalledWith("UCband", { signedOut: true });
+
+    artist.mockRestore();
+    port1.close();
+    port2.close();
+  });
 });
 
 /**

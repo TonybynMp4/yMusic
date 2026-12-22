@@ -409,9 +409,16 @@ export class YouTubeEngine {
     return getAlbum(await this.#browseClient(), id);
   }
 
-  /** `id` is the artist's channel id (`UC…`). */
-  async artist(id: string): Promise<ArtistPage> {
-    return getArtist(await this.#browseClient(), id);
+  /**
+   * `id` is the artist's channel id (`UC…`). `signedOut` asks without the
+   * account, for an artist taken from the listening history on this device.
+   */
+  async artist(
+    id: string,
+    { signedOut = false }: { signedOut?: boolean } = {},
+  ): Promise<ArtistPage> {
+    const youtube = signedOut ? await this.#anonymousClient() : await this.#browseClient();
+    return getArtist(youtube, id);
   }
 
   /** What an artist shelf's "More" opens: `id` is `MPAD…`, `params` YouTube's own. */

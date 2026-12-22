@@ -50,7 +50,19 @@ Profiles, podcasts and episodes are dropped, since the app has no page for them.
 
 ## Pages past the first
 
-The continuation is a youtubei.js closure, which cannot cross from the worker to the UI. The engine keeps it under a handle, the same way it keeps a long playlist's next page, and `engine.searchMore(handle)` fetches that page and hands back the next handle. The hook appends each page to the chip's cached answer, so a chip that was scrolled keeps its rows when you come back to it. A page that arrives after the query or chip changed still goes into the cache, but is not shown.
+The continuation is a youtubei.js closure, which cannot cross from the worker to the UI. The engine keeps it under a handle in a search-only pool, separate from playlists and library lists so paging a large library cannot evict an open search chip or vice versa. `engine.searchMore(handle)` fetches that page and hands back the next handle. The hook appends each page to the chip's cached answer, so a chip that was scrolled keeps its rows when you come back to it. A page that arrives after the query or chip changed still goes into the cache, but is not shown.
+
+## Library and Liked Music prioritization
+
+While signed in, search prioritizes songs from the account's Liked Music (`LM`) and library (saved songs in `FEmusic_liked_videos` and songs whose album is in `FEmusic_liked_albums`) and marks each row with a subtle badge and tooltip: a filled thumbs-up for songs in Liked Music, a library icon for songs in your library, and an empty aligned slot for neither. Disliked songs are never boosted. Signed out, search leaves YouTube's order alone and hides the badge column.
+
+Search results never wait on the library. `useSearchLibrary` reads the shared Query client caches for library songs, saved albums and `LM`, streaming updates in the background and updating row order and badges as pages arrive. Loaded `LM` tracks sync into `RatingStore` in memory (without writing to `localStorage`) so a liked badge and the song's context menu stay in agreement, while ratings made or confirmed in this session still take precedence.
+
+To keep YouTube Music's layout intact and avoid hiding an obvious non-library hit:
+
+- The top result card (or top result track) stays first, while the related songs listed under it (`top.tracks`) are ordered liked first, then library, then the rest.
+- Shelves stay in YouTube's cross-kind ranking order; tracks inside the Songs and Videos shelves are stably ordered liked, then library, then YouTube's order.
+- Under a filtered chip, each fetched page is prioritized on its own so scrolling to page 2 never jumps newly loaded matches above the viewport.
 
 ## Tests
 

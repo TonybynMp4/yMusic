@@ -797,6 +797,7 @@ export function usePlayer(
     setRepeat,
     setShuffle,
     ratingOf: ratings.ratingOf,
+    syncLiked: ratings.syncLiked,
     rate,
   };
 }

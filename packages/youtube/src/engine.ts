@@ -86,7 +86,7 @@ import { getRadioArtist, getRadioChips, getRadioCover } from "./tuned-radio.ts";
  */
 const FALLBACK_SESSION_MS = 6 * 60 * 60 * 1000;
 
-/** Playlists and searches that can be left half loaded and still resumed. */
+/** Playlists or searches that can be left half loaded and still resumed, per kind. */
 const MAX_CONTINUATIONS = 16;
 
 /** Plays still being reported on. Two is typical: the one ending and the next. */
@@ -94,9 +94,6 @@ const MAX_PLAYS = 4;
 
 /** YouTube ships a new player script every few days; this is well inside that. */
 const SIGNATURE_TIMESTAMP_MS = 12 * 60 * 60 * 1000;
-
-/** A page fetcher held for the UI, which cannot hold the closure itself. */
-type Continuation = PlaylistMore | SearchMore;
 
 export interface ResolveOptions {
   /**
@@ -138,7 +135,8 @@ export class YouTubeEngine {
   readonly #onSessionExpired: () => void;
   #fallback: { youtube: Promise<Innertube>; expiresAt: number } | null = null;
   #signatureTimestamp: { value: Promise<number>; expiresAt: number } | null = null;
-  readonly #continuations = new Map<string, Continuation>();
+  readonly #playlistContinuations = new Map<string, PlaylistMore>();
+  readonly #searchContinuations = new Map<string, SearchMore>();
   readonly #plays = new Map<string, Play>();
   #handles = 0;
   /** The cookie the signed-in browsing client sends, which `renewCookie` updates. */
@@ -216,13 +214,13 @@ export class YouTubeEngine {
   ): Promise<{ results: SearchResults; more: string | null }> {
     const youtube = signedOut ? await this.#anonymousClient() : await this.#browseClient();
     const { results, more } = await searchMusic(youtube, query, filter);
-    return { results, more: this.#hold(more) };
+    return { results, more: this.#hold(this.#searchContinuations, more) };
   }
 
   /** The next page of a chip's results, from the handle `search` or this returned. */
   async searchMore(handle: string): Promise<{ results: SearchResults; more: string | null }> {
-    const { results, more } = await this.#fetchMore<SearchMore>(handle, "search");
-    return { results, more: this.#hold(more) };
+    const { results, more } = await this.#fetchMore(this.#searchContinuations, handle, "search");
+    return { results, more: this.#hold(this.#searchContinuations, more) };
   }
 
   /** The account's recent searches, newest first. Empty when signed out. */
@@ -432,42 +430,47 @@ export class YouTubeEngine {
    */
   async playlist(id: string): Promise<{ page: PlaylistPage; more: string | null }> {
     const { page, more } = await openPlaylist(await this.#browseClient(), id);
-    return { page, more: this.#hold(more) };
+    return { page, more: this.#hold(this.#playlistContinuations, more) };
   }
 
   async playlistMore(
     handle: string,
   ): Promise<{ tracks: Track[]; itemIds: (string | null)[]; more: string | null }> {
-    const { tracks, itemIds, more } = await this.#fetchMore<PlaylistMore>(handle, "playlist");
-    return { tracks, itemIds, more: this.#hold(more) };
+    const { tracks, itemIds, more } = await this.#fetchMore(
+      this.#playlistContinuations,
+      handle,
+      "playlist",
+    );
+    return { tracks, itemIds, more: this.#hold(this.#playlistContinuations, more) };
   }
 
   /**
    * A continuation is a youtubei.js closure and cannot cross the worker
-   * boundary, so it stays here under a handle. Only the newest few are kept:
-   * one abandoned per playlist or search left half loaded is not worth
-   * holding forever.
+   * boundary, so it stays here under a handle. Playlists and searches have
+   * separate pools so paging a long library or playlist cannot evict an open
+   * search chip, and vice versa. Only the newest few per pool are kept.
    */
-  #hold(more: Continuation | null): string | null {
+  #hold<C>(pool: Map<string, C>, more: C | null): string | null {
     if (more === null) return null;
     const handle = String(++this.#handles);
-    this.#continuations.set(handle, more);
-    for (const old of this.#continuations.keys()) {
-      if (this.#continuations.size <= MAX_CONTINUATIONS) break;
-      this.#continuations.delete(old);
+    pool.set(handle, more);
+    for (const old of pool.keys()) {
+      if (pool.size <= MAX_CONTINUATIONS) break;
+      pool.delete(old);
     }
     return handle;
   }
 
   /** Fetches a held page. Dropped only once fetched, so a page that failed can be asked for again. */
-  async #fetchMore<C extends Continuation>(
+  async #fetchMore<C extends () => Promise<unknown>>(
+    pool: Map<string, C>,
     handle: string,
     what: "playlist" | "search",
   ): Promise<Awaited<ReturnType<C>>> {
-    const next = this.#continuations.get(handle) as C | undefined;
+    const next = pool.get(handle);
     if (!next) throw new Error(`this ${what} page has expired; open it again`);
     const page = (await next()) as Awaited<ReturnType<C>>;
-    this.#continuations.delete(handle);
+    pool.delete(handle);
     return page;
   }
 
@@ -497,7 +500,7 @@ export class YouTubeEngine {
   ): Promise<{ tracks: Track[]; more: string | null; sorts: string[]; sort: string | null }> {
     if (this.#cookie === null) return { tracks: [], more: null, sorts: [], sort: null };
     const songs = await openLibrarySongs(await this.#browseClient(), sort);
-    return { ...songs, more: this.#hold(songs.more) };
+    return { ...songs, more: this.#hold(this.#playlistContinuations, songs.more) };
   }
 
   /**

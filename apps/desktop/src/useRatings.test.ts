@@ -65,4 +65,58 @@ describe("useRatings", () => {
     const { result } = render(null);
     expect(result.current.ratingOf(song)).toBeNull();
   });
+
+  it("syncs Liked Music in memory without writing to localStorage or changing identity on no-ops", () => {
+    const other = "abc12345678" as VideoId;
+    const { result } = render("a");
+    act(() => result.current.syncLiked([song]));
+    expect(result.current.ratingOf(song)).toBe("like");
+    expect(localStorage.getItem("ymusic.ratings")).toBeNull();
+
+    const afterFirst = result.current.ratingOf;
+    act(() => result.current.syncLiked([song]));
+    expect(result.current.ratingOf).toBe(afterFirst);
+
+    act(() => result.current.syncLiked([song, other]));
+    expect(result.current.ratingOf).not.toBe(afterFirst);
+    expect(result.current.ratingOf(other)).toBe("like");
+  });
+
+  it("lets explicit unlikes, dislikes and learned unrated answers override synced Liked Music", async () => {
+    const unliked = "unliked0001" as VideoId;
+    const disliked = "disliked001" as VideoId;
+    const cleared = "cleared0001" as VideoId;
+    const { result } = render("a");
+
+    act(() => result.current.learn(disliked, "dislike"));
+    act(() => result.current.syncLiked([unliked, disliked, cleared]));
+    expect(result.current.ratingOf(unliked)).toBe("like");
+    expect(result.current.ratingOf(disliked)).toBe("dislike");
+
+    await act(async () => {
+      await result.current.rate(unliked, "none");
+    });
+    expect(result.current.ratingOf(unliked)).toBe("none");
+
+    act(() => result.current.learn(cleared, "none"));
+    expect(result.current.ratingOf(cleared)).toBe("none");
+
+    // A stale LM snapshot arriving afterwards does not restore either one.
+    act(() => result.current.syncLiked([unliked, disliked, cleared]));
+    expect(result.current.ratingOf(unliked)).toBe("none");
+    expect(result.current.ratingOf(disliked)).toBe("dislike");
+    expect(result.current.ratingOf(cleared)).toBe("none");
+  });
+
+  it("restores a synced like when removing it fails", async () => {
+    engine.rate.mockRejectedValue(new Error("offline"));
+    const { result } = render("a");
+    act(() => result.current.syncLiked([song]));
+    expect(result.current.ratingOf(song)).toBe("like");
+
+    await act(async () => {
+      await expect(result.current.rate(song, "none")).rejects.toThrow("offline");
+    });
+    expect(result.current.ratingOf(song)).toBe("like");
+  });
 });

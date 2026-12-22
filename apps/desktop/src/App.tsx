@@ -27,6 +27,7 @@ import {
 import { errorMessage } from "./errors.ts";
 import { FullPlayer } from "./FullPlayer.tsx";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
+import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 import { LibraryView } from "./Library.tsx";
 import { LocalView } from "./Local.tsx";
 import { NowPlaying } from "./NowPlaying.tsx";
@@ -39,7 +40,7 @@ import { TitleBar } from "./TitleBar.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
 import { useAccount } from "./useAccount.ts";
-import { forgetPage, viewKey, type View } from "./useBrowse.ts";
+import { forgetPage, playlistChanged, viewKey, type View } from "./useBrowse.ts";
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
@@ -219,8 +220,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
       .then(() => {
         if (value === "like") notify("Saved to Liked Music");
         else if (before === "like") notify("Removed from Liked Music");
-        // A liked song is a saved one, so the library's Songs chip changes too.
-        if (value === "like" || before === "like") forgetSaved("songs");
+        // A liked song is a saved one, so the library's Songs chip and Liked Music change too.
+        if (value === "like" || before === "like") {
+          forgetSaved("songs");
+          playlistChanged(LIKED_MUSIC);
+        }
       })
       .catch((error: unknown) => notify(errorMessage(error)));
   };
@@ -324,6 +328,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               onRefresh={() => {
                 playlists.reload();
                 forgetSaved();
+                playlistChanged(LIKED_MUSIC);
                 if (library.folders.length > 0) void library.rescan();
               }}
             />
@@ -462,6 +467,8 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                           local={library.matches}
                           youtube={youtube}
                           actions={searchActions}
+                          account={account.account?.name ?? null}
+                          syncLiked={player.syncLiked}
                           recent={
                             searchHistory.recent.length > 0 && (
                               <RecentSearches
@@ -618,10 +625,12 @@ function SearchResults(props: {
   local: readonly Track[];
   youtube: YouTubeSearchState;
   actions: BrowseActions;
+  account: string | null;
+  syncLiked: (videoIds: Iterable<VideoId>) => void;
   /** What the page shows before anything is typed, when there are recent searches. */
   recent: ReactNode;
 }) {
-  const { query, local, youtube, actions } = props;
+  const { query, local, youtube, actions, account, syncLiked } = props;
   const [showAll, setShowAll] = useState(false);
   if (query.trim().length === 0) {
     return props.recent ? (
@@ -674,7 +683,12 @@ function SearchResults(props: {
       ) : nothing && !youtube.loading ? (
         <Empty title="No matches" detail={`Nothing matches “${query}”.`} />
       ) : (
-        <YouTubeResults youtube={youtube} actions={actions} />
+        <YouTubeResults
+          youtube={youtube}
+          actions={actions}
+          account={account}
+          syncLiked={syncLiked}
+        />
       )}
     </>
   );

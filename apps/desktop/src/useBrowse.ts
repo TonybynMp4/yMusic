@@ -431,6 +431,23 @@ const pending: Snapshot = {
   error: null,
 };
 
+const EMPTY_TRACKS: readonly Track[] = [];
+
+/**
+ * The tracks of a playlist as they stream in, or empty while `id` is null or
+ * nothing has arrived yet. Shares the browse cache with `useBrowse`, so opening
+ * the playlist reuses what arrived here and vice versa.
+ */
+export function usePlaylistTracks(id: string | null): readonly Track[] {
+  const route: Route | null = id === null ? null : { kind: "playlist", id };
+  if (route !== null) touch(route);
+  const { data } = useQuery({
+    ...browseOptions(route ?? { kind: "playlist", id: "" }),
+    enabled: route !== null,
+  });
+  return data?.page.kind === "playlist" ? data.page.page.tracks : EMPTY_TRACKS;
+}
+
 export function useBrowse(route: Route): BrowseState {
   touch(route);
   const { data, status, fetchStatus, error } = useQuery(browseOptions(route));

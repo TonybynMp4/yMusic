@@ -57,6 +57,10 @@ interface Given {
 export class RatingStore {
   readonly account: string | null;
   readonly #ratings: Map<VideoId, Rating> | null;
+  /** Songs from Liked Music (`LM`), held in memory only so dislikes stay in localStorage. */
+  readonly #liked = new Set<VideoId>();
+  /** Songs confirmed unrated in this session, so a stale `LM` snapshot does not re-like them. */
+  readonly #cleared = new Set<VideoId>();
   readonly #given = new Map<VideoId, Given>();
   /** Counts ratings given and settled, to order them against answers. */
   #clock = 0;
@@ -79,7 +83,15 @@ export class RatingStore {
   /** Null when signed out: the song can't be rated. */
   #reader(): (videoId: VideoId) => Rating | null {
     const ratings = this.#ratings;
-    return (videoId) => (ratings === null ? null : (ratings.get(videoId) ?? "none"));
+    const given = this.#given;
+    const liked = this.#liked;
+    return (videoId) => {
+      if (ratings === null) return null;
+      const known = ratings.get(videoId);
+      if (known !== undefined) return known;
+      if (given.has(videoId)) return "none";
+      return liked.has(videoId) ? "like" : "none";
+    };
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -108,17 +120,56 @@ export class RatingStore {
     if (owner === null || ratings === null || this.#retired) return;
     const mine = this.#given.get(videoId);
     if (asked !== undefined && mine && (mine.pending > 0 || mine.settled > asked)) return;
-    const before = ratings.get(videoId) ?? "none";
+    const before = this.#ratingOf(videoId) ?? "none";
+    const stored = ratings.get(videoId) ?? "none";
+    const hadLiked = this.#liked.has(videoId);
     // Most songs are unrated: nothing to move or save.
-    if (before === "none" && rating === "none") return;
-    ratings.delete(videoId);
-    if (rating !== "none") ratings.set(videoId, rating);
-    for (const old of ratings.keys()) {
-      if (ratings.size <= LIMIT) break;
-      ratings.delete(old);
+    if (stored === "none" && rating === "none" && !hadLiked) return;
+    if (rating === "like") {
+      this.#cleared.delete(videoId);
+    } else {
+      if (hadLiked) {
+        this.#liked.delete(videoId);
+        this.#cleared.add(videoId);
+      }
     }
-    save(owner, ratings);
+    if (stored !== "none" || rating !== "none") {
+      ratings.delete(videoId);
+      if (rating !== "none") ratings.set(videoId, rating);
+      for (const old of ratings.keys()) {
+        if (ratings.size <= LIMIT) break;
+        ratings.delete(old);
+      }
+      save(owner, ratings);
+    }
     if (before === rating) return;
+    this.#ratingOf = this.#reader();
+    for (const listener of this.#listeners) listener();
+  };
+
+  /**
+   * Records the songs currently loaded from Liked Music (`LM`), without
+   * writing them to localStorage. Ratings set or confirmed unrated in this
+   * session still take precedence.
+   */
+  syncLiked = (videoIds: Iterable<VideoId>): void => {
+    if (this.account === null || this.#ratings === null || this.#retired) return;
+    const next = new Set<VideoId>();
+    for (const id of videoIds) {
+      if (!this.#cleared.has(id) && !this.#given.has(id)) next.add(id);
+    }
+    if (next.size === this.#liked.size) {
+      let same = true;
+      for (const id of next) {
+        if (!this.#liked.has(id)) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    this.#liked.clear();
+    for (const id of next) this.#liked.add(id);
     this.#ratingOf = this.#reader();
     for (const listener of this.#listeners) listener();
   };
@@ -152,5 +203,11 @@ export function useRatings(account: string | null) {
   const [store, setStore] = useState(() => new RatingStore(account));
   if (store.account !== account) setStore(new RatingStore(account));
   const ratingOf = useSyncExternalStore(store.subscribe, store.getRatingOf);
-  return { ratingOf, learn: store.learn, now: store.now, rate: store.rate };
+  return {
+    ratingOf,
+    learn: store.learn,
+    syncLiked: store.syncLiked,
+    now: store.now,
+    rate: store.rate,
+  };
 }

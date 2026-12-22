@@ -11,6 +11,8 @@ import type { AccountSummary } from "@ymusic/youtube";
 
 import { engine, onSessionExpired } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
+import { LIKED_MUSIC } from "./libraryPlaylists.ts";
+import { forgetPage } from "./useBrowse.ts";
 
 export interface AccountState {
   account: AccountSummary | null;
@@ -51,7 +53,10 @@ export function useAccount(): AccountState {
       throw e;
     }
     if (expiries.current !== expiry) return;
-    setAccount(summary);
+    setAccount((previous) => {
+      if (previous?.name !== summary?.name) forgetPage({ kind: "playlist", id: LIKED_MUSIC });
+      return summary;
+    });
     setError(null);
   }, []);
 

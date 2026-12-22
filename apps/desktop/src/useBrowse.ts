@@ -10,6 +10,7 @@ import {
   type QueryState,
 } from "@tanstack/react-query";
 import {
+  isMix,
   videoIdFromTrackId,
   type AlbumPage,
   type ArtistPage,
@@ -311,8 +312,8 @@ const PUBLISH_EVERY_MS = 250;
  * through `setQueryData` while the query is still fetching, and the query
  * settles once every row is in, or with the handle of a page that failed.
  * A reload takes the title, cover and the rest of the header from YouTube too,
- * apart from what was edited meanwhile (a rename, say), which is kept. `live` turns false when a newer
- * fetch takes over, which stops this one.
+ * apart from what was edited meanwhile (a rename, say), which is kept. `live`
+ * turns false when a newer fetch takes over, which stops this one.
  *
  * `held` are the rows already on screen when reloading, kept there until as
  * many have arrived again. A reload that fails before then throws, leaving
@@ -563,12 +564,14 @@ const checking = new Set<string>();
  * fetching its first page alone. The same rows and song count leave the copy
  * here as it is, with the title, cover and so on brought up to date. Anything
  * else reloads the playlist, starting from the page just fetched. Reordering
- * songs past the first page goes unseen until Refresh.
+ * songs past the first page goes unseen until Refresh. A mix is left alone:
+ * YouTube answers it with other songs each time, so it would never match.
  *
  * Done beside the query rather than as a refetch of it, which would hold off
  * moving and removing rows on every visit and show a failed check as an error.
  */
 export async function checkPlaylist(id: string): Promise<void> {
+  if (isMix(id)) return;
   const route: Route = { kind: "playlist", id };
   const key = keyOf(route);
   const state = queryClient.getQueryState<Loaded>(key);
@@ -577,8 +580,10 @@ export async function checkPlaylist(id: string): Promise<void> {
   if (state?.fetchStatus !== "idle" || state.isInvalidated) return;
   if (Date.now() - state.dataUpdatedAt < CHECK_AFTER_MS || checking.has(id)) return;
   checking.add(id);
+  let unused: string | null = null;
   try {
     const first = await engine.playlist(id);
+    unused = first.more;
     const now = queryClient.getQueryState<Loaded>(key);
     // Edited, reloaded or dropped meanwhile: this answer may be from before that.
     if (now?.data !== copy || now.fetchStatus !== "idle" || now.isInvalidated) return;
@@ -586,6 +591,7 @@ export async function checkPlaylist(id: string): Promise<void> {
     if (sameRows(page, first)) {
       patchPage(route, () => ({ kind: "playlist", page: withHeader(page, page, first.page) }));
     } else {
+      unused = null;
       differing.set(id, first);
       retry(route);
     }
@@ -593,6 +599,7 @@ export async function checkPlaylist(id: string): Promise<void> {
     console.error("could not check the playlist for changes", error);
   } finally {
     checking.delete(id);
+    if (unused !== null) void engine.releasePlaylistMore(unused);
   }
 }
 
@@ -636,9 +643,9 @@ function playlistRoutes(id: string): Route[] {
 
 /**
  * For a playlist changed from outside its page (a saved mix swapped for its
- * edited copy): marks its copy stale, as Refresh does, so a copy on screen is fetched
- * again and one kept for later is fetched on the next visit. `id` may carry
- * the `VL` browse prefix.
+ * edited copy): marks its copy stale, as Refresh does, so a copy on screen is
+ * fetched again and one kept for later is fetched on the next visit. `id` may
+ * carry the `VL` browse prefix.
  */
 export function playlistChanged(id: string): void {
   for (const route of playlistRoutes(id)) refreshPage(route);
@@ -651,7 +658,8 @@ export function playlistChanged(id: string): void {
  *
  * Falls back to `playlistChanged` when the copy cannot be trusted to line up:
  * it is still loading or already out of date, YouTube did not name the rows,
- * where they went is unclear, or its count says this copy is missing others. `id` may carry the `VL` browse prefix.
+ * where they went is unclear, or its count says this copy is missing others.
+ * `id` may carry the `VL` browse prefix.
  */
 export function playlistGained(id: string, tracks: readonly Track[], added: AddedToPlaylist): void {
   const byVideo = new Map<string | null, Track>(

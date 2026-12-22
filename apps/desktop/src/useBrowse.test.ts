@@ -9,6 +9,7 @@ const engine = vi.hoisted(() => ({
   album: vi.fn<Engine["album"]>(),
   playlist: vi.fn<Engine["playlist"]>(),
   playlistMore: vi.fn<Engine["playlistMore"]>(),
+  releasePlaylistMore: vi.fn<Engine["releasePlaylistMore"]>(),
 }));
 
 // The real engine starts a worker; these tests only need what it returns.
@@ -37,6 +38,7 @@ beforeEach(async () => {
   engine.album.mockReset().mockImplementation(async (id) => ({ title: id }) as AlbumPage);
   engine.playlist.mockReset().mockResolvedValue({ page: playlistPage, more: null });
   engine.playlistMore.mockReset();
+  engine.releasePlaylistMore.mockReset();
   browse = await import("./useBrowse.ts");
   ({ queryClient } = await import("./query.ts"));
 });
@@ -579,7 +581,17 @@ describe("a playlist changed on another device", () => {
     await check();
     expect(engine.playlist).toHaveBeenCalledTimes(1);
     expect(engine.playlistMore).not.toHaveBeenCalled();
+    expect(engine.releasePlaylistMore).toHaveBeenCalledExactlyOnceWith("1");
     expect(shown().tracks).toHaveLength(3 * PAGE);
+  });
+
+  it("keeps a mix's songs, which YouTube picks anew each time", async () => {
+    engine.playlist.mockResolvedValue(answer(0, 5, null));
+    browse.browseState({ kind: "playlist", id: "RDATpYa0tvhb2pE" });
+    await vi.runAllTimersAsync();
+    vi.advanceTimersByTime(LATER);
+    await browse.checkPlaylist("RDATpYa0tvhb2pE");
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
   });
 
   it("is not looked at again soon after it loaded, was checked or was edited", async () => {
@@ -628,6 +640,7 @@ describe("a playlist changed on another device", () => {
     engine.playlist.mockResolvedValue(answer(0, PAGE, "1", { trackCount: 301 }));
     await check();
     expect(engine.playlistMore).toHaveBeenCalledTimes(2);
+    expect(engine.releasePlaylistMore).not.toHaveBeenCalled();
     expect(shown().trackCount).toBe(301);
   });
 

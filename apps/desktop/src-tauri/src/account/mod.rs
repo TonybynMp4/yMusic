@@ -203,15 +203,7 @@ impl Account {
         };
         let plaintext = serde_json::to_string(session).expect("a session of strings");
         let sealed = seal(&key, &plaintext)?;
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)
-                .map_err(|error| format!("could not create {dir:?}: {error}"))?;
-        }
-        // Written aside and renamed over, so a crash mid-write leaves the old
-        // session rather than half of a new one.
-        let partial = self.path.with_extension("partial");
-        fs::write(&partial, sealed)
-            .and_then(|()| fs::rename(&partial, &self.path))
+        crate::files::write_atomically(&self.path, &sealed)
             .map_err(|error| format!("could not save the session: {error}"))
     }
 }

@@ -1,10 +1,14 @@
-import { IconDownload, IconTrash, IconX } from "@tabler/icons-react";
+import { IconDownload, IconInfoCircle, IconTrash, IconX } from "@tabler/icons-react";
 import type { MatcherStatus } from "@ymusic/ipc";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+/** What the account switch sends, since Settings says the history stays here. */
+const ACCOUNT_DETAILS =
+  "Asks YouTube which song a video belongs to. This sends the ids of the videos you look up with your account. Searches stay signed out.";
 
 function formatMb(bytes: number): string {
   return `${Math.round(bytes / 1_000_000)} MB`;
@@ -105,16 +109,24 @@ export function ModelPanel(props: {
       )}
 
       {props.signedIn && (
-        <label className="flex items-center justify-between gap-3 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
-          <span>
-            Also check YouTube's official song counterpart (sends looked-up track ids via your
-            signed-in account; search itself stays signed out).
-          </span>
+        <div className="flex items-center gap-1 border-t border-border/50 pt-2 text-muted-foreground">
+          <label htmlFor="account-counterpart">Use my account for better matches</label>
+          <Tooltip>
+            <TooltipTrigger
+              aria-label={ACCOUNT_DETAILS}
+              className="rounded p-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <IconInfoCircle size={14} />
+            </TooltipTrigger>
+            <TooltipContent>{ACCOUNT_DETAILS}</TooltipContent>
+          </Tooltip>
           <Switch
+            id="account-counterpart"
+            className="ml-auto"
             checked={props.useAccountCounterpart}
             onCheckedChange={props.onToggleAccountCounterpart}
           />
-        </label>
+        </div>
       )}
     </div>
   );

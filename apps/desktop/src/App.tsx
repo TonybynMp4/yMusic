@@ -443,6 +443,9 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                         <Suspense fallback={null}>
                           <RecapView
                             actions={browse}
+                            account={account.account?.name ?? null}
+                            audioQuality={settings.settings.audioQuality}
+                            volume={player.volume}
                             keepingHistory={settings.settings.keepListeningHistory}
                           />
                         </Suspense>

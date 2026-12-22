@@ -9,6 +9,9 @@ import {
   cacheClear,
   cacheSize,
   historyClear,
+  historyImports,
+  historyPickTakeout,
+  historyUndoImport,
   isTauri,
   openLogsFolder,
   platformSummary,
@@ -19,12 +22,15 @@ import {
 } from "@ymusic/ipc";
 import {
   IconBrandGoogle,
+  IconChevronDown,
+  IconChevronRight,
   IconExternalLink,
   IconFolderOpen,
   IconFolderPlus,
   IconLogout,
   IconRefresh,
   IconTrash,
+  IconUpload,
   IconX,
 } from "@tabler/icons-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -49,6 +55,7 @@ import { clearBrowseCache } from "./useBrowse.ts";
 import { clearSongYears } from "./useSongYear.ts";
 import { queryClient } from "./query.ts";
 import { errorMessage } from "./errors.ts";
+import { useTakeoutPreview } from "./useTakeoutPreview.ts";
 import type { UpdatesState } from "./useUpdates.ts";
 import type { SettingsState } from "./useSettings.ts";
 
@@ -206,6 +213,7 @@ export function SettingsView({ settings: { settings, update }, library, updates,
             />
           }
         />
+        {isTauri && <ImportListeningHistoryRow />}
         {isTauri && <ClearListeningHistoryRow />}
         <Row
           label="Search history"
@@ -459,6 +467,216 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
 }
 
 /**
+ * Imports past YouTube Music plays from a Google Takeout ZIP or JSON file,
+ * previewing counts and date range before writing, and lists past imports
+ * with an undo action.
+ */
+function ImportListeningHistoryRow() {
+  const takeout = useTakeoutPreview();
+  const { preview } = takeout;
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  /** The import whose Undo was clicked once. */
+  const [armedUndo, setArmedUndo] = useState<number | null>(null);
+  useEffect(() => {
+    if (armedUndo === null) return;
+    const timer = setTimeout(() => setArmedUndo(null), 4000);
+    return () => clearTimeout(timer);
+  }, [armedUndo]);
+
+  const imports = useQuery({
+    queryKey: ["history-imports"],
+    queryFn: historyImports,
+    enabled: isTauri,
+    staleTime: 0,
+  });
+
+  const invalidate = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["history-imports"] }),
+      queryClient.invalidateQueries({ queryKey: ["recap"] }),
+      queryClient.invalidateQueries({ queryKey: ["match-review"] }),
+      queryClient.invalidateQueries({ queryKey: ["match-review-count"] }),
+    ]);
+  };
+
+  const commit = useMutation({
+    mutationFn: takeout.commit,
+    onSuccess: async () => {
+      setError(null);
+      await invalidate();
+    },
+    onError: (err) => setError(errorMessage(err)),
+  });
+
+  const undo = useMutation({
+    mutationFn: (id: number) => historyUndoImport(id),
+    onSuccess: async () => {
+      setError(null);
+      await invalidate();
+    },
+    onError: (err) => setError(errorMessage(err)),
+    onSettled: () => setArmedUndo(null),
+  });
+
+  const pickFile = async () => {
+    setError(null);
+    setPicking(true);
+    try {
+      const picked = await historyPickTakeout();
+      if (picked) takeout.show(picked);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPicking(false);
+    }
+  };
+
+  const formatDate = (ms: number | null) =>
+    ms === null
+      ? ""
+      : new Date(ms).toLocaleDateString(undefined, {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        });
+
+  const list = imports.data ?? [];
+
+  return (
+    <div className="flex flex-col">
+      <Row
+        label="Import listening history"
+        action
+        description="Load past YouTube Music plays from a Google Takeout watch-history.json or ZIP file. Plain YouTube videos and ads are skipped."
+        control={
+          <Button
+            variant="outline"
+            disabled={picking || commit.isPending}
+            onClick={() => void pickFile()}
+          >
+            <IconUpload />
+            {picking ? "Reading..." : "Choose file"}
+          </Button>
+        }
+      />
+
+      <div className="px-4 pb-3">
+        <button
+          type="button"
+          aria-expanded={showHelp}
+          onClick={() => setShowHelp((open) => !open)}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {showHelp ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+          How to export your YouTube Music history
+        </button>
+
+        {showHelp && (
+          <div className="mt-2 flex flex-col gap-2 rounded-lg bg-secondary/40 p-3 text-xs text-muted-foreground">
+            <ol className="flex list-decimal flex-col gap-1 pl-4">
+              <li>
+                Open Google Takeout, click <span className="text-foreground">Deselect all</span>,
+                then tick only <span className="text-foreground">YouTube and YouTube Music</span>.
+              </li>
+              <li>
+                Click <span className="text-foreground">Multiple formats</span> and change{" "}
+                <span className="text-foreground">History</span> from HTML to{" "}
+                <span className="text-foreground">JSON</span>.
+              </li>
+              <li>
+                Click <span className="text-foreground">All YouTube data included</span>, deselect
+                all, and tick only <span className="text-foreground">history</span> so the export
+                stays small and fast.
+              </li>
+              <li>
+                Click <span className="text-foreground">Next step</span> and{" "}
+                <span className="text-foreground">Create export</span>, then choose the downloaded
+                ZIP or <span className="text-foreground">watch-history.json</span> above.
+              </li>
+            </ol>
+            <div>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void openUrl("https://takeout.google.com/")}
+              >
+                <IconExternalLink />
+                Open Google Takeout
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {error && <p className="px-4 pb-3 text-xs text-destructive">{error}</p>}
+
+      {preview && (
+        <div className="mx-4 mb-3 flex flex-col gap-2 rounded-lg border border-border/70 bg-secondary/50 p-3 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="font-medium">{preview.fileName}</span>
+            {preview.earliestAt !== null && preview.latestAt !== null && (
+              <span className="text-xs text-muted-foreground">
+                {formatDate(preview.earliestAt)} to {formatDate(preview.latestAt)}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Found {preview.musicPlays.toLocaleString()} YouTube Music plays across{" "}
+            {preview.uniqueSongs.toLocaleString()} songs (estimated ~
+            {preview.newPlays.toLocaleString()} new, {preview.alreadyPresent.toLocaleString()}{" "}
+            already in history). Skipped {preview.skippedNonMusic.toLocaleString()} non-music,{" "}
+            {preview.skippedAds.toLocaleString()} ads, and {preview.skippedRemoved.toLocaleString()}{" "}
+            removed entries.
+          </p>
+          <div className="flex items-center justify-end gap-2">
+            <Button size="sm" variant="ghost" disabled={commit.isPending} onClick={takeout.cancel}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              disabled={commit.isPending || preview.newPlays === 0}
+              onClick={() => commit.mutate(preview.token)}
+            >
+              {commit.isPending
+                ? "Importing..."
+                : `Import ~${preview.newPlays.toLocaleString()} plays`}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {list.length > 0 && (
+        <ul className="mx-4 mb-3 flex flex-col gap-1.5">
+          {list.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-center justify-between gap-3 rounded-md bg-secondary/40 px-3 py-1.5 text-xs"
+            >
+              <span className="min-w-0 truncate text-muted-foreground">
+                <span className="text-foreground">{item.fileName}</span> ·{" "}
+                {item.plays.toLocaleString()} plays · imported {formatDate(item.importedAt)}
+              </span>
+              <Button
+                size="xs"
+                variant={armedUndo === item.id ? "destructive" : "ghost"}
+                disabled={undo.isPending}
+                onClick={() =>
+                  armedUndo === item.id ? undo.mutate(item.id) : setArmedUndo(item.id)
+                }
+              >
+                {armedUndo === item.id ? "Confirm undo" : "Undo"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
  * Empties the listening history Recap reads. The first click arms the button
  * and the second, within a few seconds, clears.
  */
@@ -471,7 +689,12 @@ function ClearListeningHistoryRow() {
     onSettled: () => {
       setArmed(false);
       // After a failure too: the plays can be gone with only the clean-up left.
-      return queryClient.invalidateQueries({ queryKey: ["recap"] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["recap"] }),
+        queryClient.invalidateQueries({ queryKey: ["match-review"] }),
+        queryClient.invalidateQueries({ queryKey: ["match-review-count"] }),
+        queryClient.invalidateQueries({ queryKey: ["history-imports"] }),
+      ]);
     },
   });
   useEffect(() => {

@@ -1,7 +1,13 @@
 import { type ReactNode, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { IconChevronRight, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
-import { historyRecap, type Recap } from "@ymusic/ipc";
+import {
+  IconChevronRight,
+  IconLink,
+  IconPlayerPauseFilled,
+  IconPlayerPlayFilled,
+} from "@tabler/icons-react";
+import type { AudioQuality } from "@ymusic/core";
+import { historyRecap, historyUnmatchedCount, isTauri, type Recap } from "@ymusic/ipc";
 
 import { Chip } from "@/components/Chip";
 import { Empty } from "@/components/Empty";
@@ -11,6 +17,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { BrowseActions } from "./Browse.tsx";
 import { useCoverColor } from "./coverColor.ts";
+import { MatchReviewDialog } from "./MatchReview.tsx";
 import {
   formatListens,
   formatMinutes,
@@ -44,8 +51,15 @@ const TOP = 10;
  * what you heard most, who, and when. YouTube Music only shows its Recap once
  * a year and never sees local files; this one counts both, all year round.
  */
-export function RecapView(props: { actions: BrowseActions; keepingHistory: boolean }) {
+export function RecapView(props: {
+  actions: BrowseActions;
+  account: string | null;
+  audioQuality: AudioQuality;
+  volume: number | null;
+  keepingHistory: boolean;
+}) {
   const [period, setPeriod] = useState<Period>({ kind: "days", days: 30 });
+  const [reviewOpen, setReviewOpen] = useState(false);
   // Kept here, above anything that changes with the period, so picking
   // another period leaves the chart as it was.
   const [chart, setChart] = useState<ChartControls>(DEFAULT_CHART);
@@ -57,6 +71,13 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
     queryFn: async () => ({ period, summary: await historyRecap(rangeOf(period, now, TOP)) }),
   });
   const saved = useHistorySaved();
+  const unmatchedQuery = useQuery({
+    queryKey: ["match-review-count"],
+    queryFn: historyUnmatchedCount,
+    enabled: isTauri,
+    staleTime: 0,
+  });
+  const unmatchedCount = unmatchedQuery.data ?? 0;
   const data = recap.data?.summary;
   // The period `data` is for, which lags the chip picked while the next loads.
   const shown = recap.data?.period ?? period;
@@ -69,7 +90,15 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   return (
     <div className="@container flex flex-col gap-6 px-3 pt-2 pb-6">
       <header className="flex flex-col gap-3">
-        <h1 className="text-2xl font-bold">Recap</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold">Recap</h1>
+          {isTauri && (
+            <Button variant="secondary" size="sm" onClick={() => setReviewOpen(true)}>
+              <IconLink />
+              Match songs{unmatchedCount > 0 ? ` (${unmatchedCount})` : ""}
+            </Button>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {choices.map((choice) => {
             const key = periodKey(choice);
@@ -96,6 +125,12 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
         </p>
       )}
 
+      {data?.hasEstimates && !recap.isError && (
+        <p className="text-xs text-muted-foreground">
+          Listening time includes estimates from imported YouTube Music history.
+        </p>
+      )}
+
       {recap.isError ? (
         <Empty text="Recap could not be read. The log has the details." />
       ) : empty && !loading ? (
@@ -113,6 +148,14 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
           {pending ? <ListsSkeleton /> : <Lists recap={data} actions={props.actions} />}
         </div>
       )}
+      <MatchReviewDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        account={props.account}
+        audioQuality={props.audioQuality}
+        volume={props.volume}
+        actions={props.actions}
+      />
     </div>
   );
 }

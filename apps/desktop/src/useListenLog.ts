@@ -65,7 +65,12 @@ export function useListenLog(
     if (current === null) return;
     play.current = null;
     current.listened.pause();
-    void save(current).then(() => queryClient.invalidateQueries({ queryKey: ["recap"] }));
+    void save(current).then(() =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["recap"] }),
+        queryClient.invalidateQueries({ queryKey: ["match-review-count"] }),
+      ]),
+    );
   }, []);
 
   useEffect(() => {

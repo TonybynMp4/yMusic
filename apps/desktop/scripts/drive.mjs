@@ -12,21 +12,27 @@
 //   node scripts/drive.mjs stop              close the app and tauri-driver
 //
 // Needs `pnpm dev:replay` serving the page, and a binary built once by
-// `pnpm app:replay`. Exits with 1 when a command fails, so a script stops
+// `pnpm app:replay`. A replay runs on a display, a D-Bus session and a profile
+// of its own, so it opens no window here and starts the same every time. A
+// `pnpm record` build runs as itself, to record the account it is signed in to.
+//
+// Exits with 1 when a command fails, so a script stops
 // before it takes a screenshot of the wrong screen.
 
 import { spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const DRIVER = "http://127.0.0.1:4444";
-const PAGE = "http://localhost:1420";
+import { replayPort } from "../src/replay/port.ts";
+
 // Beside the build, so one worktree never stops another's session.
 const TARGET = resolve(dirname(fileURLToPath(import.meta.url)), "../src-tauri/target");
 const STATE = join(TARGET, "drive.json");
 const LOG = join(TARGET, "drive.log");
+const PROFILE = join(TARGET, "drive-profile");
 const APP = join(TARGET, "debug", "ymusic");
 /** Matches `src-tauri/tauri.replay.conf.json`; Tauri compiles it into the app. */
 const REPLAY_IDENTIFIER = "dev.tony.ymusic.replay";
@@ -34,8 +40,8 @@ const ENTER = "";
 
 const [command, ...args] = process.argv.slice(2);
 
-async function call(method, path, body) {
-  const response = await fetch(`${DRIVER}${path}`, {
+async function call(port, method, path, body) {
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -54,13 +60,25 @@ function webdriverId(value) {
 
 function session() {
   if (!existsSync(STATE)) throw new Error("no session: run `drive.mjs start` first");
-  const state = JSON.parse(readFileSync(STATE, "utf8"));
-  return { id: webdriverId(state.id), driver: state.driver };
+  const { id, port, driver } = JSON.parse(readFileSync(STATE, "utf8"));
+  if (!Number.isInteger(port) || !Number.isInteger(driver)) throw new Error(`bad ${STATE}`);
+  return { id: webdriverId(id), port, driver };
+}
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
 }
 
 async function run(script) {
-  const { id } = session();
-  const { error, value } = await call("POST", `/session/${id}/execute/async`, {
+  const { id, port } = session();
+  const { error, value } = await call(port, "POST", `/session/${id}/execute/async`, {
     script: `const done = arguments[arguments.length - 1];
       (async () => { ${script} })().then(
         (value) => done({ value: value === undefined ? null : value }),
@@ -72,73 +90,112 @@ async function run(script) {
 }
 
 async function element(css) {
-  const { id } = session();
-  const found = await call("POST", `/session/${id}/element`, {
+  const { id, port } = session();
+  const found = await call(port, "POST", `/session/${id}/element`, {
     using: "css selector",
     value: css,
   });
   return webdriverId(Object.values(found)[0]);
 }
 
-async function driverAnswers() {
+async function driverAnswers(port) {
   try {
-    await call("GET", "/status");
+    await call(port, "GET", "/status");
     return true;
   } catch {
     return false;
   }
 }
 
-async function waitForDriver() {
-  for (let tries = 0; tries < 50; tries++) {
-    if (await driverAnswers()) return;
+async function waitForDriver(port) {
+  for (let tries = 0; tries < 100; tries++) {
+    if (await driverAnswers(port)) return;
     await new Promise((done) => setTimeout(done, 100));
   }
   throw new Error(`tauri-driver did not start: see ${LOG}`);
 }
 
-/** Stops before launching a build that would show a broken or the wrong page. */
+/**
+ * Stops before launching a build that would show a broken or the wrong page.
+ * Returns whether the build is a replay, or else one from `pnpm record`.
+ */
 async function checkReady() {
   if (!existsSync(APP)) throw new Error(`no app at ${APP}: run \`pnpm app:replay\` once`);
-  if (await driverAnswers()) {
-    throw new Error(
-      existsSync(STATE)
-        ? "already started: run `drive.mjs stop` first"
-        : `another tauri-driver answers at ${DRIVER}, perhaps another worktree's`,
-    );
+  if (existsSync(STATE) && (await driverAnswers(session().port))) {
+    throw new Error("already started: run `drive.mjs stop` first");
   }
-  const mode = await fetch(`${PAGE}/__replay/mode`)
+  // Every `tauri dev` builds to the same path, and any but a replay build
+  // runs on the installed app's data.
+  const app = readFileSync(APP);
+  const replay = app.includes(REPLAY_IDENTIFIER);
+  const page = `http://localhost:${replay ? replayPort() : 1420}`;
+  const mode = await fetch(`${page}/__replay/mode`)
     .then((response) => response.json())
     .catch(() => null);
-  if (mode === null) throw new Error(`no recording served at ${PAGE}: run \`pnpm dev:replay\``);
-  // `pnpm record` and `pnpm dev:app` build to the same path, under the
-  // installed app's identifier and so on its data.
-  if (mode === "replay" && !readFileSync(APP).includes(REPLAY_IDENTIFIER)) {
+  if (replay && !app.includes(page)) {
+    throw new Error(`the last build does not load ${page}: run \`pnpm app:replay\` again`);
+  }
+  if (replay && mode !== "replay") {
+    throw new Error(`no replay served at ${page}: run \`pnpm dev:replay\``);
+  }
+  if (!replay && mode !== "record") {
     throw new Error("the last build was not a replay build: run `pnpm app:replay` again");
+  }
+  return replay;
+}
+
+function kill(driver) {
+  try {
+    // The whole group: the display and the D-Bus session go with it.
+    process.kill(-driver);
+  } catch {
+    // Already gone.
   }
 }
 
 switch (command) {
   case "start": {
-    await checkReady();
-    const log = openSync(LOG, "w");
+    const replay = await checkReady();
+    const port = await freePort();
     const driverBin = join(homedir(), ".cargo", "bin", "tauri-driver");
-    const driver = spawn(existsSync(driverBin) ? driverBin : "tauri-driver", [], {
+    let line = [
+      existsSync(driverBin) ? driverBin : "tauri-driver",
+      "--port",
+      String(port),
+      "--native-port",
+      String(await freePort()),
+    ];
+    let env = process.env;
+    if (replay) {
+      const screen = ["xvfb-run", "-a", "-s", "-screen 0 1440x900x24"];
+      line = ["dbus-run-session", "--", ...screen, ...line];
+      rmSync(PROFILE, { recursive: true, force: true });
+      env = {
+        ...env,
+        GDK_BACKEND: "x11",
+        XDG_DATA_HOME: join(PROFILE, "data"),
+        XDG_CONFIG_HOME: join(PROFILE, "config"),
+        XDG_CACHE_HOME: join(PROFILE, "cache"),
+      };
+    }
+    const log = openSync(LOG, "w");
+    const driver = spawn(line[0], line.slice(1), {
       detached: true,
       stdio: ["ignore", log, log],
+      env,
     });
     driver.unref();
     let sessionId;
     try {
-      await waitForDriver();
-      ({ sessionId } = await call("POST", "/session", {
+      await waitForDriver(port);
+      ({ sessionId } = await call(port, "POST", "/session", {
         capabilities: { alwaysMatch: { "tauri:options": { application: APP } } },
       }));
     } catch (error) {
-      driver.kill();
+      kill(driver.pid);
       throw error;
     }
-    writeFileSync(STATE, JSON.stringify({ id: sessionId, driver: driver.pid }));
+    writeFileSync(STATE, JSON.stringify({ id: sessionId, port, driver: driver.pid }));
     console.log(`started session ${sessionId}`);
     break;
   }
@@ -161,30 +218,26 @@ switch (command) {
     break;
   }
   case "type": {
-    const { id } = session();
+    const { id, port } = session();
     const text = args[1].endsWith("\\n") ? `${args[1].slice(0, -2)}${ENTER}` : args[1];
-    await call("POST", `/session/${id}/element/${await element(args[0])}/value`, { text });
+    await call(port, "POST", `/session/${id}/element/${await element(args[0])}/value`, { text });
     break;
   }
   case "shot": {
-    const { id } = session();
+    const { id, port } = session();
     const path = args[1]
       ? `/session/${id}/element/${await element(args[1])}/screenshot`
       : `/session/${id}/screenshot`;
-    writeFileSync(args[0], Buffer.from(await call("GET", path), "base64"));
+    writeFileSync(args[0], Buffer.from(await call(port, "GET", path), "base64"));
     console.log(resolve(args[0]));
     break;
   }
   case "stop": {
-    const { id, driver } = session();
+    const { id, port, driver } = session();
     // With no driver answering, its pid may belong to something else by now.
-    if (await driverAnswers()) {
-      await call("DELETE", `/session/${id}`).catch(() => {});
-      try {
-        process.kill(driver);
-      } catch {
-        // Already gone.
-      }
+    if (await driverAnswers(port)) {
+      await call(port, "DELETE", `/session/${id}`).catch(() => {});
+      kill(driver);
     }
     rmSync(STATE);
     break;

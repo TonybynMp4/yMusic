@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 
+import { replayPort } from "./src/replay/port.ts";
 import { replayPlugin } from "./src/replay/vite.ts";
 
 const host = process.env["TAURI_DEV_HOST"];
@@ -17,7 +18,7 @@ export default defineConfig(({ mode }) => ({
   // Tauri owns the console; Vite's own error overlay is the useful signal.
   clearScreen: false,
   server: {
-    port: 1420,
+    port: mode === "replay" ? replayPort() : 1420,
     strictPort: true,
     host: host || false,
     // Spread rather than `: undefined`, which exactOptionalPropertyTypes rejects.

@@ -22,7 +22,7 @@ pnpm --filter @ymusic/desktop dev:replay                     # the default casse
 YMUSIC_REPLAY=signed-out pnpm --filter @ymusic/desktop dev:replay
 ```
 
-Then open `http://localhost:1420` in a browser. In the T3 preview browser, use the incognito profile: the default profile's cookies for `localhost` are larger than Vite accepts (HTTP 431). The app has no URL routes, so moving around means clicking. Going back in the browser leaves the app.
+Then open the address it prints in a browser. The port comes from the worktree's path (`src/replay/port.ts`), so replays in two worktrees don't collide. In the T3 preview browser, use the incognito profile: the default profile's cookies for `localhost` are larger than Vite accepts (HTTP 431). The app has no URL routes, so moving around means clicking. Going back in the browser leaves the app.
 
 For a before and after pair, replay the same cassette on `main` and on the branch. The data is the same in both, so any difference between the shots comes from the change.
 
@@ -42,7 +42,7 @@ The first launch on a cold Vite cache can stall: Vite finds dependencies while l
 
 ### Driving it
 
-`scripts/drive.mjs` drives the app over WebDriver, through `tauri-driver` (`cargo install tauri-driver`) and WebKitGTK's `WebKitWebDriver`. Build once with `app:replay` and close the window, then keep `dev:replay` serving the page:
+`scripts/drive.mjs` drives the app over WebDriver, through `tauri-driver` (`cargo install tauri-driver`) and WebKitGTK's `WebKitWebDriver`. It also needs `xvfb-run` and `dbus-run-session`. Build once with `app:replay` and close the window, then keep `dev:replay` serving the page:
 
 ```sh
 pnpm --filter @ymusic/desktop drive start                    # launches the replay build
@@ -53,7 +53,11 @@ pnpm --filter @ymusic/desktop drive shot after-album.png main  # the window, or 
 pnpm --filter @ymusic/desktop drive stop
 ```
 
-A command that fails exits with 1. `start` refuses a build that isn't from `app:replay`, a page that isn't being replayed, and a `tauri-driver` it didn't start. The ports are fixed, so only one worktree can drive at a time.
+A command that fails exits with 1. `start` refuses to run when the last build wasn't from `app:replay`, or when `dev:replay` isn't serving it.
+
+A driven replay runs under `Xvfb` and `dbus-run-session`, so it opens no window on your screen and has no media controls on your desktop. Each `start` gives it an empty profile in `src-tauri/target/drive-profile`, so a before and an after shot begin from the same settings and queue. `tauri-driver` gets free ports, and the session and its log are in `src-tauri/target` too, so several worktrees can drive at once.
+
+`drive` also works on a `pnpm record` build while `record` serves the page on port 1420. That build runs on your screen with your own profile, because it needs the session it is recording.
 
 An element screenshot is already cropped to it. The window screenshot includes the title bar.
 

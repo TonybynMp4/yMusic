@@ -49,7 +49,7 @@ function membership(
   };
 }
 
-const anything = () => true;
+const anything = () => 1;
 
 function song(id: string, title: string, artist: string, album: string | null = null): Track {
   return { ...track(id), title, album, artists: [{ name: artist, channelId: null }] };
@@ -199,36 +199,36 @@ describe("prioritizeResults", () => {
 
 describe("searchRelevance", () => {
   it("matches meaningful words against the title, artists and album", () => {
-    const isRelevant = searchRelevance("Bad Omens - What do you want from me?");
-    expect(isRelevant(song("yt:a", "What Do You Want From Me?", "Bad Omens"))).toBe(true);
-    expect(isRelevant(song("yt:b", "Just Pretend", "Bad Omens"))).toBe(true);
+    const relevance = searchRelevance("Bad Omens - What do you want from me?");
+    expect(relevance(song("yt:a", "What Do You Want From Me?", "Bad Omens"))).toBe(3);
+    expect(relevance(song("yt:b", "Just Pretend", "Bad Omens"))).toBe(2);
     // Shares only stopwords ("you", "what") with the query.
-    expect(isRelevant(song("yt:c", "Can You Feel My Heart", "Bring Me The Horizon"))).toBe(false);
-    expect(isRelevant(song("yt:d", "Take Me Back To Eden", "Sleep Token"))).toBe(false);
+    expect(relevance(song("yt:c", "Can You Feel My Heart", "Bring Me The Horizon"))).toBe(0);
+    expect(relevance(song("yt:d", "Take Me Back To Eden", "Sleep Token"))).toBe(0);
   });
 
   it("matches the start of a word, ignoring case and accents", () => {
-    const isRelevant = searchRelevance("beyonce halo");
-    expect(isRelevant(song("yt:a", "Crazy in Love", "Beyonc\u00e9"))).toBe(true);
-    expect(searchRelevance("bad ome")(song("yt:b", "Like A Villain", "Bad Omens"))).toBe(true);
-    expect(searchRelevance("eden")(song("yt:c", "Edenic", "Someone"))).toBe(true);
-    expect(searchRelevance("eden")(song("yt:d", "Garden", "Someone"))).toBe(false);
+    const relevance = searchRelevance("beyonce halo");
+    expect(relevance(song("yt:a", "Crazy in Love", "Beyonc\u00e9"))).toBe(1);
+    expect(searchRelevance("bad ome")(song("yt:b", "Like A Villain", "Bad Omens"))).toBe(2);
+    expect(searchRelevance("eden")(song("yt:c", "Edenic", "Someone"))).toBe(1);
+    expect(searchRelevance("eden")(song("yt:d", "Garden", "Someone"))).toBe(0);
   });
 
   it("matches a word in the album", () => {
-    const isRelevant = searchRelevance("vessel");
-    expect(isRelevant(song("yt:a", "Car Radio", "Twenty One Pilots", "Vessel"))).toBe(true);
+    const relevance = searchRelevance("vessel");
+    expect(relevance(song("yt:a", "Car Radio", "Twenty One Pilots", "Vessel"))).toBe(1);
   });
 
   it("matches scripts without spaces as substrings", () => {
-    const isRelevant = searchRelevance("\u591c\u306b\u99c6\u3051\u308b");
-    expect(isRelevant(song("yt:a", "\u591c\u306b\u99c6\u3051\u308b", "YOASOBI"))).toBe(true);
-    expect(isRelevant(song("yt:b", "\u7fa4\u9752", "YOASOBI"))).toBe(false);
+    const relevance = searchRelevance("\u591c\u306b\u99c6\u3051\u308b");
+    expect(relevance(song("yt:a", "\u591c\u306b\u99c6\u3051\u308b", "YOASOBI"))).toBe(1);
+    expect(relevance(song("yt:b", "\u7fa4\u9752", "YOASOBI"))).toBe(0);
   });
 
   it("matches nothing when the query has no meaningful word", () => {
-    expect(searchRelevance("you me")(song("yt:a", "You and Me", "Someone"))).toBe(false);
-    expect(searchRelevance("")(song("yt:b", "Anything", "Someone"))).toBe(false);
+    expect(searchRelevance("you me")(song("yt:a", "You and Me", "Someone"))).toBe(0);
+    expect(searchRelevance("")(song("yt:b", "Anything", "Someone"))).toBe(0);
   });
 });
 
@@ -249,12 +249,32 @@ describe("prioritizeTracks relevance", () => {
       searchRelevance("Bad Omens - What do you want from me?"),
     );
     expect(sorted.map((t) => t.id)).toEqual([
+      "yt:hit",
       "yt:match",
       "yt:saved",
-      "yt:hit",
       "yt:other",
       "yt:filler1",
       "yt:filler2",
+    ]);
+  });
+
+  it("keeps a song that matches more of the query above a liked one that matches less", () => {
+    const m = membership({ liked: ["uprising"], library: ["resistance"] });
+    const sorted = prioritizeTracks(
+      [
+        song("yt:hush", "Hush", "Muse"),
+        song("yt:unravelling", "Unravelling", "Muse"),
+        song("yt:resistance", "Resistance", "Muse"),
+        song("yt:uprising", "Uprising", "Muse"),
+      ],
+      (t) => songLibraryStatus(t, m),
+      searchRelevance("muse hush"),
+    );
+    expect(sorted.map((t) => t.id)).toEqual([
+      "yt:hush",
+      "yt:uprising",
+      "yt:resistance",
+      "yt:unravelling",
     ]);
   });
 });

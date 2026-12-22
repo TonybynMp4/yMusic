@@ -113,28 +113,32 @@ function words(text: string): string[] {
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 
 /**
- * Whether a text has anything to do with `query`: it shares a meaningful word
- * (three or more characters, not a stopword) with it. A word may be the start
- * of a longer one, since the query trails what is typed. A query with no
- * meaningful word matches nothing.
+ * How many of `query`'s meaningful words (three or more characters, not a
+ * stopword) a text has. A word may be the start of a longer one, since the
+ * query trails what is typed. A query with no meaningful word scores 0 for
+ * everything.
  *
  * YouTube Music pads a search page with loosely related filler from the same
  * genre, so a liked song that only shares a genre with the query must keep its
  * place rather than jump above the real matches.
  */
-export function searchMatcher(query: string): (text: string) => boolean {
-  const tokens = words(query).filter((word) =>
-    UNSPACED.test(word) ? word.length >= 2 : word.length >= 3 && !STOPWORDS.has(word),
+export function searchMatcher(query: string): (text: string) => number {
+  const tokens = new Set(
+    words(query).filter((word) =>
+      UNSPACED.test(word) ? word.length >= 2 : word.length >= 3 && !STOPWORDS.has(word),
+    ),
   );
-  if (tokens.length === 0) return () => false;
   return (text) => {
     const haystack = words(text);
     const joined = haystack.join(" ");
-    return tokens.some((token) =>
-      UNSPACED.test(token)
+    let score = 0;
+    for (const token of tokens) {
+      const found = UNSPACED.test(token)
         ? joined.includes(token)
-        : haystack.some((word) => word.startsWith(token)),
-    );
+        : haystack.some((word) => word.startsWith(token));
+      if (found) score += 1;
+    }
+    return score;
   };
 }
 
@@ -143,26 +147,32 @@ function trackText(track: Track): string {
   return [track.title, track.album ?? "", ...track.artists.map((a) => a.name)].join(" ");
 }
 
-/** Whether a track's title, artists or album match `query`, as `searchMatcher` decides. */
-export function searchRelevance(query: string): (track: Track) => boolean {
+/** How many of `query`'s words a track's title, artists or album have, as `searchMatcher` counts. */
+export function searchRelevance(query: string): (track: Track) => number {
   const matches = searchMatcher(query);
   return (track) => matches(trackText(track));
 }
 
 /**
- * Places liked songs first, then songs in the user's library, then the rest,
- * preserving YouTube's order within each group. Only tracks `isRelevant`
- * accepts move: the rest keep their place among YouTube's results.
+ * Moves liked songs, then songs in the user's library, up through YouTube's
+ * order. A song only passes one that matches no more of the query's words than
+ * it does, so for "muse hush" a liked Muse song stays below "Hush". A song
+ * that matches none of them (`relevance` 0) keeps its place.
  */
 export function prioritizeTracks(
   tracks: readonly Track[],
   statusOf: SongStatusOf,
-  isRelevant: (track: Track) => boolean,
+  relevance: (track: Track) => number,
 ): Track[] {
-  if (tracks.length <= 1) return [...tracks];
-  const rank = (track: Track) => (isRelevant(track) ? RANK[statusOf(track)] : RANK.none);
-  const ranks = new Map(tracks.map((track) => [track, rank(track)]));
-  return tracks.toSorted((a, b) => (ranks.get(a) ?? 0) - (ranks.get(b) ?? 0));
+  const placed: { track: Track; rank: number; score: number }[] = [];
+  for (const track of tracks) {
+    const score = relevance(track);
+    const rank = score > 0 ? RANK[statusOf(track)] : RANK.none;
+    let at = placed.length;
+    while (at > 0 && placed[at - 1]!.rank > rank && placed[at - 1]!.score <= score) at -= 1;
+    placed.splice(at, 0, { track, rank, score });
+  }
+  return placed.map(({ track }) => track);
 }
 
 /**
@@ -175,29 +185,29 @@ export function prioritizeTracks(
  *
  * `matches` is the query's `searchMatcher`. The songs listed under the top
  * result come without artists, so when the top result itself matches (an
- * artist card for "boston manor"), every song under it counts as a match.
+ * artist card for "boston manor"), every song under it counts as an equal match.
  */
 export function prioritizeResults(
   results: SearchResults,
   statusOf: SongStatusOf,
-  matches: (text: string) => boolean,
+  matches: (text: string) => number,
 ): SearchResults {
-  const isRelevant = (track: Track) => matches(trackText(track));
+  const relevance = (track: Track) => matches(trackText(track));
   const top = results.top;
   const topMatches =
     top !== null &&
-    (top.item.kind === "card" ? matches(top.item.card.title) : isRelevant(top.item.track));
+    (top.item.kind === "card" ? matches(top.item.card.title) : relevance(top.item.track)) > 0;
   return {
     ...results,
     top: top
       ? {
           ...top,
-          tracks: prioritizeTracks(top.tracks, statusOf, topMatches ? () => true : isRelevant),
+          tracks: prioritizeTracks(top.tracks, statusOf, topMatches ? () => 1 : relevance),
         }
       : null,
     shelves: results.shelves.map((shelf) =>
       shelf.kind === "tracks"
-        ? { ...shelf, tracks: prioritizeTracks(shelf.tracks, statusOf, isRelevant) }
+        ? { ...shelf, tracks: prioritizeTracks(shelf.tracks, statusOf, relevance) }
         : shelf,
     ),
   };

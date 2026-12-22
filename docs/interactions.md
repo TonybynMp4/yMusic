@@ -61,6 +61,7 @@ This is `rowReorder.tsx`, on [dnd-kit](https://dndkit.com)'s `@dnd-kit/react`. d
 - Where a pointer drag lands comes from how far the pointer and the list have moved, divided by the row height. dnd-kit's collision detection is off. It measures the rows now and then, and in testing a drop during a scroll landed on row 16 with rows 23 to 36 in view.
 - The list scrolls while the pointer is within 40 pixels of its top or bottom edge, or past it. dnd-kit's own scrolling stops once the pointer leaves the list.
 - An arrow key moves the song one row and scrolls it into view. dnd-kit's keyboard plugin only considers rows in view, so holding a key stalled at the bottom of the list.
+- Picking a song up from the keyboard leaves the list where it is. dnd-kit would scroll the row into view, but it reads `offsetTop`, which is zero for a row placed with a transform, so the list jumped to the top.
 - The dragged row stays mounted wherever the list scrolls (`pinned` in `VirtualList`). Its element carries the drag, and the keyboard's focus. Rows are keyed by song for the same reason, with a number on later copies of the same one.
 - dnd-kit only hears about a row once its grip is hovered or focused, and about the rest while a drag lasts. Registering every row as it mounted more than doubled the script time of a fast scroll through a long playlist.
 

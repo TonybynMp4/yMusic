@@ -419,3 +419,86 @@ describe("a playlist changed from outside its page", () => {
     expect(engine.playlist).not.toHaveBeenCalled();
   });
 });
+
+describe("songs saved to a playlist from outside its page", () => {
+  const route = { kind: "playlist", id: "PL20" } as const;
+  const track = (id: string) => ({ id: `yt:${id.padEnd(11, "_")}` }) as Track;
+  const rowIds = (...names: string[]) => names.map((name) => track(name).id);
+  const video = (id: string) => id.padEnd(11, "_");
+  const saved = (opensOn: string | null, ...names: string[]) => ({
+    items: names.map((name) => ({ videoId: video(name), itemId: `new-${name}` })),
+    first: opensOn === null ? null : video(opensOn),
+    thumbnails: [{ url: "https://i/new", width: 60, height: 60 }],
+  });
+  const opened = {
+    title: "Mix",
+    tracks: [track("a"), track("b")],
+    itemIds: ["S1", "S2"],
+    trackCount: 2,
+    thumbnails: [],
+  } as unknown as PlaylistPage;
+
+  const shown = () => {
+    const state = browse.browseState(route);
+    if (state.status !== "ready" || state.page.kind !== "playlist") throw new Error("not open");
+    return state.page.page;
+  };
+
+  beforeEach(async () => {
+    engine.playlist.mockResolvedValue({ page: opened, more: null });
+    await browse.settledPage(route);
+  });
+
+  it("go to the end without a fetch when it opens on the same song", async () => {
+    browse.playlistGained("PL20", [track("c"), track("d")], saved("a", "c", "d"));
+    await browse.settledPage(route);
+    expect(shown().tracks.map((t) => t.id)).toEqual(rowIds("a", "b", "c", "d"));
+    expect(shown().itemIds).toEqual(["S1", "S2", "new-c", "new-d"]);
+    expect(shown().trackCount).toBe(4);
+    expect(shown().thumbnails).toEqual([{ url: "https://i/new", width: 60, height: 60 }]);
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+
+  it("go to the top, in order, when it now opens on the first of them", async () => {
+    browse.playlistGained("PL20", [track("c"), track("d")], saved("c", "c", "d"));
+    await browse.settledPage(route);
+    expect(shown().tracks.map((t) => t.id)).toEqual(rowIds("c", "d", "a", "b"));
+    expect(shown().itemIds).toEqual(["new-c", "new-d", "S1", "S2"]);
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+
+  it("are not added twice when a load already brought them", async () => {
+    browse.playlistGained("PL20", [track("c")], saved("a", "c"));
+    browse.playlistGained("PL20", [track("c")], saved("a", "c"));
+    expect(shown().itemIds).toEqual(["S1", "S2", "new-c"]);
+    expect(shown().trackCount).toBe(3);
+  });
+
+  it.each([
+    ["it opens on a song that explains neither place", saved("z", "c")],
+    ["YouTube did not say what it opens on", saved(null, "c")],
+    ["YouTube did not name the rows", { ...saved("a"), items: [] }],
+  ])("make it load again when %s", async (_, added) => {
+    browse.playlistGained("PL20", [track("c")], added);
+    await browse.settledPage(route);
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+  });
+
+  it("make it load again when the song it opens on was saved to it again", async () => {
+    browse.playlistGained("PL20", [track("a")], saved("a", "a"));
+    await browse.settledPage(route);
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+  });
+
+  it("leave a copy already out of date to be fetched on the next visit", async () => {
+    browse.playlistChanged("PL20");
+    browse.playlistGained("PL20", [track("c")], saved("a", "c"));
+    await browse.settledPage(route);
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+  });
+
+  it("leave a playlist never opened uncached", () => {
+    browse.playlistGained("PL21", [track("c")], saved("a", "c"));
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+});

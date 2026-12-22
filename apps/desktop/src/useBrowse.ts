@@ -9,7 +9,14 @@ import {
   type QueryObserverResult,
   type QueryState,
 } from "@tanstack/react-query";
-import type { AlbumPage, ArtistPage, PlaylistPage, Track } from "@ymusic/core";
+import {
+  videoIdFromTrackId,
+  type AlbumPage,
+  type ArtistPage,
+  type PlaylistPage,
+  type Track,
+} from "@ymusic/core";
+import type { AddedToPlaylist } from "@ymusic/youtube";
 
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
@@ -527,6 +534,72 @@ export function refreshPage(route: Route): void {
 export function playlistChanged(id: string): void {
   const bare = id.startsWith("VL") ? id.slice(2) : id;
   for (const key of [bare, `VL${bare}`]) refreshPage({ kind: "playlist", id: key });
+}
+
+/**
+ * Puts songs just saved to a playlist into the copy here, so one on screen
+ * shows them without downloading every row again. `added` is what YouTube
+ * answered, and names the rows, so they can be moved and removed at once.
+ *
+ * Falls back to `playlistChanged` when the copy cannot be trusted to line up:
+ * it is still loading or already out of date, YouTube did not name the rows,
+ * or where they went is unclear. `id` may carry the `VL` browse prefix.
+ */
+export function playlistGained(id: string, tracks: readonly Track[], added: AddedToPlaylist): void {
+  const bare = id.startsWith("VL") ? id.slice(2) : id;
+  const byVideo = new Map<string | null, Track>(
+    tracks.map((track) => [videoIdFromTrackId(track.id), track]),
+  );
+  const rows = added.items.flatMap(({ videoId, itemId }) => {
+    const track = byVideo.get(videoId);
+    return track ? [{ track, itemId }] : [];
+  });
+  const named = rows.length > 0 && rows.length === added.items.length;
+  for (const key of [bare, `VL${bare}`]) {
+    const route: Route = { kind: "playlist", id: key };
+    const state = queryClient.getQueryState<Loaded>(keyOf(route));
+    const copy = state?.data;
+    const settled = state?.fetchStatus === "idle" && !state.isInvalidated && copy?.more === null;
+    const at =
+      named && settled && copy?.page.kind === "playlist"
+        ? placeOf(copy.page.page, rows[0]!.track, added.first)
+        : null;
+    if (at === null) {
+      refreshPage(route);
+      continue;
+    }
+    patchPage(route, (p) => {
+      if (p.kind !== "playlist") return p;
+      // A load that finished while the save was in flight may have them already.
+      const fresh = rows.filter((row) => !p.page.itemIds.includes(row.itemId));
+      const { tracks: old, itemIds, trackCount, thumbnails } = p.page;
+      const index = at === "top" ? 0 : old.length;
+      return {
+        ...p,
+        page: {
+          ...p.page,
+          tracks: old.toSpliced(index, 0, ...fresh.map((row) => row.track)),
+          itemIds: itemIds.toSpliced(index, 0, ...fresh.map((row) => row.itemId)),
+          trackCount: trackCount === null ? null : trackCount + fresh.length,
+          thumbnails: added.thumbnails.length > 0 ? added.thumbnails : thumbnails,
+        },
+      };
+    });
+  }
+}
+
+/**
+ * Whether new rows went to the top or the end, told by the song the playlist
+ * now opens on. Null when neither explains it, or both would: a playlist
+ * changed elsewhere, or the song it opens on saved to it again.
+ */
+function placeOf(page: PlaylistPage, added: Track, first: string | null): "top" | "end" | null {
+  if (page.tracks.length === 0) return "end";
+  if (first === null) return null;
+  const top = videoIdFromTrackId(added.id) === first;
+  const end = videoIdFromTrackId(page.tracks[0]!.id) === first;
+  if (top === end) return null;
+  return top ? "top" : "end";
 }
 
 /** Drops a page that no longer exists, such as a playlist just deleted. */

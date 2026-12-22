@@ -3,13 +3,13 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { BrowseCard, PlaylistPage, Track, TrackId } from "@ymusic/core";
+import type { BrowseCard, PlaylistPage, Track, TrackId, VideoId } from "@ymusic/core";
 
 import type { engine as realEngine } from "./engine.ts";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
 import { queryClient } from "./query.ts";
 import { useRatings } from "./useRatings.ts";
-import { playlistStale } from "./useBrowse.ts";
+import { likedMusicChanged } from "./useBrowse.ts";
 import { useSearchLibrary } from "./useSearchLibrary.ts";
 
 type Engine = typeof realEngine;
@@ -225,15 +225,27 @@ describe("useSearchLibrary", () => {
     vi.restoreAllMocks();
   });
 
-  it("does not download Liked Music again when a like marks it out of date", async () => {
-    engine.playlist.mockResolvedValue({ page: playlistPage([track("lm1")]), more: null });
+  it("puts a like or unlike into Liked Music without downloading it again", async () => {
+    engine.playlist.mockResolvedValue({
+      page: { ...playlistPage([track("lm1"), track("lm2")]), trackCount: 2 },
+      more: null,
+    });
     const { result } = renderSearchLibrary("alice");
     await waitFor(() => expect(result.current.complete).toBe(true));
-    expect(engine.playlist).toHaveBeenCalledTimes(1);
 
-    act(() => playlistStale("LM"));
+    act(() => likedMusicChanged(track("new"), "new" as VideoId, true));
+    await waitFor(() => expect(result.current.statusOf?.(track("new"))).toBe("liked"));
+    act(() => likedMusicChanged(track("lm1"), "lm1" as VideoId, false));
+    await waitFor(() => expect(result.current.statusOf?.(track("lm1"))).toBe("none"));
+
+    const shown = queryClient.getQueryData<{ page: { page: PlaylistPage } }>([
+      "browse",
+      "playlist",
+      "LM",
+    ])?.page.page;
+    expect(shown?.tracks.map((t) => t.title)).toEqual(["new", "lm2"]);
+    expect(shown?.trackCount).toBe(2);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(engine.playlist).toHaveBeenCalledTimes(1);
-    expect(result.current.statusOf?.(track("lm1"))).toBe("liked");
   });
 });

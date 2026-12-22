@@ -70,7 +70,7 @@ To keep YouTube Music's layout intact and avoid hiding an obvious non-library hi
 - Shelves stay in YouTube's cross-kind ranking order; tracks inside the Songs and Videos shelves are stably ordered liked, then library, then YouTube's order.
 - Under a filtered chip, each fetched page is prioritized on its own so scrolling to page 2 never jumps newly loaded matches above the viewport.
 
-`searchLibrary.test.ts` covers the ordering and the query match, `useSearchLibrary.test.tsx` the background loads (resuming a stopped Liked Music, and no refetch after a like), and `Search.test.tsx` the rendered rows: results before the library, one reorder when it is in, none after a like, and no badges signed out.
+`searchLibrary.test.ts` covers the ordering and the query match, `useSearchLibrary.test.tsx` the background loads (resuming a stopped Liked Music, and a like or unlike put into it without a refetch), and `Search.test.tsx` the rendered rows: results before the library, one reorder when it is in, none after a like, and no badges signed out.
 
 ## Tests
 

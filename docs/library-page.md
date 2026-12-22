@@ -12,7 +12,7 @@
 
 Signed out, only Local files is left, and the chip row is hidden. The chip chosen last comes back when signing in again.
 
-The account's lists load when their chip is first opened and are kept for the run, per account and sort (`useSavedLibrary.ts`). Saving or removing anything, and Refresh, drops them so the next look fetches again; liking or unliking a song drops only Songs, and marks Liked Music out of date without fetching it ([Liking and disliking](interactions.md#liking-and-disliking)). Refresh fetches Liked Music again too. A list on screen stays until its reload has every page. A failed load is forgotten when its chip is left, so opening it again retries.
+The account's lists load when their chip is first opened and are kept for the run, per account and sort (`useSavedLibrary.ts`). Saving or removing anything, and Refresh, drops them so the next look fetches again; liking or unliking a song drops only Songs, and puts the change into the Liked Music already loaded without fetching it ([Liking and disliking](interactions.md#liking-and-disliking)). Refresh fetches Liked Music again too. A list on screen stays until its reload has every page. A failed load is forgotten when its chip is left, so opening it again retries.
 
 ## Sort and layout
 

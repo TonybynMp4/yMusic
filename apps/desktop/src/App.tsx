@@ -40,7 +40,7 @@ import { TitleBar } from "./TitleBar.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { UpdateNotice } from "./UpdateNotice.tsx";
 import { useAccount } from "./useAccount.ts";
-import { forgetPage, playlistChanged, playlistStale, viewKey, type View } from "./useBrowse.ts";
+import { forgetPage, likedMusicChanged, playlistChanged, viewKey, type View } from "./useBrowse.ts";
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
@@ -213,7 +213,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
     player.playTrack(tracks, id, from);
   };
   /** Rates a song, from the player bar or a song's menu, and says what happened. */
-  const rate = (videoId: VideoId, value: Rating) => {
+  const rate = (videoId: VideoId, value: Rating, track: Track) => {
     const before = player.ratingOf(videoId);
     void player
       .rate(videoId, value)
@@ -221,11 +221,10 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
         if (value === "like") notify("Saved to Liked Music");
         else if (before === "like") notify("Removed from Liked Music");
         // A liked song is a saved one, so the library's Songs chip and Liked Music change too.
-        // Liked Music is only marked out of date: the ratings already show the change, and
-        // fetching it again now would download all of it for each like.
+        // Liked Music takes the song in place: fetching it again would download all of it.
         if (value === "like" || before === "like") {
           forgetSaved("songs");
-          playlistStale(LIKED_MUSIC);
+          likedMusicChanged(track, videoId, value === "like");
         }
       })
       .catch((error: unknown) => notify(errorMessage(error)));
@@ -235,7 +234,10 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
   const playingRating = playingId === null ? null : player.ratingOf(playingId);
   const rating =
     playingRating !== null && playingId !== null
-      ? { rating: playingRating, onRate: (value: Rating) => rate(playingId, value) }
+      ? {
+          rating: playingRating,
+          onRate: (value: Rating) => player.track && rate(playingId, value, player.track),
+        }
       : null;
   const browse: BrowseActions = {
     currentId: player.track?.id ?? null,

@@ -10,10 +10,18 @@ import {
   type QueryObserverResult,
   type QueryState,
 } from "@tanstack/react-query";
-import type { AlbumPage, ArtistPage, PlaylistPage, Track } from "@ymusic/core";
+import {
+  videoIdFromTrackId,
+  type AlbumPage,
+  type ArtistPage,
+  type PlaylistPage,
+  type Track,
+  type VideoId,
+} from "@ymusic/core";
 
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
+import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 import { capQueries, queryClient } from "./query.ts";
 
 /** A browse page, by what opens it. The app's navigation stack holds these. */
@@ -557,14 +565,10 @@ export function patchPage(route: Route, patch: (page: Page) => Page): void {
  * here out of step. The copy shows until the new one is in.
  */
 export function refreshPage(route: Route): void {
-  markStale(route, "active");
-}
-
-function markStale(route: Route, refetchType: "active" | "none"): void {
   const key = keyOf(route);
   // A playlist that stopped short reloads rather than resuming.
   queryClient.setQueryData<Loaded>(key, (loaded) => loaded && { ...loaded, more: null });
-  void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType });
+  void queryClient.invalidateQueries({ queryKey: key, exact: true });
 }
 
 /**
@@ -579,14 +583,33 @@ export function playlistChanged(id: string): void {
 }
 
 /**
- * Marks a playlist's copy out of date without fetching it now: its page
- * fetches it again the next time it opens. For Liked Music after a like,
- * whose change the ratings already show, so search (which keeps Liked Music
- * loaded) does not download it all again for each like.
+ * Puts a like or unlike into the copy of Liked Music here, as YouTube does: a
+ * liked song goes to the top and an unliked one leaves. Nothing is fetched,
+ * since search keeps Liked Music loaded and a refetch would download every row
+ * for each like. A copy still loading takes the change too, as the rows still
+ * to come were listed before it. With no copy here there is nothing to change.
  */
-export function playlistStale(id: string): void {
-  const bare = id.startsWith("VL") ? id.slice(2) : id;
-  for (const key of [bare, `VL${bare}`]) markStale({ kind: "playlist", id: key }, "none");
+export function likedMusicChanged(track: Track, videoId: VideoId, liked: boolean): void {
+  const same = (row: Track) => videoIdFromTrackId(row.id) === videoId;
+  for (const id of [LIKED_MUSIC, `VL${LIKED_MUSIC}`])
+    patchPage({ kind: "playlist", id }, (p) => {
+      if (p.kind !== "playlist") return p;
+      const page = p.page;
+      const kept = page.tracks.map((row, i) => [row, page.itemIds[i] ?? null] as const);
+      const rest = kept.filter(([row]) => !same(row));
+      const rows: (readonly [Track, string | null])[] = liked ? [[track, null], ...rest] : rest;
+      const change = rows.length - page.tracks.length;
+      if (change === 0 && !liked) return p;
+      return {
+        ...p,
+        page: {
+          ...page,
+          tracks: rows.map(([row]) => row),
+          itemIds: rows.map(([, itemId]) => itemId),
+          trackCount: page.trackCount === null ? null : Math.max(0, page.trackCount + change),
+        },
+      };
+    });
 }
 
 /** Drops a page that no longer exists, such as a playlist just deleted. */

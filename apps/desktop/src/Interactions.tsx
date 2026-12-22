@@ -134,7 +134,7 @@ export interface Interactions {
   playlistDeleted: (id: string, title: string) => void;
   /** A song's rating as last seen; null while signed out. */
   ratingOf: (videoId: VideoId) => Rating | null;
-  rate: (videoId: VideoId, rating: Rating) => void;
+  rate: (videoId: VideoId, rating: Rating, track: Track) => void;
 }
 
 /** What the menus get: the app's interactions, and the dialogs this module owns. */
@@ -645,7 +645,7 @@ function SongItems({
           Remove from playlist
         </DropdownMenuItem>
       )}
-      {videoId && <RatingItems videoId={videoId} />}
+      {videoId && <RatingItems videoId={videoId} track={track} />}
       {(albumId || linked(track.artists).length > 0) && <DropdownMenuSeparator />}
       {albumId && (
         <DropdownMenuItem onClick={() => x.open({ kind: "album", id: albumId })}>
@@ -685,7 +685,7 @@ function ShareItem({ shared }: { shared: Shared | null }) {
 }
 
 /** Like and dislike, each undone by picking it again, as on the player bar. */
-function RatingItems({ videoId }: { videoId: VideoId }) {
+function RatingItems({ videoId, track }: { videoId: VideoId; track: Track }) {
   const x = useInteractions();
   const rating = x.ratingOf(videoId);
   if (rating === null) return null;
@@ -693,11 +693,11 @@ function RatingItems({ videoId }: { videoId: VideoId }) {
   const disliked = rating === "dislike";
   return (
     <>
-      <DropdownMenuItem onClick={() => x.rate(videoId, toggled(rating, "like"))}>
+      <DropdownMenuItem onClick={() => x.rate(videoId, toggled(rating, "like"), track)}>
         {liked ? <IconThumbUpFilled /> : <IconThumbUp />}
         {liked ? "Remove from liked songs" : "Add to liked songs"}
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => x.rate(videoId, toggled(rating, "dislike"))}>
+      <DropdownMenuItem onClick={() => x.rate(videoId, toggled(rating, "dislike"), track)}>
         {disliked ? <IconThumbDownFilled /> : <IconThumbDown />}
         {disliked ? "Remove dislike" : "Dislike"}
       </DropdownMenuItem>

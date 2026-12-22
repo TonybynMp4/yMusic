@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 interface Props {
   count: number;
@@ -10,7 +10,9 @@ interface Props {
   renderRow: (index: number) => ReactNode;
   /** Rows kept mounted past each edge of the viewport, so a quick scroll lands on rows already drawn. */
   overscan?: number;
-  className?: string;
+  /** A row kept mounted wherever the list is scrolled to, such as one being dragged. */
+  pinned?: number | null | undefined;
+  className?: string | undefined;
 }
 
 /**
@@ -25,6 +27,7 @@ export function VirtualList({
   getKey,
   renderRow,
   overscan = 8,
+  pinned = null,
   className,
 }: Props) {
   const list = useRef<HTMLUListElement>(null);
@@ -54,6 +57,13 @@ export function VirtualList({
     overscan,
     scrollMargin: offset,
     getItemKey: getKey,
+    rangeExtractor: (range) => {
+      const shown = defaultRangeExtractor(range);
+      if (pinned === null || shown.length === 0 || pinned >= count) return shown;
+      if (pinned < shown[0]!) return [pinned, ...shown];
+      if (pinned > shown.at(-1)!) return [...shown, pinned];
+      return shown;
+    },
     // Rows come in a render React schedules, not one forced inside the scroll
     // event: the overscan keeps them ahead of the viewport, and the scroll
     // itself never waits on React.
@@ -76,8 +86,7 @@ export function VirtualList({
             left: 0,
             width: "100%",
             height: item.size,
-            // A row's size never depends on what is inside it. Not `strict`:
-            // paint containment would clip a dragged queue row's shadow.
+            // A row's size never depends on what is inside it.
             contain: "size layout style",
             transform: `translateY(${item.start - offset}px)`,
           }}

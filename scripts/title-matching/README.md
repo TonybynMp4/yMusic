@@ -16,14 +16,15 @@ Labels: `1` is the same recording (a video can be longer because of an intro or 
 ## Running
 
 ```sh
-pip install numpy scikit-learn onnxruntime "tokenizers<1" rapidfuzz llama-cpp-python
+pip install numpy scikit-learn onnxruntime "tokenizers<1" rapidfuzz llama-cpp-python jinja2
 python titlekey.py          # checks the port against the Rust tests
 python score_rules.py
 python score_classifier.py
 python score_embeddings.py path/to/Xenova__multilingual-e5-small "query: "
 python score_llm.py path/to/Qwen3-1.7B-Q4_K_M.gguf 4
+python score_decision.py laya path/to/mizchi__laya-multilingual-onnx 4
 ```
 
-The embedding models are the ONNX exports `Xenova/multilingual-e5-small` and `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. The language models are `Qwen/Qwen2.5-0.5B-Instruct-GGUF`, `Qwen/Qwen2.5-1.5B-Instruct-GGUF`, `unsloth/Qwen3-1.7B-GGUF` and `unsloth/Qwen3-4B-Instruct-2507-GGUF`, all at Q4_K_M.
+The embedding models are the ONNX exports `Xenova/multilingual-e5-small` and `Xenova/paraphrase-multilingual-MiniLM-L12-v2`. The language models are `Qwen/Qwen2.5-0.5B-Instruct-GGUF`, `Qwen/Qwen2.5-1.5B-Instruct-GGUF`, `unsloth/Qwen3-1.7B-GGUF` and `unsloth/Qwen3-4B-Instruct-2507-GGUF`, all at Q4_K_M. The calibrated "System One" decision models are `onnx-community/d1-omni-600M-ONNX` (int8), `mizchi/laya-multilingual-onnx` (fp16), `midudev/kev-0.8b-ONNX` (int4/int8) and `bombdefuser-124/Intern-Decision-0.8B-GGUF` (Q8_0).
 
 To extend the set, `collect.py ARTISTS.txt OUT.json` searches YouTube Music, and `pairs.py SET OUT.json >> pairs.tsv` appends the close pairs with an empty label to fill in by hand.

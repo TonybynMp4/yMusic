@@ -158,9 +158,9 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Listening history on this device, YouTube and local songs alike, with a Recap page for any week, month, year or all time
 - [x] Recap as a grid of cards, with a chart on its own timeframe
 - [ ] Scrobbling to Last.fm or ListenBrainz
-- [ ] Better song matching: the title rule changes in PLAN.md
+- [x] Better song matching: the title rule changes in PLAN.md, Match songs review UI, and optional on-device Laya model
 - [ ] Import past plays from Spotify's streaming history
-- [ ] Import past plays from Google Takeout's YouTube history
+- [x] Import past plays from Google Takeout's YouTube history
 - [ ] Song and video switch
 - [ ] Window position restored after the tray and restarts (Wayland needs xdg-session-management, see PLAN.md)
 - [ ] Home and Explore pages

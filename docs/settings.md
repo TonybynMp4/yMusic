@@ -102,7 +102,7 @@ Gapless playback. It is always on, and there is nothing to switch: see [Playback
 
 ## Cache
 
-The Cache section has a row per cache, with what it holds and a button to empty it. The clearing is in `caches.ts`, and the disk side in the `cache_info` and `cache_clear` commands.
+The Cache section has a row per cache, with how much it holds and a button to empty it, which is off when there is nothing to empty. The title carries the total on disk and Clear all. The clearing is in `caches.ts`, and the disk side in the `cache_info` and `cache_clear` commands.
 
 | Row               | What it covers                                                                                              | Where                                    | Limit                                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -111,11 +111,11 @@ The Cache section has a row per cache, with what it holds and a button to empty 
 | Playback          | Stream addresses, YouTube's analysed player script, and the engine's stream clients and signature timestamp | Memory, with the script in local storage | Addresses go after six hours unused, one script is kept                                          |
 | Local file covers | Covers copied out of music files and folders                                                                | Disk, `<cache>/art`                      | None, one per song                                                                               |
 
-The counts on Pages and lists cover pages, discographies, library lists and song years. Searches and radio data are cleared with them but not counted. Memory sizes are not shown, because the browser has no way to measure them.
+Disk caches show their size, Artwork's including the webview's. Pages and lists shows a count, because the browser has no way to measure its memory. The count is what clearing would drop, so pages and lists on screen are left out. Playback shows the player script's size, or a count when it only holds stream addresses.
 
 - Clearing Pages and lists drops every query nothing shows or follows, so a playlist the queue is still following stays. Library lists on screen are fetched again at once and stay up until the new ones arrive.
 - Clearing Playback leaves the song playing alone. The next one resolves from scratch, which helps when YouTube changes its player and songs stop starting.
 - Local file covers has Rebuild instead of Clear. It empties the folder and rescans straight away, since nothing else brings the covers back.
-- All caches empties the first three. It leaves local file covers alone, because the rescan they need takes out the songs of a folder on a drive that isn't mounted. If one cache fails to clear, the others still do, and the row shows the error.
+- Clear all empties the first three. It leaves local file covers alone, because the rescan they need takes out the songs of a folder on a drive that isn't mounted. If one cache fails to clear, the others still do, and the error shows under the title.
 
 Sign-in, settings, the saved queue, ratings, recently played and search history are not caches and are never touched. Neither is the library's index of songs.

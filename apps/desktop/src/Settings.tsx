@@ -6,7 +6,6 @@ import {
   type Browser,
   autostartGet,
   autostartSet,
-  type DiskCache,
   isTauri,
   openLogsFolder,
   platformSummary,
@@ -46,9 +45,10 @@ import {
   type Cache,
   clearCache,
   clearEveryCache,
-  type DiskUse,
   diskUse,
-  useHeldCount,
+  idlePageCount,
+  streamCount,
+  useCacheCount,
 } from "./caches.ts";
 import { formatBytes, plural } from "./format.ts";
 import { queryClient } from "./query.ts";
@@ -452,14 +452,11 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
   );
 }
 
-const PAGES = ["browse", "discography", "saved", "library-playlists"] as const;
-const SONG_YEARS = ["song-year"] as const;
-const STREAMS = ["stream"] as const;
-
 /**
- * Each cache with what it holds and a button to empty it. Clear all leaves the
- * covers of local files alone: only a rescan brings them back, and a scan
- * takes out the songs of a folder that is not mounted.
+ * Each cache with how much it holds and a button to empty it, off when there
+ * is nothing to empty. Clear all leaves the covers of local files alone: only
+ * a rescan brings them back, and a scan takes out the songs of a folder that
+ * is not mounted.
  */
 function CacheSection({ library }: { library: LocalLibrary }) {
   const disk = useQuery({
@@ -477,90 +474,120 @@ function CacheSection({ library }: { library: LocalLibrary }) {
     onError: (error) => console.warn("could not clear the cache", error),
     onSettled: reread,
   });
-  const pages = useHeldCount(PAGES);
-  const years = useHeldCount(SONG_YEARS);
-  const streams = useHeldCount(STREAMS);
+  const pages = useCacheCount(idlePageCount);
+  const streams = useCacheCount(streamCount);
   const use = disk.data;
+  // Null while the sizes are unknown, which leaves the buttons on.
+  const artwork = use ? use.artwork.bytes + (use.webviewBytes ?? 0) : null;
+  const script = use ? use.playerScriptBytes : null;
+  const covers = use ? use.localArt.bytes : null;
+  const playback = script === 0 ? streams : script;
 
-  const row = (cache: Cache | "all", label: string, description: string) => (
+  const failed = (cache: Cache | "all") =>
+    clearing.error && clearing.variables === cache
+      ? `Could not clear: ${errorMessage(clearing.error)}`
+      : null;
+  const row = (cache: Cache, label: string, amount: string, empty: boolean, detail: string) => (
     <Row
       label={label}
       action
-      description={
-        clearing.error && clearing.variables === cache
-          ? `Could not clear: ${errorMessage(clearing.error)}`
-          : description
-      }
+      description={failed(cache) ?? detail}
       control={
-        <Button
-          variant="outline"
-          aria-label={cache === "all" ? undefined : `Clear ${label.toLowerCase()}`}
-          disabled={clearing.isPending}
-          onClick={() => clearing.mutate(cache)}
-        >
-          <IconTrash />
-          {cache === "all" ? "Clear all" : "Clear"}
-        </Button>
+        <>
+          <Amount>{amount}</Amount>
+          <Button
+            variant="outline"
+            className="w-24"
+            aria-label={`Clear ${label.toLowerCase()}`}
+            disabled={empty || clearing.isPending}
+            onClick={() => clearing.mutate(cache)}
+          >
+            <IconTrash />
+            Clear
+          </Button>
+        </>
       }
     />
   );
 
   return (
-    <Section title="Cache">
-      {row("artwork", "Artwork", artworkDetail(use))}
+    <Section
+      title="Cache"
+      description={
+        failed("all") ??
+        `${artwork !== null && script !== null && covers !== null ? `${formatBytes(artwork + script + covers)} on disk. ` : ""}Clearing keeps your sign-in, settings, queue, ratings and history.`
+      }
+      action={
+        <Button
+          variant="outline"
+          disabled={(artwork === 0 && pages === 0 && playback === 0) || clearing.isPending}
+          onClick={() => clearing.mutate("all")}
+        >
+          <IconTrash />
+          Clear all
+        </Button>
+      }
+    >
+      {row(
+        "artwork",
+        "Artwork",
+        sizeText(artwork),
+        artwork === 0,
+        `Album art and thumbnails from YouTube${use ? `, up to ${formatBytes(use.artworkCapBytes)}` : ""}.`,
+      )}
       {row(
         "pages",
         "Pages and lists",
-        `${plural(pages, "page or list", "pages and lists")} and ${plural(years, "song year")} in memory until yMusic closes. Clear to load them from YouTube again.`,
+        pages === 0 ? "Empty" : plural(pages, "item"),
+        pages === 0,
+        "Pages, searches and song details you've opened, in memory until yMusic closes.",
       )}
       {row(
         "playback",
         "Playback",
-        `${plural(streams, "stream address", "stream addresses")} in memory${
-          use && use.playerScriptBytes > 0
-            ? `, and ${formatBytes(use.playerScriptBytes)} of YouTube's player script on disk`
-            : ""
-        }. Clear if songs won't start.`,
+        script === 0 && streams > 0 ? plural(streams, "item") : sizeText(script),
+        playback === 0,
+        "Stream addresses and YouTube's player script. Clear if songs won't start.",
       )}
-      {(library.folders.length > 0 || (use && use.localArt.files > 0)) && (
+      {(library.folders.length > 0 || covers !== 0) && (
         <Row
           label="Local file covers"
           action
-          description={`${use ? `${diskDetail(use.localArt, "cover")} copied from your music files. ` : ""}Rebuild rescans your folders to read the covers again.`}
+          description="Copied from your music files. Rebuild rescans your folders to read them again, and Clear all leaves them."
           control={
-            <Button
-              variant="outline"
-              aria-label="Rebuild local file covers"
-              disabled={library.loading}
-              onClick={() => void library.rebuildArt().then(reread)}
-            >
-              <IconRefresh />
-              Rebuild
-            </Button>
+            <>
+              <Amount>{sizeText(covers)}</Amount>
+              <Button
+                variant="outline"
+                className="w-24"
+                aria-label="Rebuild local file covers"
+                disabled={covers === 0 || library.loading}
+                onClick={() => void library.rebuildArt().then(reread)}
+              >
+                <IconRefresh />
+                Rebuild
+              </Button>
+            </>
           }
         />
-      )}
-      {row(
-        "all",
-        "All caches",
-        `Your sign-in, settings, queue, ratings and history stay${library.folders.length > 0 ? ", and so do local file covers" : ""}.`,
       )}
     </Section>
   );
 }
 
-function artworkDetail(use: DiskUse | undefined): string {
-  const what = "Album art and thumbnails from YouTube.";
-  if (!use) return what;
-  const webview =
-    use.webviewBytes !== null && use.webviewBytes > 0
-      ? ` The app's web view keeps another ${formatBytes(use.webviewBytes)}.`
-      : "";
-  return `${what} ${diskDetail(use.artwork, "image")} on disk, up to ${formatBytes(use.artworkCapBytes)}.${webview}`;
+/** How much a cache holds, beside its button. */
+function Amount({ children }: { children: string }) {
+  return (
+    <span className="shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
+      {children}
+    </span>
+  );
 }
 
-function diskDetail({ bytes, files }: DiskCache, noun: string): string {
-  return files === 0 ? `No ${noun}s` : `${plural(files, noun)} (${formatBytes(bytes)})`;
+/** Blank until the size is known. */
+function sizeText(bytes: number | null): string {
+  if (bytes === null) return "";
+  return bytes === 0 ? "Empty" : formatBytes(bytes);
 }
 
 function useBrowsers(enabled: boolean): Browser[] {
@@ -644,11 +671,25 @@ function Choice<T extends string>(props: {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** `action` sits across from the title, for a button that acts on the whole section. */
+function Section(props: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-1">
-      <h2 className="mb-1 text-lg font-semibold">{title}</h2>
-      <div className="flex flex-col divide-y rounded-lg border bg-card">{children}</div>
+      <div className="mb-1 flex items-end gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 className="text-lg font-semibold">{props.title}</h2>
+          {props.description && (
+            <p className="text-xs text-muted-foreground">{props.description}</p>
+          )}
+        </div>
+        {props.action}
+      </div>
+      <div className="flex flex-col divide-y rounded-lg border bg-card">{props.children}</div>
     </section>
   );
 }

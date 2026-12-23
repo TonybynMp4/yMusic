@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { notifyManager, type Query } from "@tanstack/react-query";
 import { cacheClear, cacheInfo, type CacheInfo } from "@ymusic/ipc";
 import { clearPlayerScriptCache, playerScriptCacheBytes } from "@ymusic/youtube/host";
@@ -45,6 +45,12 @@ export async function clearEveryCache(): Promise<void> {
 /** Queries that are not pages: `clearPages` leaves them alone. */
 const NOT_PAGES: unknown[] = ["stream", "autostart", "disk-use"];
 
+/** Something fetched from YouTube that nothing shows or follows. */
+const isIdlePage = (query: Query) =>
+  query.getObserversCount() === 0 && !NOT_PAGES.includes(query.queryKey[0]);
+
+const isStream = (query: Query) => query.queryKey[0] === "stream";
+
 /**
  * Forgets everything fetched from YouTube that nothing shows or follows, so
  * the next visit fetches it again. The library lists on screen are fetched
@@ -54,24 +60,26 @@ function clearPages(): void {
   // Also stops a list of songs still paging, which would store itself again.
   forgetSaved();
   void queryClient.invalidateQueries({ queryKey: ["library-playlists"] });
-  queryClient.removeQueries({
-    predicate: (query) => query.getObserversCount() === 0 && !NOT_PAGES.includes(query.queryKey[0]),
-  });
+  queryClient.removeQueries({ predicate: isIdlePage });
 }
 
-/** How many queries whose key starts with one of `names` hold something. */
-export function heldCount(names: readonly string[]): number {
-  const held = (query: Query) =>
-    query.state.data !== undefined && names.includes(String(query.queryKey[0]));
-  return queryClient.getQueryCache().findAll({ predicate: held }).length;
+function count(matches: (query: Query) => boolean): number {
+  return queryClient
+    .getQueryCache()
+    .findAll({ predicate: (query) => query.state.data !== undefined && matches(query) }).length;
 }
 
-/** `heldCount`, kept current. `names` must be a constant. */
-export function useHeldCount(names: readonly string[]): number {
-  return useSyncExternalStore(
-    subscribe,
-    useCallback(() => heldCount(names), [names]),
-  );
+/**
+ * How many pages, lists, searches and lookups clearing would drop. Ones on
+ * screen are left out, since they stay.
+ */
+export const idlePageCount = () => count(isIdlePage);
+
+export const streamCount = () => count(isStream);
+
+/** One of the counts above, kept current. */
+export function useCacheCount(read: () => number): number {
+  return useSyncExternalStore(subscribe, read);
 }
 
 // Batched, since the cache can change while a component renders.

@@ -12,7 +12,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock("./engine.ts", () => ({ engine }));
 vi.mock("@ymusic/ipc", async (original) => ({ ...(await original<object>()), ...ipc }));
 
-const { clearCache, clearEveryCache, heldCount } = await import("./caches.ts");
+const { clearCache, clearEveryCache, idlePageCount, streamCount } = await import("./caches.ts");
 const { queryClient } = await import("./query.ts");
 
 const PAGE = ["browse", "album", "a"];
@@ -86,13 +86,26 @@ describe("clearEveryCache", () => {
   });
 });
 
-describe("heldCount", () => {
-  it("counts queries that hold something under the names asked for", async () => {
+describe("the counts", () => {
+  it("count what clearing would drop, and are zero after it", async () => {
     void queryClient.prefetchQuery({
       queryKey: ["browse", "album", "loading"],
       queryFn: () => new Promise(() => {}),
     });
-    expect(heldCount(["browse", "saved"])).toBe(1);
-    expect(heldCount(["browse", "song-year"])).toBe(2);
+    queryClient.setQueryData(["search", true, "abba", null], {});
+    queryClient.setQueryData(["disk-use"], {});
+    expect(idlePageCount()).toBe(3);
+    expect(streamCount()).toBe(1);
+    await clearEveryCache();
+    expect(idlePageCount()).toBe(0);
+    expect(streamCount()).toBe(0);
+  });
+
+  it("leave out a page on screen, which clearing keeps", () => {
+    const page = new QueryObserver(queryClient, { queryKey: PAGE, staleTime: Infinity });
+    const stop = page.subscribe(() => {});
+    expect(idlePageCount()).toBe(1);
+    stop();
+    expect(idlePageCount()).toBe(2);
   });
 });

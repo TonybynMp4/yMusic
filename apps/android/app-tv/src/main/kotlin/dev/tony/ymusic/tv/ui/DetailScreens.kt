@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,28 +27,17 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.tony.ymusic.domain.ArtistPage
 import dev.tony.ymusic.domain.CardShelf
-import dev.tony.ymusic.domain.Thumbnail
-import dev.tony.ymusic.domain.Track
 import dev.tony.ymusic.tv.R
-import dev.tony.ymusic.tv.data.LoadViewModel
-
-/** What albums and playlists have in common on screen. */
-private data class TrackPage(
-    val title: String,
-    val lines: List<String>,
-    val thumbnails: List<Thumbnail>,
-    val tracks: List<Track>,
-    val playlistId: String?,
-    val numbered: Boolean,
-    val shelves: List<CardShelf> = emptyList(),
-)
+import dev.tony.ymusic.tv.data.ArtistViewModel
+import dev.tony.ymusic.tv.data.TrackPage
+import dev.tony.ymusic.tv.data.TrackPageViewModel
 
 @Composable
 fun AlbumScreen(id: String) {
-    val repository = LocalApp.current.youtubeRepository
+    val app = LocalApp.current
     val model = viewModel {
-        LoadViewModel {
-            val album = repository.album(id)
+        TrackPageViewModel(app.extras, app.youtubeRepository, app.account) {
+            val album = app.youtubeRepository.album(id)
             TrackPage(
                 title = album.title,
                 lines = listOfNotNull(
@@ -59,6 +49,7 @@ fun AlbumScreen(id: String) {
                 tracks = album.tracks,
                 playlistId = album.audioPlaylistId,
                 numbered = true,
+                kept = album.saved.takeIf { album.audioPlaylistId != null },
                 shelves = album.shelves,
             )
         }
@@ -68,10 +59,10 @@ fun AlbumScreen(id: String) {
 
 @Composable
 fun PlaylistScreen(id: String) {
-    val repository = LocalApp.current.youtubeRepository
+    val app = LocalApp.current
     val model = viewModel {
-        LoadViewModel {
-            val playlist = repository.playlist(id)
+        TrackPageViewModel(app.extras, app.youtubeRepository, app.account) {
+            val playlist = app.youtubeRepository.playlist(id)
             TrackPage(
                 title = playlist.title,
                 lines = listOfNotNull(playlist.subtitle, playlist.length ?: songCount(playlist.tracks.size)),
@@ -79,6 +70,8 @@ fun PlaylistScreen(id: String) {
                 tracks = playlist.tracks,
                 playlistId = playlist.id.removePrefix("VL"),
                 numbered = false,
+                kept = playlist.saved,
+                continuation = playlist.continuation,
             )
         }
     }
@@ -92,7 +85,7 @@ private fun songCount(count: Int): String? = when (count) {
 }
 
 @Composable
-private fun TrackPageScreen(model: LoadViewModel<TrackPage>) {
+private fun TrackPageScreen(model: TrackPageViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val actions = LocalApp.current.playerActions
     val navigator = LocalNavigator.current
@@ -103,6 +96,7 @@ private fun TrackPageScreen(model: LoadViewModel<TrackPage>) {
             }
             return@LoadPane
         }
+        ArtworkBackdrop(artworkUrl(page.thumbnails, 544), strength = 0.8f)
         Row {
             Column(
                 Modifier
@@ -111,7 +105,7 @@ private fun TrackPageScreen(model: LoadViewModel<TrackPage>) {
                     .padding(start = 28.dp, top = Overscan.Vertical, end = 20.dp, bottom = Overscan.Vertical),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Artwork(artworkUrl(page.thumbnails, 544), Modifier.size(200.dp), placeholder = R.drawable.ic_disc)
+                Artwork(artworkUrl(page.thumbnails, 544), Modifier.size(if (page.kept == null) 200.dp else 170.dp), placeholder = R.drawable.ic_disc)
                 Text(
                     page.title,
                     style = MaterialTheme.typography.titleLarge,
@@ -125,6 +119,18 @@ private fun TrackPageScreen(model: LoadViewModel<TrackPage>) {
                 }
                 ActionButton("Shuffle", R.drawable.ic_arrows_shuffle, "shuffle", Modifier.fillMaxWidth()) {
                     if (actions.shuffleAll(page.tracks, page.title, page.playlistId)) navigator.openPlayer()
+                }
+                page.kept?.let { kept ->
+                    ActionButton(
+                        if (kept) "Remove from library" else "Save to library",
+                        if (kept) R.drawable.ic_bookmark_filled else R.drawable.ic_bookmark,
+                        "keep",
+                        Modifier.fillMaxWidth(),
+                    ) {
+                        if (actions.signedInOr("Sign in to save to your library")) {
+                            model.toggleKept { actions.say("Couldn't change your library") }
+                        }
+                    }
                 }
             }
             LazyColumn(
@@ -152,24 +158,31 @@ private fun TrackPageScreen(model: LoadViewModel<TrackPage>) {
 private fun LazyListScope.shelves(shelves: List<CardShelf>) {
     itemsIndexed(shelves) { index, shelf ->
         val modifier = Modifier.padding(top = 20.dp)
-        if (shelf.cards.isNotEmpty()) CardRow(shelf.title, shelf.cards, "shelf/$index", modifier)
-        else QuickPicks(shelf.title, shelf.tracks, "shelf/$index", modifier)
+        Shelf(shelf, "shelf/$index", modifier)
     }
 }
 
 @Composable
 fun ArtistScreen(id: String) {
-    val repository = LocalApp.current.youtubeRepository
-    val model = viewModel { LoadViewModel { repository.artist(id) } }
+    val app = LocalApp.current
+    val model = viewModel { ArtistViewModel(app.youtubeRepository, app.extras, id, app.account) }
     val state by model.state.collectAsStateWithLifecycle()
     val actions = LocalApp.current.playerActions
     val navigator = LocalNavigator.current
-    LoadPane(state, model::retry, defaultKey = "play") { page ->
+    LoadPane(state, model::retry, defaultKey = "play") { view ->
+        val page = view.artist
+        ArtworkBackdrop(artworkUrl(page.thumbnails.ifEmpty { page.avatar }, 544), strength = 0.8f)
         LazyColumn(
             contentPadding = PaddingValues(top = Overscan.Vertical, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            item { ArtistHeader(page) }
+            item {
+                ArtistHeader(page) {
+                    if (actions.signedInOr("Sign in to subscribe")) {
+                        model.toggleKept { actions.say("Couldn't change your subscription") }
+                    }
+                }
+            }
             if (page.topSongs.isNotEmpty()) {
                 item { Heading("Top songs", Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp)) }
             }
@@ -184,7 +197,7 @@ fun ArtistScreen(id: String) {
 }
 
 @Composable
-private fun ArtistHeader(page: ArtistPage) {
+private fun ArtistHeader(page: ArtistPage, onSubscribe: () -> Unit) {
     val actions = LocalApp.current.playerActions
     val navigator = LocalNavigator.current
     Row(
@@ -223,6 +236,14 @@ private fun ArtistHeader(page: ArtistPage) {
                         actions.playMix(seed, mix.playlistId, "${page.name} radio")
                         navigator.openPlayer()
                     }
+                }
+                page.subscribed?.let { subscribed ->
+                    ActionButton(
+                        if (subscribed) "Subscribed" else "Subscribe",
+                        if (subscribed) R.drawable.ic_user_check else R.drawable.ic_user_plus,
+                        "subscribe",
+                        onClick = onSubscribe,
+                    )
                 }
             }
         }

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -77,7 +78,7 @@ class RemoteNavigationTest {
     @Test
     fun `Back on another tab's rail returns to Home and stays on the rail`() {
         waitFocus(hasText("Song 1"))
-        press(BACK, DOWN, DOWN, SELECT)
+        press(BACK, DOWN, DOWN, DOWN, SELECT)
         waitFocus(hasText("Sign in with phone"))
         press(BACK)
         waitFocus(hasText("Library"))
@@ -94,7 +95,7 @@ class RemoteNavigationTest {
         press(LEFT)
         waitFocus(hasText("Home"))
         press(DOWN)
-        waitFocus(hasText("Search"))
+        waitFocus(hasText("Explore"))
     }
 
     @Test
@@ -138,8 +139,7 @@ class RemoteNavigationTest {
         waitFocus(hasText("Song 1"))
         press(SELECT)
         waitFocus(hasContentDescription("Play"))
-        press(DOWN)
-        repeat(4) { press(RIGHT) }
+        repeat(7) { press(RIGHT) }
         waitFocus(hasContentDescription("Up next"))
         press(SELECT)
         waitText("Clear queue")
@@ -169,13 +169,13 @@ class RemoteNavigationTest {
         waitFocus(hasText("Play next"))
         send(SELECT, dispatch = toMenu)
         compose.runOnUiThread { toMenu(KeyEvent(KeyEvent.ACTION_UP, SELECT)) }
-        compose.waitUntil(5_000) { queue.items.size == 1 }
+        compose.waitUntil(5_000) { queue.current?.title == "Song 1" }
     }
 
     @Test
     fun `searching from the keyboard and from a suggestion`() {
         waitFocus(hasText("Song 1"))
-        press(BACK, DOWN, SELECT)
+        press(BACK, DOWN, DOWN, SELECT)
         waitFocus(hasContentDescription("Search"))
         press(SELECT)
         waitFocus(hasSetTextAction())
@@ -214,11 +214,46 @@ class RemoteNavigationTest {
     }
 
     @Test
+    fun `choosing a filter on Home keeps focus on it`() {
+        waitFocus(hasText("Song 1"))
+        press(UP)
+        waitFocus(hasText("Focus"))
+        press(LEFT, SELECT)
+        waitFocus(hasText("Relax") and isSelected())
+        press(DOWN)
+        waitFocus(hasText("Song", substring = true))
+    }
+
+    @Test
+    fun `the lyrics button does nothing for a song without lyrics`() {
+        waitFocus(hasText("Song 1"))
+        press(SELECT)
+        waitFocus(hasContentDescription("Play"))
+        press(RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT)
+        waitFocus(hasContentDescription("No lyrics"))
+        press(SELECT)
+        waitFocus(hasContentDescription("No lyrics"))
+    }
+
+    @Test
+    fun `Up from the seek bar hides the controls and the next press only brings them back`() {
+        waitFocus(hasText("Song 1"))
+        press(SELECT)
+        waitFocus(hasContentDescription("Play"))
+        press(UP)
+        waitFocus(hasContentDescription("Position", substring = true))
+        press(UP, DOWN)
+        waitFocus(hasContentDescription("Position", substring = true))
+        press(DOWN)
+        waitFocus(hasContentDescription("Play"))
+    }
+
+    @Test
     fun `signing in fills the library and signing out asks first`() {
         waitFocus(hasText("Song 1"))
         runBlocking { store.save(YouTubeSession("SAPISID=x", accountName = "Ada")) }
         waitFocus(hasText("Song 1"))
-        press(BACK, DOWN, DOWN, SELECT)
+        press(BACK, DOWN, DOWN, DOWN, SELECT)
         waitText("Albums")
         waitFocus(hasText("Resume", substring = true))
         press(BACK, DOWN, DOWN, SELECT)

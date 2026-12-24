@@ -3,7 +3,6 @@ package dev.tony.ymusic.tv.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.tony.ymusic.domain.BrowseCard
-import dev.tony.ymusic.domain.HomePage
 import dev.tony.ymusic.domain.SearchFilter
 import dev.tony.ymusic.domain.SearchResults
 import dev.tony.ymusic.domain.ServerQueue
@@ -33,31 +32,6 @@ fun accountKey(session: YouTubeSession?): String? {
     if (session == null || !session.hasAuthCookies()) return null
     val cookies = parseCookieHeader(session.cookieHeader)
     return "${cookies["SAPISID"] ?: cookies["__Secure-3PAPISID"]}/${session.pageId.orEmpty()}"
-}
-
-class HomeViewModel(
-    private val repository: YouTubeRepository,
-    account: Flow<String?>,
-) : LoadViewModel<HomePage>(account, { repository.home() }) {
-    private var moreJob: Job? = null
-
-    /** Appends the next batch of shelves. A failure is silent, and scrolling again retries it. */
-    fun loadMore() {
-        val page = (state.value as? Load.Ready)?.data ?: return
-        val token = page.continuation ?: return
-        if (moreJob?.isActive == true) return
-        moreJob = viewModelScope.launch {
-            attempt { repository.home(token) }.onSuccess { next ->
-                updateReady { current ->
-                    if (current.continuation != token) return@updateReady current
-                    HomePage(
-                        shelves = current.shelves + next.shelves,
-                        continuation = next.continuation.takeIf { next.shelves.isNotEmpty() && it != token },
-                    )
-                }
-            }
-        }
-    }
 }
 
 data class LibraryPage(

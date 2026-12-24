@@ -75,6 +75,9 @@ object InnerTubeFixtures {
     private fun shelf(title: String, items: List<String>) = """{"musicCarouselShelfRenderer":{
         "header":{"musicCarouselShelfBasicHeaderRenderer":{"title":${runs(title)}}},"contents":[${items.joinToString(",")}]}}"""
 
+    private fun chip(title: String) = """{"chipCloudChipRenderer":{"text":${runs(title)},
+        "navigationEndpoint":{"browseEndpoint":{"browseId":"FEmusic_home","params":"$title"}}}}"""
+
     private val songs = (1..8).map { song("song$it", "Song $it") }
     private fun cards(prefix: String) = (1..8).map { card("MPREb_$prefix$it", "$prefix $it") }
 
@@ -87,7 +90,7 @@ object InnerTubeFixtures {
             """{"playlistPanelVideoRenderer":{"videoId":"radio$it","title":${runs("Radio $it")},
                 "longBylineText":${runs("Boards of Canada", "UCboc")},"lengthText":${runs("4:0$it")}}}"""
         }}]}"""
-        "FEmusic_home" in body -> """{"contents":[${shelf("Quick picks", songs)},
+        "FEmusic_home" in body -> """{"chips":[${chip("Relax")},${chip("Focus")}],"contents":[${shelf("Quick picks", songs)},
             ${shelf("Albums for you", cards("Album "))},${shelf("New releases", cards("Release "))}]}"""
         "FEmusic_liked_albums" in body -> """{"items":[${cards("Saved ").joinToString(",")}]}"""
         "MPREb_" in body -> """{"musicResponsiveHeaderRenderer":{"title":${runs("Geogaddi")},

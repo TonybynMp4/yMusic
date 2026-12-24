@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.tv.material3.NavigationDrawer
 import androidx.tv.material3.NavigationDrawerItem
 import androidx.tv.material3.NavigationDrawerScope
@@ -65,9 +67,21 @@ import kotlinx.coroutines.flow.map
 
 enum class Tab(val route: String, val label: String, @DrawableRes val icon: Int) {
     HOME("home", "Home", R.drawable.ic_home),
+    EXPLORE("explore", "Explore", R.drawable.ic_compass),
     SEARCH("search", "Search", R.drawable.ic_search),
     LIBRARY("library", "Library", R.drawable.ic_library),
     ACCOUNT("account", "Account and settings", R.drawable.ic_user_circle),
+}
+
+object Routes {
+    const val PAIR = "pair"
+    fun album(id: String) = "album/${Uri.encode(id)}"
+    fun playlist(id: String) = "playlist/${Uri.encode(id)}"
+    fun artist(id: String) = "artist/${Uri.encode(id)}"
+    fun page(id: String, params: String?, title: String?): String {
+        val query = listOfNotNull(params?.let { "params=${Uri.encode(it)}" }, title?.let { "title=${Uri.encode(it)}" })
+        return "page/${Uri.encode(id)}" + if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
+    }
 }
 
 /** The slow-moving part of the playback state, so that a position tick doesn't redraw every row. */
@@ -87,6 +101,8 @@ fun TvApp(app: TvApplication) {
             Box(Modifier.fillMaxSize().background(YMusicColors.Background)) {
                 // The player is outside the main pane so that it covers the rail.
                 val outer = rememberNavController()
+                // A page chosen in the player, for the main pane to open once it is back.
+                var requested by rememberSaveable { mutableStateOf<String?>(null) }
                 NavHost(
                     outer,
                     startDestination = "main",
@@ -94,9 +110,22 @@ fun TvApp(app: TvApplication) {
                     exitTransition = { ExitTransition.None },
                 ) {
                     composable("main") {
-                        MainPane { outer.navigate("player") { launchSingleTop = true } }
+                        MainPane(
+                            requested = requested,
+                            onRequestOpened = { requested = null },
+                            openPlayer = { outer.navigate("player") { launchSingleTop = true } },
+                        )
                     }
-                    composable("player") { NowPlayingScreen { outer.popBackStack("main", inclusive = false) } }
+                    composable("player") {
+                        val close = { outer.popBackStack("main", inclusive = false) }
+                        NowPlayingScreen(
+                            onBack = { close() },
+                            onOpen = {
+                                requested = it
+                                close()
+                            },
+                        )
+                    }
                 }
                 Messages()
             }
@@ -108,10 +137,11 @@ private class InnerNavigator(
     private val controller: NavHostController,
     private val showPlayer: () -> Unit,
 ) : Navigator {
-    override fun openAlbum(id: String) = controller.navigate("album/${Uri.encode(id)}")
-    override fun openPlaylist(id: String) = controller.navigate("playlist/${Uri.encode(id)}")
-    override fun openArtist(id: String) = controller.navigate("artist/${Uri.encode(id)}")
-    override fun openPairing() = controller.navigate("pair") { launchSingleTop = true }
+    override fun openAlbum(id: String) = controller.navigate(Routes.album(id))
+    override fun openPlaylist(id: String) = controller.navigate(Routes.playlist(id))
+    override fun openArtist(id: String) = controller.navigate(Routes.artist(id))
+    override fun openPage(id: String, params: String?, title: String?) = controller.navigate(Routes.page(id, params, title))
+    override fun openPairing() = controller.navigate(Routes.PAIR) { launchSingleTop = true }
     override fun openPlayer() = showPlayer()
     override fun openHome() {
         controller.popBackStack(Tab.HOME.route, inclusive = false)
@@ -132,7 +162,7 @@ private class InnerNavigator(
 }
 
 @Composable
-private fun MainPane(openPlayer: () -> Unit) {
+private fun MainPane(requested: String?, onRequestOpened: () -> Unit, openPlayer: () -> Unit) {
     val controller = rememberNavController()
     val navigator = remember(controller) { InnerNavigator(controller, openPlayer) }
     val shell = remember { ShellFocus() }
@@ -140,6 +170,11 @@ private fun MainPane(openPlayer: () -> Unit) {
     val route = entry?.destination?.route
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     LaunchedEffect(route) { Tab.entries.firstOrNull { it.route == route }?.let { tab = it } }
+    LaunchedEffect(requested) {
+        if (requested == null) return@LaunchedEffect
+        controller.navigate(requested)
+        onRequestOpened()
+    }
     LaunchedEffect(tab) {
         if (shell.followTab) shell.rail.tryRequest()
         shell.followTab = false
@@ -167,10 +202,18 @@ private fun MainPane(openPlayer: () -> Unit) {
                 exitTransition = { ExitTransition.None },
             ) {
                 composable(Tab.HOME.route) { HomeScreen() }
+                composable(Tab.EXPLORE.route) { ExploreScreen() }
                 composable(Tab.SEARCH.route) { SearchScreen() }
                 composable(Tab.LIBRARY.route) { LibraryScreen() }
                 composable(Tab.ACCOUNT.route) { AccountScreen() }
-                composable("pair") { PairingScreen() }
+                composable(Routes.PAIR) { PairingScreen() }
+                composable(
+                    "page/{id}?params={params}&title={title}",
+                    arguments = listOf("params", "title").map { name -> navArgument(name) { nullable = true } },
+                ) {
+                    val args = it.arguments
+                    ShelvesScreen(args?.getString("id").orEmpty(), args?.getString("params"), args?.getString("title"))
+                }
                 composable("album/{id}") { AlbumScreen(it.arguments?.getString("id").orEmpty()) }
                 composable("playlist/{id}") { PlaylistScreen(it.arguments?.getString("id").orEmpty()) }
                 composable("artist/{id}") { ArtistScreen(it.arguments?.getString("id").orEmpty()) }

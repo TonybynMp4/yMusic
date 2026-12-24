@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,9 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +68,7 @@ fun AccountScreen() {
     val navigator = LocalNavigator.current
     val session by app.sessionStore.session.collectAsStateWithLifecycle()
     val quality by app.audioQuality.collectAsStateWithLifecycle()
+    val options by app.options.collectAsStateWithLifecycle()
     val signedIn = session?.hasAuthCookies() == true
     var confirming by remember { mutableStateOf(false) }
 
@@ -102,7 +107,39 @@ fun AccountScreen() {
             }
             item { Heading("Audio quality", Modifier.padding(top = 16.dp)) }
             items(AudioQuality.entries) { option ->
-                QualityRow(option, selected = option == quality) { app.setAudioQuality(option) }
+                val (title, detail) = describe(option)
+                OptionRow(title, detail, "quality/$option", checked = option == quality) { app.setAudioQuality(option) }
+            }
+            item { Heading("Video quality", Modifier.padding(top = 16.dp)) }
+            items(VideoHeights) { (height, title, detail) ->
+                OptionRow(title, detail, "video/$height", checked = height == options.videoHeight) {
+                    app.setOptions(options.copy(videoHeight = height))
+                }
+            }
+            item { Heading("Listening", Modifier.padding(top = 16.dp)) }
+            item {
+                OptionRow(
+                    "Autoplay",
+                    "Keeps adding similar songs when the queue runs out",
+                    "autoplay",
+                    checked = options.autoplay,
+                ) { app.setOptions(options.copy(autoplay = !options.autoplay)) }
+            }
+            item {
+                OptionRow(
+                    "Watch history",
+                    "Adds what you play here to your YouTube history while you are signed in",
+                    "save-history",
+                    checked = options.saveHistory,
+                ) { app.setOptions(options.copy(saveHistory = !options.saveHistory)) }
+            }
+            item {
+                OptionRow(
+                    "Stats for nerds",
+                    "Shows the format and bitrate under the song",
+                    "stats",
+                    checked = options.showStats,
+                ) { app.setOptions(options.copy(showStats = !options.showStats)) }
             }
         }
         if (confirming) {
@@ -119,16 +156,24 @@ fun AccountScreen() {
     }
 }
 
+private val VideoHeights = listOf(
+    Triple(2160, "Up to 4K", "For a 4K TV on a fast connection"),
+    Triple(1080, "Up to 1080p", "Sharp on most TVs"),
+    Triple(720, "Up to 720p", "Uses less data"),
+    Triple(480, "Up to 480p", "For a slow connection"),
+)
+
+private fun describe(quality: AudioQuality): Pair<String, String> = when (quality) {
+    AudioQuality.HIGH -> "High" to "The best your account gets, up to 256 kbps with Premium"
+    AudioQuality.NORMAL -> "Normal" to "About 128 kbps"
+    AudioQuality.LOW -> "Low" to "Uses the least data"
+}
+
 @Composable
-private fun QualityRow(option: AudioQuality, selected: Boolean, onClick: () -> Unit) {
-    val (title, detail) = when (option) {
-        AudioQuality.HIGH -> "High" to "The best your account gets, up to 256 kbps with Premium"
-        AudioQuality.NORMAL -> "Normal" to "About 128 kbps"
-        AudioQuality.LOW -> "Low" to "Uses the least data"
-    }
+private fun OptionRow(title: String, detail: String, focusKey: String, checked: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.focusKey("quality/$option").height(60.dp),
+        modifier = Modifier.focusKey(focusKey).height(60.dp).semantics { selected = checked },
         shape = ClickableSurfaceDefaults.shape(RowShape),
         colors = quietSurface(YMusicColors.SurfaceQuiet),
         border = focusRing(RowShape),
@@ -139,7 +184,7 @@ private fun QualityRow(option: AudioQuality, selected: Boolean, onClick: () -> U
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Box(Modifier.size(20.dp)) { if (selected) TvIcon(R.drawable.ic_check, "Selected") }
+            Box(Modifier.size(20.dp)) { if (checked) TvIcon(R.drawable.ic_check, null) }
             Column {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 Secondary(detail)

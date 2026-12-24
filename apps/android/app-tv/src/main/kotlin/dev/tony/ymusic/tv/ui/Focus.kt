@@ -105,8 +105,9 @@ fun FocusPane(
         shell.screen = focus
         onDispose { if (shell.screen === focus) shell.screen = null }
     }
+    // Read before the old content goes: losing the focused item sends focus to the rail.
+    val stayOnRail = remember(ready) { if (entered) shell.railHasFocus else shell.keepOnRail }
     LaunchedEffect(ready) {
-        val stayOnRail = if (entered) shell.railHasFocus else shell.keepOnRail
         entered = true
         shell.keepOnRail = false
         if (ready) {

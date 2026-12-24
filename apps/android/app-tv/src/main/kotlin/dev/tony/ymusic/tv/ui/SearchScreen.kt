@@ -6,7 +6,6 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.IconButton
 import androidx.tv.material3.MaterialTheme
@@ -126,36 +124,6 @@ fun SearchScreen() {
                 is Load.Ready -> Results(state.data, filter) { model.setFilter(it) }
             }
         }
-    }
-}
-
-/** White means selected, as on YouTube Music. The ring stands clear of the chip so it shows on both. */
-@Composable
-private fun Chip(label: String, selected: Boolean, focusKey: String, onClick: () -> Unit) {
-    val container = if (selected) YMusicColors.TextPrimary else YMusicColors.SurfaceElevated
-    val content = if (selected) YMusicColors.Background else YMusicColors.TextPrimary
-    val ring = Border(BorderStroke(2.dp, YMusicColors.FocusRing), inset = 3.dp, shape = RowShape)
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.focusKey(focusKey).semantics { this.selected = selected },
-        shape = ClickableSurfaceDefaults.shape(RowShape),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = container,
-            contentColor = content,
-            focusedContainerColor = container,
-            focusedContentColor = content,
-            pressedContainerColor = container,
-            pressedContentColor = content,
-        ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = ring, pressedBorder = ring),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-    ) {
-        Text(
-            label,
-            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-        )
     }
 }
 
@@ -361,9 +329,8 @@ private fun LazyListScope.cardShelf(shelf: SearchShelf.Cards, index: Int, filter
 
 @Composable
 private fun SearchTrack(track: Track, focusKey: String) {
-    val actions = LocalApp.current.playerActions
-    val navigator = LocalNavigator.current
-    TrackRow(track, focusKey, SidePadding) { if (actions.playWithRadio(track)) navigator.openPlayer() }
+    val play = rememberPlaySong()
+    TrackRow(track, focusKey, SidePadding) { play(track) }
 }
 
 @Composable

@@ -29,6 +29,12 @@ export interface RawText {
 }
 
 export interface RawEndpoint {
+  name?: unknown;
+  modal?: unknown;
+  command?: {
+    type?: unknown;
+    commands?: readonly { type?: unknown }[] | null;
+  } | null;
   payload?: {
     browseId?: unknown;
     playlistId?: unknown;
@@ -41,7 +47,9 @@ export interface RawEndpoint {
 interface RawButton {
   type?: unknown;
   is_toggled?: unknown;
+  icon_type?: unknown;
   endpoint?: RawEndpoint | null;
+  toggled_endpoint?: RawEndpoint | null;
 }
 
 interface RawHeader {
@@ -771,9 +779,43 @@ function button(header: RawHeader, type: string): RawButton | null {
   return header.buttons?.find((b) => b.type === type) ?? null;
 }
 
+const LIBRARY_TOGGLE_ICONS = new Set(["BOOKMARK_BORDER", "LIBRARY_ADD"]);
+
+function isLikeEndpoint(endpoint: RawEndpoint | null | undefined): boolean {
+  if (!endpoint) return false;
+  if (endpoint.name === "likeEndpoint") return true;
+  if (endpoint.command?.type === "LikeEndpoint") return true;
+  return endpoint.command?.commands?.some((c) => c.type === "LikeEndpoint") ?? false;
+}
+
+function isServiceEndpoint(endpoint: RawEndpoint | null | undefined): boolean {
+  if (!endpoint) return false;
+  if (endpoint.modal !== undefined && endpoint.modal !== null) return false;
+  return (
+    typeof endpoint.name === "string" &&
+    endpoint.name.length > 0 &&
+    endpoint.name !== "modalEndpoint" &&
+    endpoint.name !== "signInEndpoint"
+  );
+}
+
+/**
+ * Matches only the library save toggle among header toggles, skipping
+ * playlist shuffle toggles and signed-out sign-in modals. youtubei.js reads
+ * `defaultServiceEndpoint` and `toggledServiceEndpoint` into `endpoint` and
+ * `toggled_endpoint` and ignores `defaultNavigationEndpoint`, so a signed-out
+ * bookmark modal arrives with empty endpoints.
+ */
+function isLibraryToggle(raw: RawButton): boolean {
+  if (raw.type !== "ToggleButton") return false;
+  if (isLikeEndpoint(raw.endpoint) || isLikeEndpoint(raw.toggled_endpoint)) return true;
+  if (typeof raw.icon_type !== "string" || !LIBRARY_TOGGLE_ICONS.has(raw.icon_type)) return false;
+  return isServiceEndpoint(raw.endpoint) || isServiceEndpoint(raw.toggled_endpoint);
+}
+
 /** The library toggle, a bookmark on albums and playlists. Your own playlists have none. */
 function savedIn(header: RawHeader): boolean | null {
-  const toggle = button(header, "ToggleButton");
+  const toggle = header.buttons?.find(isLibraryToggle);
   return typeof toggle?.is_toggled === "boolean" ? toggle.is_toggled : null;
 }
 

@@ -1,6 +1,7 @@
 package dev.tony.ymusic.tv
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
 import dev.tony.ymusic.auth.KeystoreSessionStore
 import dev.tony.ymusic.auth.SessionRotationScheduler
 import dev.tony.ymusic.auth.SessionStore
@@ -139,12 +140,15 @@ open class TvApplication : Application(), PlaybackHostProvider {
         if (pictureChanged) playbackController.reload()
     }
 
+    /** Development shouldn't fill anyone's history, so there the setting starts off. */
+    private val isDebugBuild get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     private fun readOptions() = PlayerOptions().let { default ->
         PlayerOptions(
             videoOn = settings.getBoolean(KEY_VIDEO_ON, default.videoOn),
             videoHeight = settings.getInt(KEY_VIDEO_HEIGHT, default.videoHeight),
             autoplay = settings.getBoolean(KEY_AUTOPLAY, default.autoplay),
-            saveHistory = settings.getBoolean(KEY_SAVE_HISTORY, default.saveHistory),
+            saveHistory = settings.getBoolean(KEY_SAVE_HISTORY, !isDebugBuild),
             showStats = settings.getBoolean(KEY_SHOW_STATS, default.showStats),
         )
     }

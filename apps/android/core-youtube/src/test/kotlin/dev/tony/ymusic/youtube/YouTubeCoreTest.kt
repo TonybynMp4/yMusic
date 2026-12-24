@@ -3,6 +3,11 @@ package dev.tony.ymusic.youtube
 import dev.tony.ymusic.domain.AudioCodec
 import dev.tony.ymusic.domain.AudioQuality
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -87,5 +92,76 @@ class YouTubeCoreTest {
         assertEquals(222_000L, InnerTubeParsers.parseDurationMs("3:42"))
         assertEquals(3_665_000L, InnerTubeParsers.parseDurationMs("1:01:05"))
         assertFalse(YouTubeSession(cookieHeader = "VISITOR=1").hasAuthCookies())
+    }
+
+    @Test
+    fun signedOutHomeContinuationCarriesVisitorDataAcrossPages() = runTest {
+        val receivedVisitors = mutableListOf<String?>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val visitor = req.header("X-Goog-Visitor-Id")
+            receivedVisitors += visitor
+            val body = when (receivedVisitors.size) {
+                1 -> """{
+                    "responseContext": {"visitorData": "v-home-1"},
+                    "contents": {"musicCarouselShelfRenderer": {
+                        "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Page 1"}]}}},
+                        "contents": [{"musicTwoRowItemRenderer": {
+                            "title": {"runs": [{"text": "Album 1"}]},
+                            "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_1"}}
+                        }}]
+                    }},
+                    "continuations": [{"nextContinuationData": {"continuation": "tok-page-2"}}]
+                }"""
+                2 -> if (visitor == "v-home-1") {
+                    // Page 2 omits visitorData to verify we still carry v-home-1 onto page 3.
+                    """{
+                        "continuationContents": {"musicCarouselShelfRenderer": {
+                            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Page 2"}]}}},
+                            "contents": [{"musicTwoRowItemRenderer": {
+                                "title": {"runs": [{"text": "Album 2"}]},
+                                "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_2"}}
+                            }}]
+                        }},
+                        "continuations": [{"nextContinuationData": {"continuation": "tok-page-3"}}]
+                    }"""
+                } else {
+                    "{}"
+                }
+                else -> if (visitor == "v-home-1") {
+                    """{
+                        "continuationContents": {"musicCarouselShelfRenderer": {
+                            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Page 3"}]}}},
+                            "contents": [{"musicTwoRowItemRenderer": {
+                                "title": {"runs": [{"text": "Album 3"}]},
+                                "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_3"}}
+                            }}]
+                        }}
+                    }"""
+                } else {
+                    "{}"
+                }
+            }
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+
+        val repo = YouTubeRepository(InnerTubeClient(http)) { null }
+        val page1 = repo.home()
+        assertEquals(listOf("Page 1"), page1.shelves.map { it.title })
+        assertEquals("tok-page-2", page1.continuation)
+
+        val page2 = repo.home(page1.continuation)
+        assertEquals(listOf("Page 2"), page2.shelves.map { it.title })
+        assertEquals("tok-page-3", page2.continuation)
+
+        val page3 = repo.home(page2.continuation)
+        assertEquals(listOf("Page 3"), page3.shelves.map { it.title })
+        assertEquals(listOf<String?>(null, "v-home-1", "v-home-1"), receivedVisitors)
     }
 }

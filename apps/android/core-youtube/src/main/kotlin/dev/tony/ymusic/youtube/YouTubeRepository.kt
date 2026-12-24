@@ -47,20 +47,56 @@ class YouTubeRepository(
     private val session: YouTubeSession?
         get() = sessionProvider()
 
+    /**
+     * Maps issued continuation tokens to the `visitorData` that produced them so
+     * signed-out continuations always send back the exact visitor id YouTube expects.
+     */
+    private val continuationVisitors = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 64
+    }
+
+    private fun visitorForContinuation(continuation: String?): String? {
+        if (continuation == null) return null
+        return synchronized(continuationVisitors) { continuationVisitors[continuation] }
+    }
+
+    private fun rememberContinuationVisitor(
+        continuation: String?,
+        response: JsonObject,
+        fallbackVisitor: String?,
+    ) {
+        if (continuation == null) return
+        val visitor = InnerTubeClient.extractVisitorData(response) ?: fallbackVisitor ?: return
+        synchronized(continuationVisitors) {
+            continuationVisitors[continuation] = visitor
+        }
+    }
+
     suspend fun home(continuation: String? = null): HomePage {
+        val currentSession = session
         val body = if (continuation != null) {
             mapOf("continuation" to JsonPrimitive(continuation))
         } else {
             mapOf("browseId" to JsonPrimitive("FEmusic_home"))
         }
+        val visitorOverride = if (currentSession?.hasAuthCookies() == true) {
+            null
+        } else {
+            visitorForContinuation(continuation)
+        }
         val root = client.post(
             endpoint = "browse",
             profile = InnerTubeProfile.WEB_REMIX,
             body = body,
-            session = session,
+            session = currentSession,
+            visitorDataOverride = visitorOverride,
             checkSessionExpiry = true,
         )
-        return InnerTubeParsers.parseHome(root)
+        val page = InnerTubeParsers.parseHome(root)
+        if (currentSession?.hasAuthCookies() != true) {
+            rememberContinuationVisitor(page.continuation, root, visitorOverride)
+        }
+        return page
     }
 
     suspend fun search(query: String, filter: SearchFilter? = null): SearchResults {

@@ -21,6 +21,7 @@ import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 const val WEB_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
@@ -115,6 +116,12 @@ class InnerTubeClient(
     private val region: String = "US",
     private val onSessionExpired: () -> Unit = {},
 ) {
+    /**
+     * Anonymous visitor id issued by YouTube for signed-out `WEB_REMIX` browsing.
+     * Kept separate from `visitor_id` player calls and never sent on signed-in requests.
+     */
+    private val anonymousBrowsingVisitor = AtomicReference<String?>(null)
+
     suspend fun post(
         endpoint: String,
         profile: InnerTubeProfile,
@@ -124,7 +131,10 @@ class InnerTubeClient(
         checkSessionExpiry: Boolean = false,
     ): JsonObject = withContext(Dispatchers.IO) {
         val useAuth = profile.supportsCookies && session != null && session.hasAuthCookies()
-        val visitorData = visitorDataOverride ?: session?.visitorData
+        val useBrowsingVisitor = !useAuth && profile == InnerTubeProfile.WEB_REMIX && endpoint != "visitor_id"
+        val visitorData = visitorDataOverride
+            ?: session?.visitorData
+            ?: if (useBrowsingVisitor) anonymousBrowsingVisitor.get() else null
 
         val payload = buildJsonObject {
             put("context", buildContext(profile, visitorData))
@@ -169,6 +179,9 @@ class InnerTubeClient(
                 )
             }
             val parsed = json.parseToJsonElement(raw).jsonObject
+            if (useBrowsingVisitor && visitorDataOverride == null) {
+                extractVisitorData(parsed)?.let { anonymousBrowsingVisitor.set(it) }
+            }
             if (useAuth && checkSessionExpiry && isLoggedOutResponse(parsed)) {
                 onSessionExpired()
             }
@@ -195,6 +208,14 @@ class InnerTubeClient(
         }
 
     companion object {
+        fun extractVisitorData(root: JsonObject): String? =
+            root["responseContext"]
+                ?.jsonObject
+                ?.get("visitorData")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+
         /**
          * Inspects `responseContext.serviceTrackingParams` for `logged_in == "0"`,
          * which YouTube returns when a previously signed-in cookie session goes stale.

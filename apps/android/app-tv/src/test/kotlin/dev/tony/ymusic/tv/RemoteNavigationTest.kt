@@ -99,6 +99,20 @@ class RemoteNavigationTest {
     }
 
     @Test
+    fun `choosing a tab shows its own page and not the last one opened from it`() {
+        waitFocus(hasText("Song 1"))
+        press(DOWN, DOWN, DOWN, SELECT)
+        waitFocus(hasText("Play all"))
+        press(LEFT)
+        waitFocus(hasText("Home"))
+        press(DOWN, DOWN, DOWN, SELECT)
+        waitFocus(hasText("Sign in with phone"))
+        press(LEFT, UP, UP, UP, SELECT)
+        waitText("Quick picks")
+        waitFocus(hasContentDescription("Album  2", substring = true))
+    }
+
+    @Test
     fun `closing an album returns to the card that opened it`() {
         waitFocus(hasText("Song 1"))
         press(DOWN, DOWN, DOWN, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT)

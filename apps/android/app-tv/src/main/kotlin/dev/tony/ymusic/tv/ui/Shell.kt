@@ -150,10 +150,14 @@ private class InnerNavigator(
         controller.popBackStack()
     }
 
-    fun openTab(tab: Tab) = controller.navigate(tab.route) {
-        popUpTo(Tab.HOME.route) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
+    /** Always shows the tab's own page. The pages opened from [current] close before its state is saved. */
+    fun openTab(tab: Tab, current: Tab) {
+        popToRoot(current)
+        controller.navigate(tab.route) {
+            popUpTo(Tab.HOME.route) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 
     /** True when there was something above the tab's own page to close. */
@@ -187,7 +191,7 @@ private fun MainPane(requested: String?, onRequestOpened: () -> Unit, openPlayer
                     selected = tab,
                     shell = shell,
                     onTab = { target ->
-                        if (target != tab) navigator.openTab(target)
+                        if (target != tab) navigator.openTab(target, current = tab)
                         else if (!navigator.popToRoot(target)) shell.screen?.restore()
                     },
                     onPlayer = openPlayer,
@@ -225,7 +229,7 @@ private fun MainPane(requested: String?, onRequestOpened: () -> Unit, openPlayer
                 if (shell.railHasFocus) {
                     shell.keepOnRail = true
                     shell.followTab = true
-                    navigator.openTab(Tab.HOME)
+                    navigator.openTab(Tab.HOME, current = tab)
                 } else {
                     shell.rail.tryRequest()
                 }

@@ -2,7 +2,7 @@
 
 The TV client is `apps/android/app-tv`. The modules it shares with the phone, and how a phone signs it in, are in [android.md](android.md).
 
-`TvApp` has two levels of navigation. The outer one switches between the main pane and Now Playing, so the player can cover the rail. The inner one, inside the main pane, holds the five tabs and the pages opened from them, and each tab keeps its own back stack.
+`TvApp` has two levels of navigation. The outer one switches between the main pane and Now Playing, so the player can cover the rail. The inner one, inside the main pane, holds the five tabs and the pages opened from them, and Back closes those pages one at a time. Choosing a tab in the rail always shows the tab's own page, with its scroll position kept, and closes whatever was open on top.
 
 ## Focus
 

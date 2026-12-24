@@ -55,8 +55,12 @@ private val PagePadding = PaddingValues(top = Overscan.Vertical, bottom = 48.dp)
 private const val GRID_COLUMNS = 5
 private const val MOOD_COLUMNS = 4
 
+private const val HISTORY = "FEmusic_history"
+private const val EMPTY_HISTORY = "Songs you play while signed in show up here. If they don't, " +
+    "check that YouTube history is on for your account at myactivity.google.com."
+
 /** Pages that are lists of songs rather than shelves of things to discover. */
-private val SONG_LISTS = setOf("FEmusic_history", "FEmusic_liked_videos")
+private val SONG_LISTS = setOf(HISTORY, "FEmusic_liked_videos")
 
 @Composable
 fun HomeScreen() = ShelvesScreen("FEmusic_home", defaultKey = "shelf/0/0")
@@ -77,7 +81,8 @@ fun ShelvesScreen(id: String, params: String? = null, title: String? = null, def
     val filters = chips.value
     LoadPane(state, model::retry, defaultKey = chip?.let { "chip/${it.title}" } ?: defaultKey) { page ->
         if (page.shelves.isEmpty() && page.moods.isEmpty()) {
-            Notice(R.drawable.ic_music, title ?: "Nothing here yet", "YouTube Music has nothing to show here.") {
+            val message = if (id == HISTORY) EMPTY_HISTORY else "YouTube Music has nothing to show here."
+            Notice(R.drawable.ic_music, title ?: "Nothing here yet", message) {
                 ActionButton("Try again", R.drawable.ic_refresh, RETRY_KEY, onClick = model::retry)
             }
             return@LoadPane
@@ -276,7 +281,7 @@ private fun LibraryContent(page: LibraryPage, onRefresh: () -> Unit) {
                     navigator.openPage("FEmusic_liked_videos", title = "Songs")
                 }
                 ActionButton("History", R.drawable.ic_history, "history") {
-                    navigator.openPage("FEmusic_history", title = "History")
+                    navigator.openPage(HISTORY, title = "History")
                 }
             }
         }

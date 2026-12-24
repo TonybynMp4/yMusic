@@ -50,6 +50,8 @@ A song without lyrics disables the button, and the video button does the same on
 
 While signed in, the app reports plays to YouTube the way the web player does, so they show in the history and shape recommendations. `ListenedSegments` works out which parts were heard, so seeking past a part doesn't count as listening to it. The setting is on by default.
 
+A Google account can have its YouTube history turned off. YouTube then accepts the reports and drops them, and the History page stays empty, so the empty page says where to check.
+
 ## Pairing
 
 `PairingViewModel` makes a new `TvPairingServer` for each code. `awaitSession()` stops its server when cancelled, so reusing one would close the socket of the code that replaced it. The server follows the screen instead of the view model, which outlives the screen when the viewer leaves through the rail.

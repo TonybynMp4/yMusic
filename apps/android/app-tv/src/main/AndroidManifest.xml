@@ -9,6 +9,13 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="true" />
 
+    <!-- Lets the search screen see whether the device has a speech recogniser. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <!-- Ephemeral LAN pairing receiver uses AES-256-GCM inside local HTTP. -->
     <application
         android:name=".TvApplication"

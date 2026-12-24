@@ -1,0 +1,230 @@
+package dev.tony.ymusic.tv.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import dev.tony.ymusic.domain.ArtistPage
+import dev.tony.ymusic.domain.CardShelf
+import dev.tony.ymusic.domain.Thumbnail
+import dev.tony.ymusic.domain.Track
+import dev.tony.ymusic.tv.R
+import dev.tony.ymusic.tv.data.LoadViewModel
+
+/** What albums and playlists have in common on screen. */
+private data class TrackPage(
+    val title: String,
+    val lines: List<String>,
+    val thumbnails: List<Thumbnail>,
+    val tracks: List<Track>,
+    val playlistId: String?,
+    val numbered: Boolean,
+    val shelves: List<CardShelf> = emptyList(),
+)
+
+@Composable
+fun AlbumScreen(id: String) {
+    val repository = LocalApp.current.youtubeRepository
+    val model = viewModel {
+        LoadViewModel {
+            val album = repository.album(id)
+            TrackPage(
+                title = album.title,
+                lines = listOfNotNull(
+                    album.artists.joinToString(", ") { it.name }.ifEmpty { null },
+                    album.subtitle,
+                    songCount(album.tracks.size),
+                ).distinct(),
+                thumbnails = album.thumbnails,
+                tracks = album.tracks,
+                playlistId = album.audioPlaylistId,
+                numbered = true,
+                shelves = album.shelves,
+            )
+        }
+    }
+    TrackPageScreen(model)
+}
+
+@Composable
+fun PlaylistScreen(id: String) {
+    val repository = LocalApp.current.youtubeRepository
+    val model = viewModel {
+        LoadViewModel {
+            val playlist = repository.playlist(id)
+            TrackPage(
+                title = playlist.title,
+                lines = listOfNotNull(playlist.subtitle, playlist.length ?: songCount(playlist.tracks.size)),
+                thumbnails = playlist.thumbnails,
+                tracks = playlist.tracks,
+                playlistId = playlist.id.removePrefix("VL"),
+                numbered = false,
+            )
+        }
+    }
+    TrackPageScreen(model)
+}
+
+private fun songCount(count: Int): String? = when (count) {
+    0 -> null
+    1 -> "1 song"
+    else -> "$count songs"
+}
+
+@Composable
+private fun TrackPageScreen(model: LoadViewModel<TrackPage>) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val actions = LocalApp.current.playerActions
+    val navigator = LocalNavigator.current
+    LoadPane(state, model::retry, defaultKey = "play") { page ->
+        if (page.tracks.isEmpty() && page.shelves.isEmpty()) {
+            Notice(R.drawable.ic_playlist, page.title.ifEmpty { "Nothing here" }, "There are no songs here to play.") {
+                ActionButton("Go back", R.drawable.ic_x, "play", onClick = navigator::back)
+            }
+            return@LoadPane
+        }
+        Row {
+            Column(
+                Modifier
+                    .width(264.dp)
+                    .fillMaxHeight()
+                    .padding(start = 28.dp, top = Overscan.Vertical, end = 20.dp, bottom = Overscan.Vertical),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Artwork(artworkUrl(page.thumbnails, 544), Modifier.size(200.dp), placeholder = R.drawable.ic_disc)
+                Text(
+                    page.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                page.lines.forEach { Secondary(it) }
+                Spacer(Modifier.weight(1f))
+                ActionButton("Play all", R.drawable.ic_player_play_filled, "play", Modifier.fillMaxWidth()) {
+                    if (actions.playAll(page.tracks, page.title, page.playlistId)) navigator.openPlayer()
+                }
+                ActionButton("Shuffle", R.drawable.ic_arrows_shuffle, "shuffle", Modifier.fillMaxWidth()) {
+                    if (actions.shuffleAll(page.tracks, page.title, page.playlistId)) navigator.openPlayer()
+                }
+            }
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(top = Overscan.Vertical, bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                itemsIndexed(page.tracks) { index, track ->
+                    TrackRow(
+                        track,
+                        "track/$index",
+                        Modifier.padding(start = 4.dp, end = Overscan.Horizontal),
+                        number = (index + 1).takeIf { page.numbered },
+                    ) {
+                        val played = actions.playList(page.tracks, index, page.title, page.playlistId)
+                        if (played) navigator.openPlayer()
+                    }
+                }
+                shelves(page.shelves)
+            }
+        }
+    }
+}
+
+private fun LazyListScope.shelves(shelves: List<CardShelf>) {
+    itemsIndexed(shelves) { index, shelf ->
+        val modifier = Modifier.padding(top = 20.dp)
+        if (shelf.cards.isNotEmpty()) CardRow(shelf.title, shelf.cards, "shelf/$index", modifier)
+        else QuickPicks(shelf.title, shelf.tracks, "shelf/$index", modifier)
+    }
+}
+
+@Composable
+fun ArtistScreen(id: String) {
+    val repository = LocalApp.current.youtubeRepository
+    val model = viewModel { LoadViewModel { repository.artist(id) } }
+    val state by model.state.collectAsStateWithLifecycle()
+    val actions = LocalApp.current.playerActions
+    val navigator = LocalNavigator.current
+    LoadPane(state, model::retry, defaultKey = "play") { page ->
+        LazyColumn(
+            contentPadding = PaddingValues(top = Overscan.Vertical, bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            item { ArtistHeader(page) }
+            if (page.topSongs.isNotEmpty()) {
+                item { Heading("Top songs", Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp)) }
+            }
+            itemsIndexed(page.topSongs) { index, track ->
+                TrackRow(track, "track/$index", Modifier.padding(start = 28.dp, end = Overscan.Horizontal)) {
+                    if (actions.playList(page.topSongs, index, page.name)) navigator.openPlayer()
+                }
+            }
+            shelves(page.shelves)
+        }
+    }
+}
+
+@Composable
+private fun ArtistHeader(page: ArtistPage) {
+    val actions = LocalApp.current.playerActions
+    val navigator = LocalNavigator.current
+    Row(
+        Modifier.padding(start = 28.dp, end = Overscan.Horizontal),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Artwork(
+            artworkUrl(page.avatar.ifEmpty { page.thumbnails }, 544),
+            Modifier.size(170.dp),
+            circle = true,
+            placeholder = R.drawable.ic_user,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                page.name,
+                style = MaterialTheme.typography.headlineLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            page.description?.let { Secondary(it, maxLines = 2) }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (page.topSongs.isNotEmpty()) {
+                    ActionButton("Play all", R.drawable.ic_player_play_filled, "play") {
+                        if (actions.playAll(page.topSongs, page.name)) navigator.openPlayer()
+                    }
+                    ActionButton("Shuffle", R.drawable.ic_arrows_shuffle, "shuffle") {
+                        if (actions.shuffleAll(page.topSongs, page.name)) navigator.openPlayer()
+                    }
+                }
+                val mix = page.mix
+                val seed = mix?.videoId
+                if (mix != null && seed != null) {
+                    ActionButton("Radio", R.drawable.ic_broadcast, "radio") {
+                        actions.playMix(seed, mix.playlistId, "${page.name} radio")
+                        navigator.openPlayer()
+                    }
+                }
+            }
+        }
+    }
+}

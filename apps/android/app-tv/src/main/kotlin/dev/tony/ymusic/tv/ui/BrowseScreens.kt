@@ -93,7 +93,7 @@ fun ShelvesScreen(id: String, params: String? = null, title: String? = null, def
 
 @Composable
 private fun FilterChips(chips: List<BrowseLink>, selected: BrowseLink?, onSelect: (BrowseLink) -> Unit) {
-    LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(chips) { chip ->
             Chip(chip.title, selected = chip.title == selected?.title, focusKey = "chip/${chip.title}") { onSelect(chip) }
         }
@@ -157,7 +157,7 @@ private fun PageLinks(links: List<BrowseLink>) {
 @Composable
 private fun MoodRow(moods: List<BrowseLink>) = Column {
     Heading("Moods and genres", Modifier.padding(start = 28.dp))
-    LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         itemsIndexed(moods) { index, mood -> MoodTile(mood, "mood/$index", Modifier.width(180.dp)) }
     }
 }

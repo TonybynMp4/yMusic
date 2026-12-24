@@ -277,6 +277,20 @@ class RemoteNavigationTest {
         assertTrue(store.session.value != null)
     }
 
+    @Test
+    fun `Right on the last card of a short row stays there`() {
+        waitFocus(hasText("Song 1"))
+        runBlocking { store.save(YouTubeSession("SAPISID=x", accountName = "Ada")) }
+        waitFocus(hasText("Song 1"))
+        press(BACK, DOWN, DOWN, DOWN, SELECT)
+        waitFocus(hasText("Resume", substring = true))
+        press(DOWN, LEFT, LEFT, DOWN)
+        val mine = hasContentDescription("Mine", substring = true)
+        waitFocus(mine)
+        press(RIGHT)
+        waitFocus(mine)
+    }
+
     private companion object {
         const val UP = KeyEvent.KEYCODE_DPAD_UP
         const val DOWN = KeyEvent.KEYCODE_DPAD_DOWN

@@ -95,7 +95,7 @@ fun SearchScreen() {
                 else if (results != null) focus.wanted = "filter/all"
             }
             if (suggestions.isNotEmpty()) {
-                LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(suggestions) { index, suggestion ->
                         Chip(suggestion, selected = false, focusKey = "suggestion/$index") {
                             // The chip disappears with this press, so the field takes focus first.
@@ -106,7 +106,7 @@ fun SearchScreen() {
                 }
             }
             if (results != null) {
-                LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Chip("All", selected = filter == null, focusKey = "filter/all") { model.setFilter(null) } }
                     items(SearchFilter.entries) {
                         Chip(it.label(), selected = filter == it, focusKey = "filter/$it") { model.setFilter(it) }

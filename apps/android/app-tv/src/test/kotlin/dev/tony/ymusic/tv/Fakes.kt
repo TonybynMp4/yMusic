@@ -92,6 +92,7 @@ object InnerTubeFixtures {
         }}]}"""
         "FEmusic_home" in body -> """{"chips":[${chip("Relax")},${chip("Focus")}],"contents":[${shelf("Quick picks", songs)},
             ${shelf("Albums for you", cards("Album "))},${shelf("New releases", cards("Release "))}]}"""
+        "FEmusic_liked_playlists" in body -> """{"items":[${card("VLPLmine", "Mine")}]}"""
         "FEmusic_liked_albums" in body -> """{"items":[${cards("Saved ").joinToString(",")}]}"""
         "MPREb_" in body -> """{"musicResponsiveHeaderRenderer":{"title":${runs("Geogaddi")},
             "subtitle":${runs("Album • 2002")},"straplineTextOne":${runs("Boards of Canada", "UCboc")}},

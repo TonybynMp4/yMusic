@@ -606,6 +606,7 @@ private fun QueueDrawer(queue: QueueState, onClose: () -> Unit) {
         }
         if (chips.isNotEmpty()) {
             LazyRow(
+                Modifier.stopAtEnd(),
                 contentPadding = PaddingValues(start = 20.dp, end = Overscan.Horizontal, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {

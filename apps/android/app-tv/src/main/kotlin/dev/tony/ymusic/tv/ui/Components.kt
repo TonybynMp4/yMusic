@@ -234,7 +234,7 @@ fun CardRow(
     val navigator = LocalNavigator.current
     Column(modifier) {
         if (!title.isNullOrEmpty()) Heading(title, Modifier.padding(start = 28.dp, end = Overscan.Horizontal))
-        LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             itemsIndexed(cards) { index, card -> MediaCard(card, "$keyPrefix/$index") }
             // At the end, where the viewer is once the shelf has run out.
             if (more != null) {
@@ -262,7 +262,7 @@ fun VideoRow(title: String, tracks: List<Track>, keyPrefix: String, modifier: Mo
     val play = rememberPlaySong()
     Column(modifier) {
         if (title.isNotEmpty()) Heading(title, Modifier.padding(start = 28.dp, end = Overscan.Horizontal))
-        LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             itemsIndexed(tracks) { index, track ->
                 var menuOpen by remember { mutableStateOf(false) }
                 Column(Modifier.width(VideoCardWidth).onMenuKeyOrHold { menuOpen = true }) {
@@ -312,7 +312,7 @@ fun QuickPicks(title: String, tracks: List<Track>, keyPrefix: String, modifier: 
     Column(modifier) {
         if (title.isNotEmpty()) Heading(title, Modifier.padding(start = 28.dp, end = Overscan.Horizontal))
         CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
-            LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            LazyRow(Modifier.stopAtEnd(), contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 itemsIndexed(tracks.chunked(3)) { column, songs ->
                     Column(Modifier.width(SongColumnWidth), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         songs.forEachIndexed { row, track ->

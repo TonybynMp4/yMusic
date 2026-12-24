@@ -18,8 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
@@ -133,6 +136,14 @@ fun FocusPane(
         }
     }
 }
+
+/** Right on a row's last item does nothing. Otherwise focus jumps to whatever is further right in another row. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.stopAtEnd(): Modifier = this
+    .focusProperties {
+        exit = { if (it == FocusDirection.Right) FocusRequester.Cancel else FocusRequester.Default }
+    }
+    .focusGroup()
 
 /** Names a focusable so its screen can return focus to it. Keys must be unique per screen. */
 @Composable

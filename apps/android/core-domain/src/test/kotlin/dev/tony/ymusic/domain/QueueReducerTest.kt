@@ -37,6 +37,17 @@ class QueueReducerTest {
     }
 
     @Test
+    fun addShuffledMixesIntoWhatIsStillToCome() {
+        val initial = QueueReducer.replace((1..5).map { track("$it") }, shuffle = true, random = Random(1))
+        val playing = QueueReducer.advance(initial)
+        val updated = QueueReducer.addShuffled(playing, (6..30).map { track("$it") }, Random(2))
+        assertEquals(playing.order.take(2), updated.order.take(2))
+        assertEquals(playing.current, updated.current)
+        assertEquals((0 until 30).toList(), updated.order.sorted())
+        assertFalse(updated.order.subList(2, 5).all { it < 5 })
+    }
+
+    @Test
     fun toggleShuffleKeepsCurrentTrackFirstAndRestoresOrder() {
         val tracks = listOf(track("1"), track("2"), track("3"), track("4"))
         val initial = QueueReducer.replace(tracks, startIndex = 2)

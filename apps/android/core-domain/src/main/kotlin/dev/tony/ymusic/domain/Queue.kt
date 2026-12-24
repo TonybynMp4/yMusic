@@ -107,6 +107,14 @@ object QueueReducer {
         )
     }
 
+    /** Adds [tracks] and shuffles them in with everything still to come. */
+    fun addShuffled(state: QueueState, tracks: List<Track>, random: Random = Random.Default): QueueState {
+        val added = addToQueue(state, tracks)
+        if (state.isEmpty) return added
+        val played = added.order.take(state.cursor + 1)
+        return added.copy(order = played + added.order.drop(played.size).shuffled(random))
+    }
+
     fun jumpTo(state: QueueState, orderIndex: Int): QueueState {
         if (orderIndex !in state.order.indices) return state
         return state.copy(cursor = orderIndex)

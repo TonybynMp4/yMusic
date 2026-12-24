@@ -126,6 +126,27 @@ class PlaybackController(
         controller.addMediaItems(playable.map(TrackMediaMapper::toMediaItem))
     }
 
+    /** Adds [tracks] to a shuffled queue, mixed in with the songs still to come. */
+    fun addShuffled(tracks: List<Track>) {
+        val playable = tracks.filter { it.isPlayable }
+        val current = _state.value.queue
+        if (playable.isEmpty()) return
+        if (current.isEmpty) {
+            playTracks(playable, shuffle = true)
+            return
+        }
+        val updated = QueueReducer.addShuffled(current, playable)
+        playable.forEach { tracksById[it.id.value] = it }
+        _state.update { it.copy(queue = updated) }
+        val controller = mediaController ?: return
+        val upcoming = updated.orderedTracks.drop(updated.cursor + 1)
+        controller.replaceMediaItems(
+            updated.cursor + 1,
+            controller.mediaItemCount,
+            upcoming.map(TrackMediaMapper::toMediaItem),
+        )
+    }
+
     fun jumpTo(index: Int) {
         val controller = mediaController ?: return
         if (index !in 0 until controller.mediaItemCount) return

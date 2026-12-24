@@ -150,6 +150,13 @@ data class PlaylistPage(
     val continuation: String? = null,
 )
 
+/** The songs after a playlist's first page. A null [continuation] means these are the last. */
+@Serializable
+data class PlaylistChunk(
+    val tracks: List<Track>,
+    val continuation: String? = null,
+)
+
 @Serializable
 data class ArtistMix(
     val playlistId: String,

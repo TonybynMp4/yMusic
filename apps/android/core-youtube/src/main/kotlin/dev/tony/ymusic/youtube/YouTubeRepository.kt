@@ -9,6 +9,7 @@ import dev.tony.ymusic.domain.BrowseCard
 import dev.tony.ymusic.domain.BrowseCardKind
 import dev.tony.ymusic.domain.CardShelf
 import dev.tony.ymusic.domain.HomePage
+import dev.tony.ymusic.domain.PlaylistChunk
 import dev.tony.ymusic.domain.PlaylistPage
 import dev.tony.ymusic.domain.Rating
 import dev.tony.ymusic.domain.SearchFilter
@@ -146,6 +147,18 @@ class YouTubeRepository(
         return InnerTubeParsers.parsePlaylist(normalized, root)
     }
 
+    /** The songs after those of [playlist], or after an earlier chunk, by its continuation. */
+    suspend fun playlistMore(continuation: String): PlaylistChunk {
+        val root = client.post(
+            endpoint = "browse",
+            profile = InnerTubeProfile.WEB_REMIX,
+            body = mapOf("continuation" to JsonPrimitive(continuation)),
+            session = session,
+            checkSessionExpiry = true,
+        )
+        return InnerTubeParsers.parsePlaylistMore(root)
+    }
+
     suspend fun artist(browseId: String): ArtistPage {
         val root = client.post(
             endpoint = "browse",
@@ -220,6 +233,18 @@ class YouTubeRepository(
             checkSessionExpiry = true,
         )
         return InnerTubeParsers.parseServerQueue(root)
+    }
+
+    /** The account's rating of a song, or null when signed out or YouTube does not say. */
+    suspend fun rating(videoId: String): Rating? {
+        val currentSession = session?.takeIf { it.hasAuthCookies() } ?: return null
+        val root = client.post(
+            endpoint = "next",
+            profile = InnerTubeProfile.WEB_REMIX,
+            body = mapOf("videoId" to JsonPrimitive(videoId)),
+            session = currentSession,
+        )
+        return InnerTubeParsers.parseRating(root)
     }
 
     suspend fun rateTrack(videoId: String, rating: Rating) {
@@ -300,6 +325,13 @@ object InnerTubeParsers {
                     parseResponsiveTrack(it)
                 }
             }
+            // An artist's songs leave the artist out, as the card already names them.
+            val namedTracks = if (browseId?.startsWith("UC") == true) {
+                val artist = listOf(Artist(name = title, channelId = browseId))
+                subTracks.map { if (it.artists.isEmpty()) it.copy(artists = artist) else it }
+            } else {
+                subTracks
+            }
             if (videoId != null) {
                 top = SearchTopResult(
                     item = SearchTopItem.TrackItem(
@@ -310,7 +342,7 @@ object InnerTubeParsers {
                             thumbnails = thumbs,
                         ),
                     ),
-                    tracks = subTracks,
+                    tracks = namedTracks,
                 )
             } else if (browseId != null) {
                 top = SearchTopResult(
@@ -323,7 +355,7 @@ object InnerTubeParsers {
                             thumbnails = thumbs,
                         ),
                     ),
-                    tracks = subTracks,
+                    tracks = namedTracks,
                 )
             }
         }
@@ -411,7 +443,9 @@ object InnerTubeParsers {
         val subtitle = runsText(header?.get("subtitle"))
         val secondSubtitle = runsText(header?.get("secondSubtitle"))
         val thumbnails = parseThumbnails(header?.get("thumbnail"))
-        val tracks = findAllObjects(root, "musicResponsiveListItemRenderer")
+        // The page can also hold suggested songs, with a continuation of their own.
+        val shelf = findAllObjects(root, "musicPlaylistShelfRenderer").firstOrNull()
+        val tracks = findAllObjects(shelf ?: root, "musicResponsiveListItemRenderer")
             .mapNotNull { parseResponsiveTrack(it) }
         return PlaylistPage(
             id = browseId,
@@ -420,8 +454,27 @@ object InnerTubeParsers {
             thumbnails = thumbnails,
             tracks = tracks,
             length = secondSubtitle,
-            continuation = findFirstString(root, "continuation"),
+            continuation = shelf?.let(::nextRowsToken),
         )
+    }
+
+    fun parsePlaylistMore(root: JsonObject): PlaylistChunk = PlaylistChunk(
+        tracks = findAllObjects(root, "musicResponsiveListItemRenderer").mapNotNull { parseResponsiveTrack(it) },
+        continuation = nextRowsToken(root),
+    )
+
+    private fun nextRowsToken(rows: JsonObject): String? =
+        findAllObjects(rows, "continuationItemRenderer").firstOrNull()?.let { findFirstString(it, "token") }
+
+    /** Signed in, the like button is a view model in the video action bar. Signed out, it is a renderer. */
+    fun parseRating(root: JsonObject): Rating? {
+        val overlay = root["playerOverlays"] ?: return null
+        return when (findFirstString(overlay, "likeStatus")) {
+            "LIKE" -> Rating.LIKE
+            "DISLIKE" -> Rating.DISLIKE
+            "INDIFFERENT" -> Rating.INDIFFERENT
+            else -> null
+        }
     }
 
     fun parseArtist(browseId: String, root: JsonObject): ArtistPage {
@@ -552,9 +605,11 @@ object InnerTubeParsers {
 
         var album = fallbackAlbum
         var albumId = fallbackAlbumId
-        val secondRuns = secondCol?.jsonObject?.get("runs") as? JsonArray
-        if (secondRuns != null) {
-            for (run in secondRuns) {
+        // Search names the album next to the artist, playlists in a column of its own.
+        for (column in columns.drop(1)) {
+            val runs = column.jsonObject["musicResponsiveListItemFlexColumnRenderer"]
+                ?.jsonObject?.get("text")?.jsonObject?.get("runs") as? JsonArray
+            for (run in runs.orEmpty()) {
                 val rObj = run.jsonObject
                 val bid = rObj["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")
                     ?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull

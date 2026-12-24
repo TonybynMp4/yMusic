@@ -64,15 +64,16 @@ class ScreenFocus {
         if (!hasFocus) group.tryRequest()
     }
 
-    internal suspend fun claim(defaultKey: String) {
+    /** False when neither key is on the screen. */
+    internal suspend fun claim(defaultKey: String): Boolean {
         for (key in listOfNotNull(lastKey, defaultKey).distinct()) {
             wanted = key
             var frames = 0
             while (wanted != null && frames++ < CLAIM_FRAMES) withFrameNanos { }
-            if (wanted == null) return
+            if (wanted == null) return true
         }
         wanted = null
-        group.tryRequest()
+        return false
     }
 
     private companion object {
@@ -114,8 +115,13 @@ fun FocusPane(
         entered = true
         shell.keepOnRail = false
         if (ready) {
-            if (!stayOnRail) focus.claim(defaultKey)
+            val claimed = stayOnRail || focus.claim(defaultKey)
             focus.settled = true
+            if (!claimed) {
+                // Once the anchor is gone, or it would take the focus again and lose it.
+                withFrameNanos { }
+                focus.group.tryRequest()
+            }
         } else {
             focus.settled = false
             withFrameNanos { }

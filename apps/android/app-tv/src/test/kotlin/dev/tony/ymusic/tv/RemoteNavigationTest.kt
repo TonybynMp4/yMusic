@@ -291,6 +291,19 @@ class RemoteNavigationTest {
         waitFocus(mine)
     }
 
+    @Test
+    fun `an empty page gives focus to its button`() {
+        waitFocus(hasText("Song 1"))
+        runBlocking { store.save(YouTubeSession("SAPISID=x", accountName = "Ada")) }
+        waitFocus(hasText("Song 1"))
+        press(BACK, DOWN, DOWN, DOWN, SELECT)
+        waitFocus(hasText("Resume", substring = true))
+        press(DOWN)
+        waitFocus(hasText("History"))
+        press(SELECT)
+        waitFocus(hasText("Try again"))
+    }
+
     private companion object {
         const val UP = KeyEvent.KEYCODE_DPAD_UP
         const val DOWN = KeyEvent.KEYCODE_DPAD_DOWN

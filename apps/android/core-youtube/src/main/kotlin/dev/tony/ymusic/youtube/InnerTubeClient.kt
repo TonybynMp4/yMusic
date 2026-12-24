@@ -79,7 +79,7 @@ enum class InnerTubeProfile(
     TV_SIMPLY(
         clientName = "TVHTML5_SIMPLY",
         clientVersion = "1.0",
-        clientIdHeader = "75",
+        clientIdHeader = "74",
         baseUrl = "https://www.youtube.com/youtubei/v1",
         userAgent = "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.5359.125 TV Safari/537.36",
         origin = "https://www.youtube.com",

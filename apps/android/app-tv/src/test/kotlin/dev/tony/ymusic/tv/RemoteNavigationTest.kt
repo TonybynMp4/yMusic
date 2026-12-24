@@ -87,6 +87,17 @@ class RemoteNavigationTest {
     }
 
     @Test
+    fun `Left from the content reaches the rail at the current tab`() {
+        waitFocus(hasText("Song 1"))
+        press(DOWN, DOWN)
+        waitFocus(hasText("Song 3"))
+        press(LEFT)
+        waitFocus(hasText("Home"))
+        press(DOWN)
+        waitFocus(hasText("Search"))
+    }
+
+    @Test
     fun `closing an album returns to the card that opened it`() {
         waitFocus(hasText("Song 1"))
         press(DOWN, DOWN, DOWN, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT, RIGHT)
@@ -221,6 +232,7 @@ class RemoteNavigationTest {
         const val UP = KeyEvent.KEYCODE_DPAD_UP
         const val DOWN = KeyEvent.KEYCODE_DPAD_DOWN
         const val RIGHT = KeyEvent.KEYCODE_DPAD_RIGHT
+        const val LEFT = KeyEvent.KEYCODE_DPAD_LEFT
         const val SELECT = KeyEvent.KEYCODE_DPAD_CENTER
         const val BACK = KeyEvent.KEYCODE_BACK
     }

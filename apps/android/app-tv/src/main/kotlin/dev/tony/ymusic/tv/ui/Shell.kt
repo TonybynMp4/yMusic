@@ -6,6 +6,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,8 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -187,6 +191,7 @@ private fun MainPane(openPlayer: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun NavigationDrawerScope.Rail(
     selected: Tab,
@@ -202,6 +207,9 @@ private fun NavigationDrawerScope.Rail(
             .background(YMusicColors.SurfaceQuiet)
             .padding(horizontal = 12.dp, vertical = Overscan.Vertical)
             .onFocusChanged { shell.railHasFocus = it.hasFocus }
+            // Always enter at the current tab rather than at whatever is level with the content.
+            .focusProperties { enter = { if (shell.railHasFocus) FocusRequester.Default else shell.rail } }
+            .focusGroup()
             .onPreviewKeyEvent {
                 // Spatial search would pick whatever is level with the rail item.
                 if (it.key != towardsContent) return@onPreviewKeyEvent false

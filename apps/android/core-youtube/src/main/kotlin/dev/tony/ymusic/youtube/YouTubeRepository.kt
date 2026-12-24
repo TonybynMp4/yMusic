@@ -137,7 +137,7 @@ class YouTubeRepository(
 
     suspend fun playlist(browseId: String): PlaylistPage {
         val currentSession = session
-        val normalized = if (browseId.startsWith("VL") || browseId == "LM") browseId else "VL$browseId"
+        val normalized = if (browseId.startsWith("VL")) browseId else "VL$browseId"
         val root = client.post(
             endpoint = "browse",
             profile = InnerTubeProfile.WEB_REMIX,

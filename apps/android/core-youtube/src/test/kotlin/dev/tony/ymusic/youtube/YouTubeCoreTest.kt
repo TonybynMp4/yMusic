@@ -164,4 +164,28 @@ class YouTubeCoreTest {
         assertEquals(listOf("Page 3"), page3.shelves.map { it.title })
         assertEquals(listOf<String?>(null, "v-home-1", "v-home-1"), receivedVisitors)
     }
+
+    @Test
+    fun playlistPrefixesLikedMusicIdWithVl() = runTest {
+        val sentBodies = mutableListOf<String>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val buf = okio.Buffer()
+            req.body?.writeTo(buf)
+            sentBodies += buf.readUtf8()
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("{}".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+
+        val repo = YouTubeRepository(InnerTubeClient(http)) { null }
+        assertEquals("VLLM", repo.playlist("LM").id)
+        assertEquals("VLLM", repo.playlist("VLLM").id)
+        assertTrue(sentBodies[0].contains(""""browseId":"VLLM""""))
+        assertTrue(sentBodies[1].contains(""""browseId":"VLLM""""))
+    }
 }

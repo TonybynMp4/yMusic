@@ -486,7 +486,7 @@ object InnerTubeParsers {
         continuation = nextRowsToken(root),
     )
 
-    private fun nextRowsToken(rows: JsonObject): String? =
+    internal fun nextRowsToken(rows: JsonObject): String? =
         findAllObjects(rows, "continuationItemRenderer").firstOrNull()?.let { findFirstString(it, "token") }
 
     /** Signed in, the like button is a view model in the video action bar. Signed out, it is a renderer. */
@@ -666,7 +666,7 @@ object InnerTubeParsers {
         )
     }
 
-    private fun parseResponsiveTrack(
+    internal fun parseResponsiveTrack(
         obj: JsonObject,
         fallbackAlbum: String? = null,
         fallbackAlbumId: String? = null,
@@ -749,7 +749,7 @@ object InnerTubeParsers {
         }
     }
 
-    private fun parseResponsiveCard(obj: JsonObject, filter: SearchFilter): BrowseCard? {
+    internal fun parseResponsiveCard(obj: JsonObject, filter: SearchFilter): BrowseCard? {
         val browseId = obj["navigationEndpoint"]?.jsonObject?.get("browseEndpoint")
             ?.jsonObject?.get("browseId")?.jsonPrimitive?.contentOrNull
             ?: return null
@@ -776,7 +776,7 @@ object InnerTubeParsers {
         )
     }
 
-    private fun parseTwoRowItem(
+    internal fun parseTwoRowItem(
         obj: JsonObject,
         defaultKind: BrowseCardKind? = null,
     ): BrowseCard? {
@@ -795,7 +795,7 @@ object InnerTubeParsers {
         )
     }
 
-    private fun parseTwoRowTrack(obj: JsonObject): Track? {
+    internal fun parseTwoRowTrack(obj: JsonObject): Track? {
         val videoId = obj["navigationEndpoint"]?.jsonObject?.get("watchEndpoint")
             ?.jsonObject?.get("videoId")?.jsonPrimitive?.contentOrNull
             ?: return null
@@ -812,7 +812,7 @@ object InnerTubeParsers {
         )
     }
 
-    private fun cardKindFromBrowseId(browseId: String): BrowseCardKind = when {
+    internal fun cardKindFromBrowseId(browseId: String): BrowseCardKind = when {
         browseId.startsWith("MPREb_") -> BrowseCardKind.ALBUM
         browseId.startsWith("UC") -> BrowseCardKind.ARTIST
         else -> BrowseCardKind.PLAYLIST
@@ -856,7 +856,7 @@ object InnerTubeParsers {
         return seconds * 1000L
     }
 
-    private fun parseThumbnails(element: JsonElement?): List<Thumbnail> {
+    internal fun parseThumbnails(element: JsonElement?): List<Thumbnail> {
         if (element == null) return emptyList()
         val thumbArrays = findAllArrays(element, "thumbnails")
         val list = thumbArrays.firstOrNull() ?: return emptyList()
@@ -869,7 +869,7 @@ object InnerTubeParsers {
         }
     }
 
-    private fun runsText(element: JsonElement?): String? {
+    internal fun runsText(element: JsonElement?): String? {
         val obj = element as? JsonObject ?: return null
         obj["simpleText"]?.jsonPrimitive?.contentOrNull?.let { return it }
         val runs = obj["runs"] as? JsonArray ?: return null
@@ -878,7 +878,7 @@ object InnerTubeParsers {
         return joined.takeIf { it.isNotEmpty() }
     }
 
-    private fun findAllObjects(root: JsonElement, key: String): List<JsonObject> {
+    internal fun findAllObjects(root: JsonElement, key: String): List<JsonObject> {
         val results = mutableListOf<JsonObject>()
         fun walk(el: JsonElement) {
             when (el) {
@@ -894,7 +894,7 @@ object InnerTubeParsers {
         return results
     }
 
-    private fun findAllArrays(root: JsonElement, key: String): List<JsonArray> {
+    internal fun findAllArrays(root: JsonElement, key: String): List<JsonArray> {
         val results = mutableListOf<JsonArray>()
         fun walk(el: JsonElement) {
             when (el) {
@@ -910,7 +910,7 @@ object InnerTubeParsers {
         return results
     }
 
-    private fun findFirstString(root: JsonElement, key: String): String? {
+    internal fun findFirstString(root: JsonElement, key: String): String? {
         when (root) {
             is JsonObject -> {
                 root[key]?.let {

@@ -48,6 +48,16 @@ enum class InnerTubeProfile(
         origin = "https://music.youtube.com",
         supportsCookies = true,
     ),
+    // The only client that gets lyrics with their timings.
+    ANDROID_MUSIC(
+        clientName = "ANDROID_MUSIC",
+        clientVersion = "7.21.50",
+        clientIdHeader = "21",
+        baseUrl = "https://music.youtube.com/youtubei/v1",
+        userAgent = "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 11) gzip",
+        origin = null,
+        supportsCookies = false,
+    ),
     // YouTube refuses outdated versions of this client as a bot. Keep these in step with
     // youtubei.js, which the desktop app uses.
     VISIONOS(

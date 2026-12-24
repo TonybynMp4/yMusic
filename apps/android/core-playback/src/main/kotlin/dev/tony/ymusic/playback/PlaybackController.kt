@@ -181,16 +181,34 @@ class PlaybackController(
     fun toggleShuffle() {
         val updated = QueueReducer.toggleShuffle(_state.value.queue)
         _state.update { it.copy(queue = updated) }
+        reloadItems(updated, resumePlayback = mediaController?.playWhenReady ?: false)
+    }
+
+    /**
+     * Re-opens the current queue's streams at the same position. Needed after a playback
+     * error (which leaves the player idle) and after changing audio quality so two formats
+     * are not mixed within one song.
+     */
+    fun reload(resumePlayback: Boolean = mediaController?.playWhenReady ?: false) {
+        val queue = _state.value.queue
+        if (queue.isEmpty) return
+        _state.update { it.copy(errorMessage = null) }
+        reloadItems(queue, resumePlayback = resumePlayback)
+    }
+
+    /** Alias for [reload] keeping the current play/pause state. */
+    fun reloadStreams() = reload()
+
+    private fun reloadItems(queue: QueueState, resumePlayback: Boolean) {
         val controller = mediaController ?: return
-        val currentPos = controller.currentPosition
-        val wasPlaying = controller.playWhenReady
+        val currentPos = controller.currentPosition.coerceAtLeast(0L)
         controller.setMediaItems(
-            updated.orderedTracks.map(TrackMediaMapper::toMediaItem),
-            updated.cursor.coerceAtLeast(0),
+            queue.orderedTracks.map(TrackMediaMapper::toMediaItem),
+            queue.cursor.coerceAtLeast(0),
             currentPos,
         )
         controller.prepare()
-        controller.playWhenReady = wasPlaying
+        controller.playWhenReady = resumePlayback
     }
 
     fun cycleRepeat() {

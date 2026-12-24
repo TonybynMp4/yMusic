@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -48,6 +49,42 @@ class StreamLeaseCache {
     fun clear() {
         entries.clear()
     }
+}
+
+private const val MAX_REFUSED_RETRIES = 3
+
+/** Runs [open] again after each refusal, up to [MAX_REFUSED_RETRIES] times, calling [onRefused] in between. */
+internal fun <T> retryRefused(isRefused: (IOException) -> Boolean, onRefused: () -> Unit, open: () -> T): T {
+    repeat(MAX_REFUSED_RETRIES) {
+        try {
+            return open()
+        } catch (e: IOException) {
+            if (!isRefused(e)) throw e
+            onRefused()
+        }
+    }
+    return open()
+}
+
+/**
+ * Occasionally YouTube issues stream URLs that answer every request with HTTP 403.
+ * Dropping the cached lease and anonymous visitor id before retrying recovers playback.
+ */
+@OptIn(UnstableApi::class)
+private class RefusedStreamRetry(
+    private val upstream: DataSource,
+    private val onRefused: (Uri) -> Unit,
+) : DataSource by upstream {
+    override fun open(dataSpec: DataSpec): Long = retryRefused(
+        isRefused = { it is HttpDataSource.InvalidResponseCodeException && it.responseCode == 403 },
+        onRefused = {
+            upstream.close()
+            onRefused(dataSpec.uri)
+        },
+    ) { upstream.open(dataSpec) }
+
+    // Kotlin does not delegate Java default methods.
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 }
 
 /**
@@ -95,7 +132,14 @@ class YMusicDataSourceGraph(
 
     val dataSourceFactory: DataSource.Factory = CacheDataSource.Factory()
         .setCache(simpleCache)
-        .setUpstreamDataSourceFactory(resolvingUpstreamFactory)
+        // Each audio quality is a distinct file, so cached bytes must not mix across qualities.
+        .setCacheKeyFactory { spec -> "${spec.key ?: spec.uri}#${qualityProvider().name}" }
+        .setUpstreamDataSourceFactory {
+            RefusedStreamRetry(resolvingUpstreamFactory.createDataSource()) { uri ->
+                TrackMediaMapper.videoIdFromUri(uri)?.let(leaseCache::invalidate)
+                runBlocking { streamResolver.forgetVisitor() }
+            }
+        }
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
     private fun resolveFresh(videoId: String, quality: AudioQuality): StreamLease {

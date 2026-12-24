@@ -265,6 +265,7 @@ class PlaybackController(
                 isPlaying = false,
                 positionMs = 0L,
                 durationMs = 0L,
+                bufferedMs = 0L,
                 errorMessage = null,
             )
         }
@@ -295,6 +296,8 @@ class PlaybackController(
                         )
                     }
                 }
+                // Loading goes on while paused.
+                _state.update { it.copy(bufferedMs = controller.bufferedPosition.coerceAtLeast(0L)) }
                 delay(500L)
             }
         }
@@ -351,6 +354,7 @@ class PlaybackController(
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = player.duration.coerceAtLeast(0L),
+                bufferedMs = player.bufferedPosition.coerceAtLeast(0L),
                 videoAspect = player.videoSize
                     .takeIf { size -> size.width > 0 && size.height > 0 }
                     ?.let { size -> size.width * size.pixelWidthHeightRatio / size.height },

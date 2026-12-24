@@ -18,6 +18,8 @@ data class PlaybackState(
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    /** How far into the song is loaded. */
+    val bufferedMs: Long = 0L,
     val activeLease: StreamLease? = null,
     val errorMessage: String? = null,
     /** Width over height of the picture on screen, or null while there is none. */

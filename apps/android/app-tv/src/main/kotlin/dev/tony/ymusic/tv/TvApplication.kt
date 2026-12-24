@@ -91,6 +91,7 @@ open class TvApplication : Application(), PlaybackHostProvider {
             watchPages,
             playbackController,
             options,
+            libraryChanges,
         ) { currentSession()?.hasAuthCookies() == true }
     }
 

@@ -60,6 +60,7 @@ class PlayerActions(
     private val watchPages: WatchPages,
     private val controller: PlaybackController,
     private val options: StateFlow<PlayerOptions>,
+    private val libraryChanges: MutableStateFlow<Int>,
     private val isSignedIn: () -> Boolean,
 ) {
     private val _messages = MutableSharedFlow<String>(
@@ -334,7 +335,10 @@ class PlayerActions(
         val videoId = track.id.videoId ?: return
         scope.launch {
             attempt { extras.addToPlaylist(playlist.id, videoId) }.fold(
-                onSuccess = { say("Added to ${playlist.title}") },
+                onSuccess = {
+                    say("Added to ${playlist.title}")
+                    libraryChanges.update { it + 1 }
+                },
                 onFailure = { say("Couldn't add to ${playlist.title}") },
             )
         }

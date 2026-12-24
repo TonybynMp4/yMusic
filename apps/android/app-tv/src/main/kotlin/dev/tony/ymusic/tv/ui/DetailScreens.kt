@@ -70,7 +70,8 @@ fun PlaylistScreen(id: String) {
                 tracks = playlist.tracks,
                 playlistId = playlist.id.removePrefix("VL"),
                 numbered = false,
-                kept = playlist.saved,
+                // YouTube sends a save button for Liked Music too, but it is always in the library.
+                kept = playlist.saved.takeIf { playlist.id.removePrefix("VL") != "LM" },
                 continuation = playlist.continuation,
             )
         }

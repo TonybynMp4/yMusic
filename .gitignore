@@ -8,3 +8,8 @@ target/
 .env.*
 !.env.example
 apps/desktop/src-tauri/gen/
+apps/android/.gradle/
+apps/android/.idea/
+apps/android/local.properties
+apps/android/**/build/
+

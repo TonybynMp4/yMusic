@@ -131,10 +131,11 @@ class YMusicDataSourceGraph(
         },
     )
 
-    val dataSourceFactory: DataSource.Factory = cached { it }
+    // Bounded range chunks avoid YouTube's ~32 KB/s throttling on open-ended audio requests.
+    val dataSourceFactory: DataSource.Factory = cached(::ChunkedDataSource)
 
     /** The sound of a video. */
-    internal val videoSoundFactory: DataSource.Factory = cached(::ChunkedDataSource)
+    internal val videoSoundFactory: DataSource.Factory = dataSourceFactory
 
     private fun cached(wrap: (DataSource) -> DataSource) = CacheDataSource.Factory()
         .setCache(simpleCache)

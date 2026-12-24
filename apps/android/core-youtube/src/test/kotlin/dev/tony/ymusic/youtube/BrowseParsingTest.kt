@@ -31,7 +31,12 @@ class BrowseParsingTest {
             "VLx",
             json(
                 """{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Mix"}]},
-                    "buttons":[{"toggleButtonRenderer":{"isToggled":true}}]}},
+                    "buttons":[
+                        {"toggleButtonRenderer":{"isToggled":false,"defaultIcon":{"iconType":"MUSIC_SHUFFLE"},
+                            "defaultServiceEndpoint":{"commandExecutorCommand":{}}}},
+                        {"toggleButtonRenderer":{"isToggled":true,"defaultIcon":{"iconType":"BOOKMARK_BORDER"},
+                            "defaultServiceEndpoint":{"likeEndpoint":{"status":"LIKE","target":{"playlistId":"PLx"}}}}}
+                    ]}},
                     "sections":[
                     {"continuations":[{"nextContinuationData":{"continuation":"suggestions"}}]},
                     {"musicPlaylistShelfRenderer":{"contents":[$song,${more("rows")}]}},
@@ -151,7 +156,8 @@ class BrowseParsingTest {
             "MPREb_a",
             json(
                 """{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"LP"}]},
-                    "buttons":[{"toggleButtonRenderer":{"isToggled":false}}]}},
+                    "buttons":[{"toggleButtonRenderer":{"isToggled":false,"defaultIcon":{"iconType":"BOOKMARK_BORDER"},
+                        "defaultServiceEndpoint":{"likeEndpoint":{"status":"LIKE","target":{"playlistId":"OLAK5uy_a"}}}}}]}},
                     "contents":[
                         {"musicResponsiveListItemRenderer":{
                             "playlistItemData":{"videoId":"ok1"},
@@ -176,5 +182,28 @@ class BrowseParsingTest {
         assertFalse(page.tracks[1].isExplicit)
         assertEquals(Availability.UNAVAILABLE, page.tracks[1].availability)
         assertEquals(Availability.PREMIUM, page.tracks[2].availability)
+    }
+
+    @Test
+    fun `saved is null when header has only a shuffle toggle or a signed-out modal bookmark`() {
+        val ownPlaylist = InnerTubeParsers.parsePlaylist(
+            "VLmine",
+            json(
+                """{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"Mine"}]},
+                    "buttons":[{"toggleButtonRenderer":{"isToggled":false,"defaultIcon":{"iconType":"MUSIC_SHUFFLE"},
+                        "defaultServiceEndpoint":{"commandExecutorCommand":{}}}}]}}}""",
+            ),
+        )
+        assertNull(ownPlaylist.saved)
+
+        val signedOutAlbum = InnerTubeParsers.parseAlbum(
+            "MPREb_out",
+            json(
+                """{"header":{"musicResponsiveHeaderRenderer":{"title":{"runs":[{"text":"LP"}]},
+                    "buttons":[{"toggleButtonRenderer":{"isToggled":false,"defaultIcon":{"iconType":"BOOKMARK_BORDER"},
+                        "defaultNavigationEndpoint":{"modalEndpoint":{}}}}]}}}""",
+            ),
+        )
+        assertNull(signedOutAlbum.saved)
     }
 }

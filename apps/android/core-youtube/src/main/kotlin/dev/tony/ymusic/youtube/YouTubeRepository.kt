@@ -637,9 +637,23 @@ object InnerTubeParsers {
         val buttons = header["buttons"] as? JsonArray ?: return null
         for (button in buttons) {
             val toggle = (button as? JsonObject)?.get("toggleButtonRenderer") as? JsonObject ?: continue
+            if (!isLibrarySaveToggle(toggle)) continue
             toggle["isToggled"]?.jsonPrimitive?.booleanOrNull?.let { return it }
         }
         return null
+    }
+
+    /**
+     * Headers can carry other toggles before the bookmark (such as playlist shuffle).
+     * Signed-in library toggles carry a `likeEndpoint`; signed-out ones carry `modalEndpoint`.
+     */
+    private fun isLibrarySaveToggle(toggle: JsonObject): Boolean {
+        val hasLikeEndpoint = toggle["defaultServiceEndpoint"]?.let { it as? JsonObject }?.containsKey("likeEndpoint") == true ||
+            toggle["toggledServiceEndpoint"]?.let { it as? JsonObject }?.containsKey("likeEndpoint") == true
+        if (hasLikeEndpoint) return true
+        val icon = toggle["defaultIcon"]?.let { it as? JsonObject }?.get("iconType")?.jsonPrimitive?.contentOrNull
+        val isModalSignIn = toggle["defaultNavigationEndpoint"]?.let { it as? JsonObject }?.containsKey("modalEndpoint") == true
+        return !isModalSignIn && (icon == "BOOKMARK_BORDER" || icon == "LIBRARY_ADD")
     }
 
     fun parseAccountProfile(root: JsonObject): AccountProfile? {

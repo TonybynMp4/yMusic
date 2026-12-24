@@ -36,6 +36,8 @@ class TvPairingTest {
             cookieHeader = "SAPISID=secret; __Secure-1PSIDTS=ts1",
             pageId = "1234567890",
             isPremium = true,
+            // Pin timestamp so serialization within the same millisecond never flakes.
+            updatedAtMs = 1L,
         )
         val payload = PairingCrypto.encryptSession(session, offer)
         assertEquals(session, PairingCrypto.decryptSession(payload, offer))

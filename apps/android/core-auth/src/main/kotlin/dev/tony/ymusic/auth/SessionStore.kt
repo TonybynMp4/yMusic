@@ -162,7 +162,17 @@ class SessionRotationScheduler(
                 if (current != null && current.hasAuthCookies()) {
                     runCatching {
                         when (val result = rotator.rotate(current)) {
-                            is RotateResult.Rotated -> sessionStore.save(result.session)
+                            // Signing out or switching account during the request wins over the rotation.
+                            is RotateResult.Rotated -> sessionStore.update { latest ->
+                                if (latest.cookieHeader == current.cookieHeader) {
+                                    latest.copy(
+                                        cookieHeader = result.session.cookieHeader,
+                                        updatedAtMs = result.session.updatedAtMs,
+                                    )
+                                } else {
+                                    latest
+                                }
+                            }
                             RotateResult.TooSoon, RotateResult.Unchanged, is RotateResult.Failed -> Unit
                         }
                     }

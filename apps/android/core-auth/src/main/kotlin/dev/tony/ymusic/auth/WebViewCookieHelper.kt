@@ -96,8 +96,7 @@ object WebViewCookieHelper {
         val accountCookies = manager.getCookie("https://accounts.google.com")?.takeIf { it.isNotBlank() }
 
         val cfg = parseYtCfg(rawYtCfgJson)
-        val pageId = cfg?.delegatedSessionId?.takeIf { it.isNotBlank() }
-            ?: cfg?.dataSyncId?.substringBefore("||")?.takeIf { it.isNotBlank() && cfg.dataSyncId.contains("||") }
+        val pageId = pageIdFrom(cfg)
 
         val session = YouTubeSession(
             cookieHeader = cookieHeader,
@@ -109,6 +108,18 @@ object WebViewCookieHelper {
             updatedAtMs = System.currentTimeMillis(),
         )
         return session.takeIf { it.hasAuthCookies() }
+    }
+
+    /**
+     * `DATASYNC_ID` reads `<channel>||<user>` for a Brand Account and `<user>||` for a
+     * primary one. Only the first shape names a page: sending a primary account's own id
+     * as `X-Goog-PageId` gets its requests refused.
+     */
+    internal fun pageIdFrom(cfg: ExtractedYtCfg?): String? {
+        cfg?.delegatedSessionId?.takeIf { it.isNotBlank() }?.let { return it }
+        val parts = cfg?.dataSyncId?.split("||") ?: return null
+        if (parts.size < 2 || parts[0].isBlank() || parts[1].isBlank()) return null
+        return parts[0]
     }
 
     private fun parseYtCfg(raw: String?): ExtractedYtCfg? {

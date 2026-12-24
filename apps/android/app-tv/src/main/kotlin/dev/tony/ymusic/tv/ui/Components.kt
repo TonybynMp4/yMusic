@@ -8,7 +8,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +45,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -190,23 +196,44 @@ fun CardRow(title: String?, cards: List<BrowseCard>, keyPrefix: String, modifier
 }
 
 /** Songs as columns of three that scroll sideways, like YouTube Music's quick picks. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QuickPicks(title: String, tracks: List<Track>, keyPrefix: String, modifier: Modifier = Modifier) {
     val app = LocalApp.current
     val navigator = LocalNavigator.current
+    val density = LocalDensity.current
+    val scroll = remember(density) { SongColumnScroll(density) }
     Column(modifier) {
         Heading(title, Modifier.padding(start = 28.dp, end = Overscan.Horizontal))
-        LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            itemsIndexed(tracks.chunked(3)) { column, songs ->
-                Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    songs.forEachIndexed { row, track ->
-                        TrackRow(track, "$keyPrefix/${column * 3 + row}", compact = true) {
-                            if (app.playerActions.playWithRadio(track)) navigator.openPlayer()
+        CompositionLocalProvider(LocalBringIntoViewSpec provides scroll) {
+            LazyRow(contentPadding = RowPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                itemsIndexed(tracks.chunked(3)) { column, songs ->
+                    Column(Modifier.width(SongColumnWidth), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        songs.forEachIndexed { row, track ->
+                            TrackRow(track, "$keyPrefix/${column * 3 + row}", compact = true) {
+                                if (app.playerActions.playWithRadio(track)) navigator.openPlayer()
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private val SongColumnWidth = 360.dp
+private val MoreButtonSize = 40.dp
+
+/**
+ * Scrolls a column of songs to the start of its row, whether the song or the button at its end
+ * has focus. The default would bring only the button into place and push the artwork off screen.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class SongColumnScroll(private val density: Density) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = with(density) {
+        val isMoreButton = size <= MoreButtonSize.toPx() + 1f
+        val withinColumn = if (isMoreButton) (SongColumnWidth - MoreButtonSize).toPx() else 0f
+        offset - withinColumn - 28.dp.toPx()
     }
 }
 
@@ -239,7 +266,7 @@ fun TrackRow(
         ) {
             TrackRowContent(track, number, showDuration = !compact)
         }
-        IconButton(onClick = { menuOpen = true }, Modifier.size(40.dp).focusKey("$focusKey/more")) {
+        IconButton(onClick = { menuOpen = true }, Modifier.size(MoreButtonSize).focusKey("$focusKey/more")) {
             TvIcon(R.drawable.ic_dots_vertical, "More for ${track.title}", Modifier.size(20.dp))
         }
     }

@@ -189,7 +189,7 @@ private fun Player(state: PlaybackState, track: Track) {
                 TrackDetails(
                     state,
                     track,
-                    if (options.videoOn) VideoLine(lease, unavailable = track.id.value in videos && lease == null) else null,
+                    lease.takeIf { options.videoOn },
                     Modifier.weight(1f).alpha(if (showsVideo) controls else 1f),
                 )
                 if (lyrics) LyricsPanel(state, track, lease, overVideo = showsVideo, browsing = inLyrics)
@@ -201,6 +201,8 @@ private fun Player(state: PlaybackState, track: Track) {
                     track,
                     panel,
                     hasLyrics = !noLyrics,
+                    // Only known once the app has looked for one.
+                    hasVideo = lease != null || track.id.value !in videos,
                     onPanel = { wanted -> if (panel == wanted) closePanel() else chosenPanel = wanted },
                     onMore = { menuOpen = true },
                 )
@@ -294,10 +296,8 @@ private fun Scrim(modifier: Modifier) = Box(
     ),
 )
 
-private class VideoLine(val lease: VideoLease?, val unavailable: Boolean)
-
 @Composable
-private fun TrackDetails(state: PlaybackState, track: Track, video: VideoLine?, modifier: Modifier) {
+private fun TrackDetails(state: PlaybackState, track: Track, video: VideoLease?, modifier: Modifier) {
     val app = LocalApp.current
     val leases by app.playerActions.leases.collectAsStateWithLifecycle()
     val options by app.options.collectAsStateWithLifecycle()
@@ -319,7 +319,7 @@ private fun TrackDetails(state: PlaybackState, track: Track, video: VideoLine?, 
             )
         }
         track.album?.let { Secondary(it) }
-        val streamed = video?.lease?.videoId?.let(TrackId::forYouTube) ?: track.id
+        val streamed = video?.videoId?.let(TrackId::forYouTube) ?: track.id
         when {
             state.errorMessage != null -> Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -328,8 +328,7 @@ private fun TrackDetails(state: PlaybackState, track: Track, video: VideoLine?, 
                 TvIcon(R.drawable.ic_alert_triangle, null, Modifier.size(18.dp))
                 Text("Can't play this song. Press Play to try again.", style = MaterialTheme.typography.bodyMedium)
             }
-            video?.unavailable == true -> Secondary("No video for this song")
-            options.showStats -> leases[streamed]?.let { LeaseLine(it, video?.lease) }
+            options.showStats -> leases[streamed]?.let { LeaseLine(it, video) }
         }
     }
 }
@@ -418,6 +417,7 @@ private fun Controls(
     track: Track,
     panel: PlayerPanel,
     hasLyrics: Boolean,
+    hasVideo: Boolean,
     onPanel: (PlayerPanel) -> Unit,
     onMore: () -> Unit,
 ) {
@@ -477,9 +477,10 @@ private fun Controls(
         ) { actions.rate(track, Rating.DISLIKE) }
         PlayerButton(
             R.drawable.ic_movie,
-            if (options.videoOn) "Switch to song" else "Switch to video",
+            if (!hasVideo) "No video" else if (options.videoOn) "Switch to song" else "Switch to video",
             VIDEO_KEY,
             active = options.videoOn,
+            enabled = hasVideo,
         ) { app.setOptions(options.copy(videoOn = !options.videoOn)) }
         PlayerButton(
             R.drawable.ic_microphone_2,

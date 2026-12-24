@@ -2,6 +2,8 @@ package dev.tony.ymusic.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.view.SurfaceView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -37,6 +39,7 @@ class PlaybackController(
 
     private var mediaController: MediaController? = null
     private var positionJob: Job? = null
+    private var videoView: SurfaceView? = null
     private var tracksById = LinkedHashMap<String, Track>()
 
     init {
@@ -60,6 +63,7 @@ class PlaybackController(
 
             mediaController = controller
             controller.addListener(playerListener)
+            applyVideoView(controller)
             syncFromPlayer(controller)
             startPositionPolling(controller)
         }
@@ -232,6 +236,22 @@ class PlaybackController(
         controller.playWhenReady = resumePlayback
     }
 
+    /**
+     * Shows the current video in [view], or none with null, which also stops downloading the
+     * picture. The view must be gone from the controller before it is destroyed.
+     */
+    fun showVideoIn(view: SurfaceView?) {
+        videoView = view
+        mediaController?.let(::applyVideoView)
+    }
+
+    private fun applyVideoView(controller: MediaController) {
+        controller.trackSelectionParameters = controller.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, videoView == null)
+            .build()
+        controller.setVideoSurfaceView(videoView)
+    }
+
     fun cycleRepeat() {
         val updated = QueueReducer.cycleRepeat(_state.value.queue)
         _state.update { it.copy(queue = updated) }
@@ -331,6 +351,9 @@ class PlaybackController(
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = player.duration.coerceAtLeast(0L),
+                videoAspect = player.videoSize
+                    .takeIf { size -> size.width > 0 && size.height > 0 }
+                    ?.let { size -> size.width * size.pixelWidthHeightRatio / size.height },
             )
         }
     }

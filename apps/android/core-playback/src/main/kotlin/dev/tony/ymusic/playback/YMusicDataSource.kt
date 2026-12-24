@@ -16,6 +16,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import dev.tony.ymusic.domain.AudioQuality
 import dev.tony.ymusic.domain.StreamLease
 import dev.tony.ymusic.youtube.StreamResolver
+import dev.tony.ymusic.youtube.VideoLease
 import dev.tony.ymusic.youtube.WEB_USER_AGENT
 import dev.tony.ymusic.youtube.YouTubeSession
 import kotlinx.coroutines.runBlocking
@@ -130,17 +131,56 @@ class YMusicDataSourceGraph(
         },
     )
 
-    val dataSourceFactory: DataSource.Factory = CacheDataSource.Factory()
+    val dataSourceFactory: DataSource.Factory = cached { it }
+
+    /** The sound of a video. */
+    internal val videoSoundFactory: DataSource.Factory = cached(::ChunkedDataSource)
+
+    private fun cached(wrap: (DataSource) -> DataSource) = CacheDataSource.Factory()
         .setCache(simpleCache)
         // Each audio quality is a distinct file, so cached bytes must not mix across qualities.
         .setCacheKeyFactory { spec -> "${spec.key ?: spec.uri}#${qualityProvider().name}" }
         .setUpstreamDataSourceFactory {
-            RefusedStreamRetry(resolvingUpstreamFactory.createDataSource()) { uri ->
-                TrackMediaMapper.videoIdFromUri(uri)?.let(leaseCache::invalidate)
-                runBlocking { streamResolver.forgetVisitor() }
-            }
+            wrap(
+                RefusedStreamRetry(resolvingUpstreamFactory.createDataSource()) { uri ->
+                    TrackMediaMapper.videoIdFromUri(uri)?.let(leaseCache::invalidate)
+                    runBlocking { streamResolver.forgetVisitor() }
+                },
+            )
         }
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+    private data class VideoKey(val videoId: String, val maxHeight: Int)
+
+    private val videoLeases = ConcurrentHashMap<VideoKey, VideoLease>()
+    private val videoHeights = ConcurrentHashMap<String, Int>()
+
+    /** Remembers the height, so that the stream can be opened again after its URL expires. */
+    suspend fun videoLease(videoId: String, maxHeight: Int): VideoLease {
+        videoHeights[videoId] = maxHeight
+        val key = VideoKey(videoId, maxHeight)
+        videoLeases[key]?.takeIf { it.isUsable() }?.let { return it }
+        return streamResolver.resolveVideo(videoId, maxHeight).also { videoLeases[key] = it }
+    }
+
+    private fun videoLeaseBlocking(videoId: String): VideoLease = try {
+        runBlocking { videoLease(videoId, checkNotNull(videoHeights[videoId])) }
+    } catch (e: Exception) {
+        throw IOException("Failed to resolve video for $videoId: ${e.message}", e)
+    }
+
+    /** Pictures skip the disk cache: one video would push out dozens of songs. */
+    internal val videoSourceFactory: DataSource.Factory = DataSource.Factory {
+        val resolving = ResolvingDataSource(upstreamFactory.createDataSource()) { dataSpec ->
+            val videoId = videoStreamId(dataSpec.uri) ?: return@ResolvingDataSource dataSpec
+            dataSpec.withUri(Uri.parse(videoLeaseBlocking(videoId).url))
+        }
+        val retrying = RefusedStreamRetry(resolving) { uri ->
+            videoStreamId(uri)?.let { id -> videoLeases.keys.removeIf { it.videoId == id } }
+            runBlocking { streamResolver.forgetVisitor() }
+        }
+        ChunkedDataSource(retrying)
+    }
 
     private fun resolveFresh(videoId: String, quality: AudioQuality): StreamLease {
         return try {
@@ -160,6 +200,7 @@ class YMusicDataSourceGraph(
 
     fun invalidateLease(videoId: String) {
         leaseCache.invalidate(videoId)
+        videoLeases.keys.removeIf { it.videoId == videoId }
     }
 
     fun release() {

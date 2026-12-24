@@ -2,6 +2,7 @@ package dev.tony.ymusic.youtube
 
 import dev.tony.ymusic.domain.AudioCodec
 import dev.tony.ymusic.domain.AudioQuality
+import dev.tony.ymusic.domain.STREAM_LEASE_SAFETY_MARGIN_MS
 import dev.tony.ymusic.domain.StreamLease
 import dev.tony.ymusic.domain.TrackId
 import kotlinx.coroutines.sync.Mutex
@@ -33,6 +34,23 @@ class NotPlayableException(
 
     val isUnavailable: Boolean
         get() = status == "ERROR"
+}
+
+/** In order of preference. */
+enum class VideoCodec { H264, VP9, AV1 }
+
+/** A picture-only stream. The sound comes from a [StreamLease] of the same video. */
+data class VideoLease(
+    val videoId: String,
+    val url: String,
+    val height: Int,
+    val fps: Int,
+    val codec: VideoCodec,
+    val contentLength: Long?,
+    val expiresAtMs: Long?,
+) {
+    fun isUsable(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtMs == null || expiresAtMs - STREAM_LEASE_SAFETY_MARGIN_MS > nowMs
 }
 
 data class RawAudioFormat(
@@ -157,15 +175,45 @@ class StreamResolver(
         if (profile.supportsCookies || profile == InnerTubeProfile.TV_SIMPLY) {
             return resolveWithProfile(videoId, quality, profile, session)
         }
+        return withRenewedVisitor { visitor -> resolveWithProfile(videoId, quality, profile, session, visitor) }
+    }
+
+    private suspend fun <T> withRenewedVisitor(request: suspend (visitor: String?) -> T): T {
         val visitor = anonymousVisitorData(stale = null)
         return try {
-            resolveWithProfile(videoId, quality, profile, session, visitor)
+            request(visitor)
         } catch (e: NotPlayableException) {
             if (e.status != "LOGIN_REQUIRED") throw e
             val renewed = anonymousVisitorData(stale = visitor)
             if (renewed == null || renewed == visitor) throw e
-            resolveWithProfile(videoId, quality, profile, session, renewed)
+            request(renewed)
         }
+    }
+
+    /**
+     * The picture of [videoId], without sound, no taller than [maxHeight] unless nothing smaller
+     * exists. Only `VISIONOS` is asked: it hands out plain URLs at every resolution.
+     */
+    suspend fun resolveVideo(videoId: String, maxHeight: Int): VideoLease = withRenewedVisitor { visitor ->
+        val response = client.post(
+            endpoint = "player",
+            profile = InnerTubeProfile.VISIONOS,
+            body = mapOf(
+                "videoId" to JsonPrimitive(videoId),
+                "contentCheckOk" to JsonPrimitive(true),
+                "racyCheckOk" to JsonPrimitive(true),
+            ),
+            visitorDataOverride = visitor,
+        )
+        val playability = response["playabilityStatus"]?.jsonObject
+        val status = playability?.get("status")?.jsonPrimitive?.contentOrNull ?: "UNKNOWN"
+        if (status != "OK") {
+            throw NotPlayableException(status, playability?.get("reason")?.jsonPrimitive?.contentOrNull)
+        }
+        val formats = (response["streamingData"]?.jsonObject?.get("adaptiveFormats") as? JsonArray).orEmpty()
+            .mapNotNull { parseVideoFormat(videoId, it.jsonObject) }
+        bestVideoFormat(formats, maxHeight)
+            ?: throw NotPlayableException("NO_VIDEO_FORMAT", "No playable video format found")
     }
 
     private suspend fun resolveWithProfile(
@@ -263,6 +311,42 @@ class StreamResolver(
     }
 
     companion object {
+        fun parseVideoFormat(videoId: String, obj: JsonObject): VideoLease? {
+            val mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: return null
+            if (!mimeType.startsWith("video/")) return null
+            val codec = when {
+                "avc1" in mimeType -> VideoCodec.H264
+                // Profile 2 is HDR, which not every TV shows correctly.
+                "vp9" in mimeType && "vp9.2" !in mimeType -> VideoCodec.VP9
+                "av01" in mimeType -> VideoCodec.AV1
+                else -> return null
+            }
+            val url = obj["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+            // The label is the size YouTube calls it. A wide film at 1080p has fewer lines than 1080.
+            val label = obj["qualityLabel"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if ("HDR" in label) return null
+            val height = label.takeWhile { it.isDigit() }.toIntOrNull()
+                ?: obj["height"]?.jsonPrimitive?.intOrNull
+                ?: return null
+            return VideoLease(
+                videoId = videoId,
+                url = url,
+                height = height,
+                fps = obj["fps"]?.jsonPrimitive?.intOrNull ?: 0,
+                codec = codec,
+                contentLength = obj["contentLength"]?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+                expiresAtMs = expiryFromUrl(url),
+            )
+        }
+
+        /** H.264 first, which every TV decodes in hardware. YouTube has it up to 1080p. */
+        fun bestVideoFormat(formats: List<VideoLease>, maxHeight: Int): VideoLease? {
+            val height = formats.map { it.height }.filter { it <= maxHeight }.maxOrNull()
+                ?: formats.minOfOrNull { it.height }
+                ?: return null
+            return formats.filter { it.height == height }.minWithOrNull(compareBy({ it.codec }, { -it.fps }))
+        }
+
         fun parseAudioFormat(obj: JsonObject, fallbackLoudnessDb: Double?): RawAudioFormat? {
             val mimeType = obj["mimeType"]?.jsonPrimitive?.contentOrNull ?: return null
             if (!mimeType.startsWith("audio/")) return null

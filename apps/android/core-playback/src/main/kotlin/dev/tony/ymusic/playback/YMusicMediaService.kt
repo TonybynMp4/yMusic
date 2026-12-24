@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
@@ -30,6 +31,10 @@ interface PlaybackHostProvider {
     val streamResolver: StreamResolver
     fun currentSession(): YouTubeSession?
     fun currentAudioQuality(): AudioQuality
+
+    /** Null for an app that only plays sound. */
+    val videoHost: VideoHost?
+        get() = null
 }
 
 @OptIn(UnstableApi::class)
@@ -58,8 +63,19 @@ class YMusicMediaService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val audioSources = DefaultMediaSourceFactory(graph.dataSourceFactory)
+        val videoHost = host.videoHost
         val exoPlayer = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(graph.dataSourceFactory))
+            .setMediaSourceFactory(
+                if (videoHost == null) audioSources
+                else VideoMediaSourceFactory(audioSources, graph, videoHost) { _latestVideo.value = it },
+            )
+            .apply {
+                // Fifty seconds of 4K would take more memory than many TVs give an app.
+                if (videoHost != null) {
+                    setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(MAX_VIDEO_BUFFER_BYTES).build())
+                }
+            }
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -107,5 +123,9 @@ class YMusicMediaService : MediaLibraryService() {
     companion object {
         private val _latestLease = MutableStateFlow<StreamLease?>(null)
         val latestLease: StateFlow<StreamLease?> = _latestLease.asStateFlow()
+
+        private const val MAX_VIDEO_BUFFER_BYTES = 48 * 1024 * 1024
+        private val _latestVideo = MutableStateFlow<VideoOutcome?>(null)
+        val latestVideo: StateFlow<VideoOutcome?> = _latestVideo.asStateFlow()
     }
 }

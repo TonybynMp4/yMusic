@@ -20,6 +20,8 @@ data class PlaybackState(
     val durationMs: Long = 0L,
     val activeLease: StreamLease? = null,
     val errorMessage: String? = null,
+    /** Width over height of the picture on screen, or null while there is none. */
+    val videoAspect: Float? = null,
 ) {
     val currentTrack: Track?
         get() = queue.current

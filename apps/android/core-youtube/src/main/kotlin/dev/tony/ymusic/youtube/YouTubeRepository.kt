@@ -136,27 +136,43 @@ class YouTubeRepository(
     }
 
     suspend fun playlist(browseId: String): PlaylistPage {
+        val currentSession = session
         val normalized = if (browseId.startsWith("VL") || browseId == "LM") browseId else "VL$browseId"
         val root = client.post(
             endpoint = "browse",
             profile = InnerTubeProfile.WEB_REMIX,
             body = mapOf("browseId" to JsonPrimitive(normalized)),
-            session = session,
+            session = currentSession,
             checkSessionExpiry = true,
         )
-        return InnerTubeParsers.parsePlaylist(normalized, root)
+        val page = InnerTubeParsers.parsePlaylist(normalized, root)
+        if (currentSession?.hasAuthCookies() != true) {
+            rememberContinuationVisitor(page.continuation, root, null)
+        }
+        return page
     }
 
     /** The songs after those of [playlist], or after an earlier chunk, by its continuation. */
     suspend fun playlistMore(continuation: String): PlaylistChunk {
+        val currentSession = session
+        val visitorOverride = if (currentSession?.hasAuthCookies() == true) {
+            null
+        } else {
+            visitorForContinuation(continuation)
+        }
         val root = client.post(
             endpoint = "browse",
             profile = InnerTubeProfile.WEB_REMIX,
             body = mapOf("continuation" to JsonPrimitive(continuation)),
-            session = session,
+            session = currentSession,
+            visitorDataOverride = visitorOverride,
             checkSessionExpiry = true,
         )
-        return InnerTubeParsers.parsePlaylistMore(root)
+        val chunk = InnerTubeParsers.parsePlaylistMore(root)
+        if (currentSession?.hasAuthCookies() != true) {
+            rememberContinuationVisitor(chunk.continuation, root, visitorOverride)
+        }
+        return chunk
     }
 
     suspend fun artist(browseId: String): ArtistPage {
@@ -297,7 +313,12 @@ object InnerTubeParsers {
             for (item in contents) {
                 val obj = item as? JsonObject ?: continue
                 obj["musicTwoRowItemRenderer"]?.jsonObject?.let { twoRow ->
-                    parseTwoRowItem(twoRow)?.let { cards += it }
+                    val card = parseTwoRowItem(twoRow)
+                    if (card != null) {
+                        cards += card
+                    } else {
+                        parseTwoRowTrack(twoRow)?.let { tracks += it }
+                    }
                 }
                 obj["musicResponsiveListItemRenderer"]?.jsonObject?.let { row ->
                     parseResponsiveTrack(row)?.let { tracks += it }
@@ -430,6 +451,7 @@ object InnerTubeParsers {
             thumbnails = thumbnails,
             tracks = tracks,
             audioPlaylistId = audioPlaylistId,
+            saved = savedFromHeader(header),
             shelves = shelves,
         )
     }
@@ -453,6 +475,7 @@ object InnerTubeParsers {
             subtitle = subtitle,
             thumbnails = thumbnails,
             tracks = tracks,
+            saved = savedFromHeader(header),
             length = secondSubtitle,
             continuation = shelf?.let(::nextRowsToken),
         )
@@ -484,24 +507,36 @@ object InnerTubeParsers {
         val description = runsText(header?.get("description"))
         val thumbnails = parseThumbnails(header?.get("thumbnail"))
         val avatar = parseThumbnails(header?.get("foregroundThumbnail")).ifEmpty { thumbnails }
-        val topSongs = findAllObjects(root, "musicShelfRenderer").firstOrNull()?.let { shelf ->
+        val topSongsShelf = findAllObjects(root, "musicShelfRenderer").firstOrNull()
+        val topSongs = topSongsShelf?.let { shelf ->
             (shelf["contents"] as? JsonArray).orEmpty().mapNotNull { el ->
                 (el as? JsonObject)?.get("musicResponsiveListItemRenderer")?.jsonObject?.let {
                     parseResponsiveTrack(it)
                 }
             }
         }.orEmpty()
-        val mixEndpoint = header?.get("startRadioButton")
+        val topSongsPlaylistId = topSongsShelf?.get("bottomEndpoint")
+            ?.jsonObject?.get("browseEndpoint")
+            ?.jsonObject?.get("browseId")
+            ?.jsonPrimitive?.contentOrNull
+            ?.removePrefix("VL")
+            ?.takeIf { it.isNotBlank() }
+        val mixNav = header?.get("startRadioButton")
             ?.jsonObject?.get("buttonRenderer")
             ?.jsonObject?.get("navigationEndpoint")
-            ?.jsonObject?.get("watchEndpoint")
             ?.jsonObject
+        val mixEndpoint = mixNav?.get("watchPlaylistEndpoint")?.jsonObject
+            ?: mixNav?.get("watchEndpoint")?.jsonObject
         val mix = mixEndpoint?.get("playlistId")?.jsonPrimitive?.contentOrNull?.let { pid ->
             ArtistMix(
                 playlistId = pid,
                 videoId = mixEndpoint["videoId"]?.jsonPrimitive?.contentOrNull,
             )
         }
+        val subscribed = header?.get("subscriptionButton")
+            ?.jsonObject?.get("subscribeButtonRenderer")
+            ?.jsonObject?.get("subscribed")
+            ?.jsonPrimitive?.booleanOrNull
         val shelves = parseHome(root).shelves
         return ArtistPage(
             id = browseId,
@@ -510,7 +545,9 @@ object InnerTubeParsers {
             thumbnails = thumbnails,
             avatar = avatar,
             topSongs = topSongs,
+            topSongsPlaylistId = topSongsPlaylistId,
             mix = mix,
+            subscribed = subscribed,
             shelves = shelves,
         )
     }
@@ -530,10 +567,10 @@ object InnerTubeParsers {
     }
 
     fun parseUpNextTracks(root: JsonObject): List<Track> =
-        findAllObjects(root, "playlistPanelVideoRenderer").mapNotNull { parsePanelTrack(it) }
+        collectPanelVideos(root).mapNotNull { parsePanelTrack(it) }
 
     fun parseServerQueue(root: JsonObject): ServerQueue? {
-        val items = findAllObjects(root, "playlistPanelVideoRenderer")
+        val items = collectPanelVideos(root)
         if (items.isEmpty()) return null
         val tracks = mutableListOf<Track>()
         var selectedIndex = 0
@@ -558,6 +595,51 @@ object InnerTubeParsers {
             playingFrom = playingFrom,
             originDevice = originDevice,
         )
+    }
+
+    /**
+     * Collects queue panel rows while keeping only `primaryRenderer` inside any
+     * `playlistPanelVideoWrapperRenderer`, so signed-in song/video counterparts are not duplicated.
+     */
+    private fun collectPanelVideos(root: JsonElement): List<JsonObject> {
+        val results = mutableListOf<JsonObject>()
+        fun walk(el: JsonElement) {
+            when (el) {
+                is JsonObject -> {
+                    val wrapper = el["playlistPanelVideoWrapperRenderer"] as? JsonObject
+                    if (wrapper != null) {
+                        wrapper["primaryRenderer"]
+                            ?.let { it as? JsonObject }
+                            ?.get("playlistPanelVideoRenderer")
+                            ?.let { it as? JsonObject }
+                            ?.let { results += it }
+                        return
+                    }
+                    val video = el["playlistPanelVideoRenderer"] as? JsonObject
+                    if (video != null) {
+                        results += video
+                        return
+                    }
+                    for ((k, v) in el) {
+                        if (k != "counterpart") walk(v)
+                    }
+                }
+                is JsonArray -> el.forEach(::walk)
+                else -> Unit
+            }
+        }
+        walk(root)
+        return results
+    }
+
+    private fun savedFromHeader(header: JsonObject?): Boolean? {
+        if (header == null) return null
+        val buttons = header["buttons"] as? JsonArray ?: return null
+        for (button in buttons) {
+            val toggle = (button as? JsonObject)?.get("toggleButtonRenderer") as? JsonObject ?: continue
+            toggle["isToggled"]?.jsonPrimitive?.booleanOrNull?.let { return it }
+        }
+        return null
     }
 
     fun parseAccountProfile(root: JsonObject): AccountProfile? {
@@ -627,8 +709,7 @@ object InnerTubeParsers {
             ?: runsText(secondCol)?.split(" • ")?.lastOrNull()
         val durationMs = parseDurationMs(durationText)
         val thumbs = parseThumbnails(obj["thumbnail"]).ifEmpty { fallbackThumbnails }
-        val disabled = obj["itemHeight"]?.jsonPrimitive?.contentOrNull == "DISABLED"
-        val availability = if (disabled) Availability.UNAVAILABLE else Availability.AVAILABLE
+        val availability = availabilityOf(obj, firstCol)
 
         return Track(
             id = TrackId.forYouTube(videoId),
@@ -638,8 +719,34 @@ object InnerTubeParsers {
             albumId = albumId,
             durationMs = durationMs,
             thumbnails = thumbs,
+            isExplicit = hasExplicitBadge(obj),
             availability = availability,
         )
+    }
+
+    private fun hasExplicitBadge(obj: JsonObject): Boolean {
+        val badges = (obj["badges"] ?: obj["subtitleBadges"]) as? JsonArray ?: return false
+        return badges.any { badge ->
+            val iconType = (badge as? JsonObject)
+                ?.get("musicInlineBadgeRenderer")?.jsonObject
+                ?.get("icon")?.jsonObject
+                ?.get("iconType")?.jsonPrimitive?.contentOrNull
+            iconType == "MUSIC_EXPLICIT_BADGE"
+        }
+    }
+
+    private fun availabilityOf(obj: JsonObject, firstCol: JsonElement?): Availability {
+        val policy = obj["musicItemRendererDisplayPolicy"]?.jsonPrimitive?.contentOrNull
+        val greyedOut = policy == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT" ||
+            (policy == null && obj["itemHeight"]?.jsonPrimitive?.contentOrNull == "DISABLED")
+        if (!greyedOut) return Availability.AVAILABLE
+        val titleRun = firstCol?.jsonObject?.get("runs")?.let { it as? JsonArray }?.firstOrNull()?.jsonObject
+        val panelId = titleRun?.let { findFirstString(it, "panelId") }
+        return if (panelId != null && panelId.contains("premium", ignoreCase = true)) {
+            Availability.PREMIUM
+        } else {
+            Availability.UNAVAILABLE
+        }
     }
 
     private fun parseResponsiveCard(obj: JsonObject, filter: SearchFilter): BrowseCard? {
@@ -685,6 +792,23 @@ object InnerTubeParsers {
             title = title,
             subtitle = subtitle,
             thumbnails = parseThumbnails(obj["thumbnailRenderer"]),
+        )
+    }
+
+    private fun parseTwoRowTrack(obj: JsonObject): Track? {
+        val videoId = obj["navigationEndpoint"]?.jsonObject?.get("watchEndpoint")
+            ?.jsonObject?.get("videoId")?.jsonPrimitive?.contentOrNull
+            ?: return null
+        val title = runsText(obj["title"]) ?: return null
+        val subtitleEl = obj["subtitle"]
+        val artists = extractLinkedArtists(subtitleEl)
+            .ifEmpty { parseArtistsFromSubtitle(runsText(subtitleEl)) }
+        return Track(
+            id = TrackId.forYouTube(videoId),
+            title = title,
+            artists = artists,
+            thumbnails = parseThumbnails(obj["thumbnailRenderer"]),
+            isExplicit = hasExplicitBadge(obj),
         )
     }
 

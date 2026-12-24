@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** A page of shelves that grows as the viewer scrolls, with the filters YouTube puts on top of it. */
@@ -63,8 +64,11 @@ interface Keepable {
     val kept: Boolean?
 }
 
-abstract class KeepableViewModel<T : Keepable>(reloadOn: Flow<Any?>, load: suspend () -> T) :
-    LoadViewModel<T>(reloadOn, load) {
+abstract class KeepableViewModel<T : Keepable>(
+    reloadOn: Flow<Any?>,
+    private val libraryChanges: MutableStateFlow<Int>,
+    load: suspend () -> T,
+) : LoadViewModel<T>(reloadOn, load) {
     protected abstract fun withKept(page: T, kept: Boolean): T
     protected abstract suspend fun save(page: T, kept: Boolean)
 
@@ -74,10 +78,12 @@ abstract class KeepableViewModel<T : Keepable>(reloadOn: Flow<Any?>, load: suspe
         val before = page.kept ?: return
         updateReady { withKept(it, !before) }
         viewModelScope.launch {
-            attempt { save(page, !before) }.onFailure {
-                updateReady { withKept(it, before) }
-                onFailure()
-            }
+            attempt { save(page, !before) }
+                .onSuccess { libraryChanges.update { it + 1 } }
+                .onFailure {
+                    updateReady { withKept(it, before) }
+                    onFailure()
+                }
         }
     }
 }
@@ -100,8 +106,9 @@ class TrackPageViewModel(
     private val extras: YouTubeExtras,
     private val repository: YouTubeRepository,
     account: Flow<String?>,
+    libraryChanges: MutableStateFlow<Int>,
     load: suspend () -> TrackPage,
-) : KeepableViewModel<TrackPage>(account, load) {
+) : KeepableViewModel<TrackPage>(account, libraryChanges, load) {
     init {
         viewModelScope.launch {
             state.map { (it as? Load.Ready)?.data?.continuation }.distinctUntilChanged().collectLatest(::loadRest)
@@ -138,7 +145,8 @@ class ArtistViewModel(
     private val extras: YouTubeExtras,
     private val id: String,
     account: Flow<String?>,
-) : KeepableViewModel<ArtistView>(account, { ArtistView(repository.artist(id)) }) {
+    libraryChanges: MutableStateFlow<Int>,
+) : KeepableViewModel<ArtistView>(account, libraryChanges, { ArtistView(repository.artist(id)) }) {
     override fun withKept(page: ArtistView, kept: Boolean) = ArtistView(page.artist.copy(subscribed = kept))
     override suspend fun save(page: ArtistView, kept: Boolean) = extras.setSubscribed(id, kept)
 }

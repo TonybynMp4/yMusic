@@ -234,7 +234,7 @@ fun LibraryScreen() {
         SignedOutLibrary()
         return
     }
-    val model = viewModel { LibraryViewModel(app.youtubeRepository, app.account) }
+    val model = viewModel { LibraryViewModel(app.youtubeRepository, app.account, app.libraryChanges) }
     val state by model.state.collectAsStateWithLifecycle()
     val defaultKey = if ((state as? Load.Ready)?.data?.resume != null) "resume" else "liked"
     LoadPane(state, model::retry, defaultKey) { page -> LibraryContent(page, model::retry) }

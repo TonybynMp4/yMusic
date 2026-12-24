@@ -36,7 +36,7 @@ import dev.tony.ymusic.tv.data.TrackPageViewModel
 fun AlbumScreen(id: String) {
     val app = LocalApp.current
     val model = viewModel {
-        TrackPageViewModel(app.extras, app.youtubeRepository, app.account) {
+        TrackPageViewModel(app.extras, app.youtubeRepository, app.account, app.libraryChanges) {
             val album = app.youtubeRepository.album(id)
             TrackPage(
                 title = album.title,
@@ -61,7 +61,7 @@ fun AlbumScreen(id: String) {
 fun PlaylistScreen(id: String) {
     val app = LocalApp.current
     val model = viewModel {
-        TrackPageViewModel(app.extras, app.youtubeRepository, app.account) {
+        TrackPageViewModel(app.extras, app.youtubeRepository, app.account, app.libraryChanges) {
             val playlist = app.youtubeRepository.playlist(id)
             TrackPage(
                 title = playlist.title,
@@ -166,7 +166,7 @@ private fun LazyListScope.shelves(shelves: List<CardShelf>) {
 @Composable
 fun ArtistScreen(id: String) {
     val app = LocalApp.current
-    val model = viewModel { ArtistViewModel(app.youtubeRepository, app.extras, id, app.account) }
+    val model = viewModel { ArtistViewModel(app.youtubeRepository, app.extras, id, app.account, app.libraryChanges) }
     val state by model.state.collectAsStateWithLifecycle()
     val actions = LocalApp.current.playerActions
     val navigator = LocalNavigator.current

@@ -59,6 +59,9 @@ open class TvApplication : Application(), PlaybackHostProvider {
     /** Changes only when a different account signs in or the current one signs out. */
     val account: Flow<String?> by lazy { sessionStore.session.map(::accountKey).distinctUntilChanged() }
 
+    /** Counts what was saved to or removed from the library here, so that the Library tab reloads. */
+    val libraryChanges = MutableStateFlow(0)
+
     val innerTubeClient: InnerTubeClient by lazy {
         InnerTubeClient(
             httpClient = okHttpClient,

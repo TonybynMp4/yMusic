@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -60,8 +61,8 @@ suspend fun loadLibrary(repository: YouTubeRepository): LibraryPage = coroutineS
     )
 }
 
-class LibraryViewModel(repository: YouTubeRepository, account: Flow<String?>) :
-    LoadViewModel<LibraryPage>(account, { loadLibrary(repository) })
+class LibraryViewModel(repository: YouTubeRepository, account: Flow<String?>, changes: Flow<Int>) :
+    LoadViewModel<LibraryPage>(combine(account, changes, ::Pair), { loadLibrary(repository) })
 
 class SearchViewModel(private val repository: YouTubeRepository) : ViewModel() {
     private val _query = MutableStateFlow("")

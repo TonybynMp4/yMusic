@@ -4,6 +4,8 @@ import dev.tony.ymusic.domain.AudioCodec
 import dev.tony.ymusic.domain.AudioQuality
 import dev.tony.ymusic.domain.StreamLease
 import dev.tony.ymusic.domain.TrackId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,6 +17,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.IOException
 import java.net.URI
 import kotlin.math.abs
 
@@ -64,6 +67,32 @@ class StreamResolver(
     private val cipherDecipherer: CipherDecipherer? = null,
     private val poTokenProvider: PoTokenProvider? = null,
 ) {
+    private val visitorLock = Mutex()
+    private var anonymousVisitor: String? = null
+
+    /** Drops the cached anonymous visitor id so the next request fetches a fresh one. */
+    suspend fun forgetVisitor() = visitorLock.withLock { anonymousVisitor = null }
+
+    /**
+     * Fetches and caches an anonymous visitor id for cookieless player clients.
+     * Passing [stale] replaces the cached id only if it still matches [stale].
+     */
+    private suspend fun anonymousVisitorData(stale: String? = null): String? = visitorLock.withLock {
+        anonymousVisitor?.takeIf { it != stale }?.let { return@withLock it }
+        val fetched = try {
+            client.post(endpoint = "visitor_id", profile = InnerTubeProfile.WEB_REMIX)["responseContext"]
+                ?.jsonObject
+                ?.get("visitorData")
+                ?.jsonPrimitive
+                ?.contentOrNull
+        } catch (_: IOException) {
+            // Most songs still play without an id, so a visitor_id outage should not block playback.
+            null
+        }
+        anonymousVisitor = fetched
+        fetched
+    }
+
     suspend fun resolve(
         videoId: String,
         quality: AudioQuality = AudioQuality.HIGH,
@@ -85,7 +114,7 @@ class StreamResolver(
         var lastError: Exception? = null
         for (profile in activeCandidates) {
             try {
-                val lease = resolveWithProfile(videoId, quality, profile, session)
+                val lease = resolveRenewingVisitor(videoId, quality, profile, session)
                 val degraded = computeDegradedReason(lease, quality, session)
                 return lease.copy(degraded = degraded)
             } catch (e: NotPlayableException) {
@@ -114,18 +143,44 @@ class StreamResolver(
         return chain
     }
 
+    /**
+     * Cookieless players can answer `LOGIN_REQUIRED` ("Sign in to confirm you're not a bot")
+     * when the request has no visitor id or one YouTube stopped trusting. Fetch an anonymous
+     * visitor id (never the account's) and renew once on `LOGIN_REQUIRED`.
+     */
+    private suspend fun resolveRenewingVisitor(
+        videoId: String,
+        quality: AudioQuality,
+        profile: InnerTubeProfile,
+        session: YouTubeSession?,
+    ): StreamLease {
+        if (profile.supportsCookies || profile == InnerTubeProfile.TV_SIMPLY) {
+            return resolveWithProfile(videoId, quality, profile, session)
+        }
+        val visitor = anonymousVisitorData(stale = null)
+        return try {
+            resolveWithProfile(videoId, quality, profile, session, visitor)
+        } catch (e: NotPlayableException) {
+            if (e.status != "LOGIN_REQUIRED") throw e
+            val renewed = anonymousVisitorData(stale = visitor)
+            if (renewed == null || renewed == visitor) throw e
+            resolveWithProfile(videoId, quality, profile, session, renewed)
+        }
+    }
+
     private suspend fun resolveWithProfile(
         videoId: String,
         quality: AudioQuality,
         profile: InnerTubeProfile,
         session: YouTubeSession?,
+        visitor: String? = null,
     ): StreamLease {
         val body = mutableMapOf<String, kotlinx.serialization.json.JsonElement>(
             "videoId" to JsonPrimitive(videoId),
             "contentCheckOk" to JsonPrimitive(true),
             "racyCheckOk" to JsonPrimitive(true),
         )
-        var visitorOverride: String? = null
+        var visitorOverride: String? = visitor
 
         if (profile == InnerTubeProfile.WEB_REMIX || profile == InnerTubeProfile.TV_SIMPLY) {
             val sts = cipherDecipherer?.signatureTimestamp

@@ -47,17 +47,19 @@ enum class InnerTubeProfile(
         origin = "https://music.youtube.com",
         supportsCookies = true,
     ),
+    // YouTube refuses outdated versions of this client as a bot. Keep these in step with
+    // youtubei.js, which the desktop app uses.
     VISIONOS(
         clientName = "VISIONOS",
-        clientVersion = "0.1",
+        clientVersion = "1.02",
         clientIdHeader = "101",
         baseUrl = "https://www.youtube.com/youtubei/v1",
-        userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
         origin = null,
         osName = "visionOS",
-        osVersion = "2.0",
+        osVersion = "26.5.23O471",
         deviceMake = "Apple",
-        deviceModel = "RealityDevice14,1",
+        deviceModel = "RealityDevice17,1",
         supportsCookies = false,
     ),
     ANDROID_VR(

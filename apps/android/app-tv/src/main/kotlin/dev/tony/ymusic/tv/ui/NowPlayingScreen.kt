@@ -302,7 +302,7 @@ private fun TrackDetails(state: PlaybackState, track: Track, video: VideoLease?,
     val leases by app.playerActions.leases.collectAsStateWithLifecycle()
     val options by app.options.collectAsStateWithLifecycle()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        state.queue.playingFrom?.let { Secondary("Playing from $it") }
+        state.queue.playingFrom?.takeIf { it.isNotBlank() }?.let { Secondary("Playing from $it") }
         Text(
             track.title,
             style = MaterialTheme.typography.headlineLarge,

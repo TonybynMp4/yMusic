@@ -2,7 +2,7 @@
 
 The TV client is `apps/android/app-tv`. The modules it shares with the phone, and how a phone signs it in, are in [android.md](android.md).
 
-`TvApp` has two levels of navigation. The outer one switches between the main pane and Now Playing, so the player can cover the rail. The inner one, inside the main pane, holds the four tabs and the pages opened from them, and each tab keeps its own back stack.
+`TvApp` has two levels of navigation. The outer one switches between the main pane and Now Playing, so the player can cover the rail. The inner one, inside the main pane, holds the five tabs and the pages opened from them, and each tab keeps its own back stack.
 
 ## Focus
 
@@ -18,11 +18,37 @@ Holding Select on a song, pressing Menu, or the button on the right of the row o
 
 The search box is a button that turns into a text field when pressed. A plain text field opens the on-screen keyboard whenever focus passes over it.
 
+Choosing a filter or retrying a page removes the focused item, and Android then moves focus to the rail. `FocusPane` therefore reads whether the viewer is on the rail before the old content goes.
+
 ## Playback
 
-`PlayerActions` is the one place screens and media keys go through. Choosing a song from Home or Search plays it and then queues its radio, as YouTube Music does. Choosing one from an album, playlist or artist plays that list from there. Now Playing keeps the stream lease of each song, because the player also reports the next song's lease when it preloads it.
+`PlayerActions` is the one place screens and media keys go through. Choosing a song from Home or Search plays it and then queues its radio, as YouTube Music does. Choosing one from an album, playlist or artist plays that list from there. Near the end of the queue, autoplay adds the radio of the last song unless repeat is on. The filters above Up next, such as "Deep cuts", replace what comes after the current song.
 
 Changing the audio quality reopens the current song at the same position. The audio cache keeps each quality under its own key, since continuing one file with bytes from another breaks playback.
+
+The controls hide after 5 seconds over a video and 15 over artwork, or when pressing Up on the seek bar. The next press only brings them back, because the viewer couldn't see what it was aimed at. They stay while a screen reader is on.
+
+"Stats for nerds" in the settings puts the format, bitrate and InnerTube client under the song. It is off by default.
+
+## Video
+
+The video button is a setting, not a choice per song: once on, every song with a music video shows it. The video of a song comes from the `/next` answer when that names one. Otherwise the app searches for an official video with the same title and artist, and plays the song alone if there is none.
+
+`VideoPlayback` in `core-playback` merges two streams, the sound and the picture of the same video. The sound of the album version can't be used, since videos often have an intro or a different cut. Turning video on keeps the position in seconds.
+
+YouTube slows a request without an end down to about the speed of playback. ExoPlayer lets whichever stream is behind load first, and only decides again after 1 MB, which is about a minute of sound. A video could therefore sit on "Loading" for half a minute while the sound trickled in. `ChunkedDataSource` asks for 2 MB at a time, which YouTube sends at full speed, and the sound checks in every 64 KB.
+
+The app takes the tallest picture the setting allows, in H.264 where YouTube has it because every TV decodes that. YouTube only sends VP9 above 1080p. While the player is not on screen, the picture stops downloading and the sound goes on.
+
+## Lyrics
+
+Only the Android client of YouTube Music (`ANDROID_MUSIC`) gets timings, and it is asked without cookies. Songs it has no timings for fall back to the plain text of `WEB_REMIX`. When the video and the song differ by more than two seconds, the lines stop following, because the timings belong to the album version.
+
+A song without lyrics disables the button, and the video button does the same once the app has looked for a video and found none. A disabled button can still take focus, which would otherwise jump away when the song changes.
+
+## Watch history
+
+While signed in, the app reports plays to YouTube the way the web player does, so they show in the history and shape recommendations. `ListenedSegments` works out which parts were heard, so seeking past a part doesn't count as listening to it. The setting is on by default.
 
 ## Pairing
 
@@ -35,8 +61,3 @@ Tabler icons are vector drawables in `app-tv/src/main/res/drawable`, copied from
 ## Tests
 
 `RemoteNavigationTest` runs the whole app under Robolectric with canned InnerTube answers. It sends real key events and checks which item has focus. The media service doesn't run there, so it covers the queue and not the sound. Run it with `./gradlew :app-tv:testDebugUnitTest`, and check playback on a TV emulator.
-
-## Known gaps
-
-- Playlists show the first page YouTube sends, about 100 songs. `YouTubeRepository` has no call for the rest yet.
-- Like and dislike start blank for songs rated elsewhere, because the parsers don't read a song's rating.

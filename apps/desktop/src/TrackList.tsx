@@ -51,9 +51,10 @@ export function TrackList(props: Props) {
   const onToggle = useStableHandler(props.onToggle);
   const open = useStableHandler((route: Route) => props.onOpen?.(route));
   const onOpen = props.onOpen === undefined ? undefined : open;
-  const move = useStableHandler((from: number, to: number) => props.editing?.onMove(from, to));
   const ids = useMemo(() => tracks.map((track) => track.id), [tracks]);
-  const { drag, keys, events } = useRowReorder(scroller, ids, move);
+  const { drag, keys, events } = useRowReorder(scroller, ids, (from, to) =>
+    props.editing?.onMove(from, to),
+  );
   const remove = useStableHandler((index: number) => props.editing?.onRemove(index));
   const editable = props.editing !== undefined;
   const onRemove = editable ? remove : undefined;

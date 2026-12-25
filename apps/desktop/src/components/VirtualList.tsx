@@ -11,7 +11,7 @@ interface Props {
   /** Rows kept mounted past each edge of the viewport, so a quick scroll lands on rows already drawn. */
   overscan?: number;
   /** A row kept mounted wherever the list is scrolled to, such as one being dragged. */
-  pinned?: number | null | undefined;
+  pinned?: number | undefined;
   className?: string | undefined;
 }
 
@@ -27,7 +27,7 @@ export function VirtualList({
   getKey,
   renderRow,
   overscan = 8,
-  pinned = null,
+  pinned,
   className,
 }: Props) {
   const list = useRef<HTMLUListElement>(null);
@@ -59,10 +59,8 @@ export function VirtualList({
     getItemKey: getKey,
     rangeExtractor: (range) => {
       const shown = defaultRangeExtractor(range);
-      if (pinned === null || shown.length === 0 || pinned >= count) return shown;
-      if (pinned < shown[0]!) return [pinned, ...shown];
-      if (pinned > shown.at(-1)!) return [...shown, pinned];
-      return shown;
+      if (pinned === undefined || shown.includes(pinned)) return shown;
+      return [...shown, pinned].toSorted((a, b) => a - b);
     },
     // Rows come in a render React schedules, not one forced inside the scroll
     // event: the overscan keeps them ahead of the viewport, and the scroll

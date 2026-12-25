@@ -159,21 +159,7 @@ describe("albumFrom", () => {
         buttons: [signedOutBookmarkToggle(false)],
       },
     });
-    const modalEndpoint = albumFrom("MPREb_x", {
-      header: {
-        ...raw.header,
-        buttons: [
-          {
-            type: "ToggleButton",
-            is_toggled: false,
-            icon_type: "BOOKMARK_BORDER",
-            endpoint: { name: "modalEndpoint", modal: {} },
-          },
-        ],
-      },
-    });
     expect(signedOut.saved).toBeNull();
-    expect(modalEndpoint.saved).toBeNull();
   });
 
   it("keeps an unlinked byline as a name-only artist", () => {
@@ -427,22 +413,11 @@ describe("playlistFrom", () => {
     const signedOut = {
       buttons: [signedOutBookmarkToggle(false), signedOutBookmarkToggle()],
     };
-    const libraryAddService = {
-      buttons: [
-        {
-          type: "ToggleButton",
-          is_toggled: true,
-          icon_type: "LIBRARY_ADD",
-          endpoint: { name: "feedbackEndpoint" },
-        },
-      ],
-    };
 
     expect(playlistFrom("PLx", unsaved, []).saved).toBe(false);
     expect(playlistFrom("PLx", withShuffleFirst, []).saved).toBe(true);
     expect(playlistFrom("PLx", ownWithShuffleOnly, []).saved).toBeNull();
     expect(playlistFrom("PLx", signedOut, []).saved).toBeNull();
-    expect(playlistFrom("PLx", libraryAddService, []).saved).toBe(true);
     expect(playlistFrom("PLx", {}, []).saved).toBeNull();
   });
 

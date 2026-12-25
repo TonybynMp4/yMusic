@@ -63,7 +63,6 @@ describe("seedsFrom", () => {
         {
           kind: "cards",
           filter: "artists",
-
           cards: [artist("UC2"), artist("UCtop")],
         },
       ],

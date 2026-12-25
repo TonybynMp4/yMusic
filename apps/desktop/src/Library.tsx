@@ -20,7 +20,7 @@ import type { BrowseActions } from "./Browse.tsx";
 import { InteractionArea, InteractionButton, useNewPlaylist } from "./Interactions.tsx";
 import { useRecentlyPlayed } from "./recent.ts";
 import { TrackList } from "./TrackList.tsx";
-import { type View } from "./useBrowse.ts";
+import type { View } from "./useBrowse.ts";
 import { useSaved, type SavedState } from "./useSavedLibrary.ts";
 import { cardItem, localItems, sortItems, type Item } from "./libraryItems.tsx";
 import {

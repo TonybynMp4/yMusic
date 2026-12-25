@@ -4,7 +4,7 @@ import type { PlaylistPage, VideoId } from "@ymusic/core";
 import type { Interactions } from "./Interactions.tsx";
 import type { RadioSeed } from "./radioSeeds.ts";
 
-/** What the menus get: the app's interactions, and the dialogs this module owns. */
+/** What the menus get: the app's interactions, and the dialogs `InteractionsProvider` holds. */
 export interface Context extends Interactions {
   /** Opens the "New playlist" dialog; the playlist starts with these songs. */
   createPlaylist: (videoIds: () => Promise<VideoId[]>) => void;

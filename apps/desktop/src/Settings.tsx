@@ -415,6 +415,7 @@ function AccountSection({ state }: { state: AccountState }) {
 function AutostartRow(props: { supported: boolean; inTray: boolean }) {
   const entry = useQuery({
     queryKey: ["autostart"],
+    meta: { page: false },
     queryFn: () =>
       autostartGet().catch((error: unknown) => {
         console.warn("could not read the login entry", error);
@@ -454,13 +455,13 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
 
 /**
  * Each cache with how much it holds and a button to empty it, off when there
- * is nothing to empty. Clear all leaves the covers of local files alone: only
- * a rescan brings them back, and a scan takes out the songs of a folder that
- * is not mounted.
+ * is nothing to empty. Clear all leaves the covers of local files alone, since
+ * they come from the user's own files and only a scan writes them.
  */
 function CacheSection({ library }: { library: LocalLibrary }) {
   const disk = useQuery({
     queryKey: ["disk-use"],
+    meta: { page: false },
     queryFn: () =>
       diskUse().catch((error: unknown) => {
         console.warn("could not read the cache sizes", error);
@@ -475,6 +476,12 @@ function CacheSection({ library }: { library: LocalLibrary }) {
     // Pages are only in memory, so the sizes on disk stay as they are.
     onSettled: (_data, _error, cache) => (cache === "pages" ? undefined : reread()),
   });
+  const [rebuildError, setRebuildError] = useState<string | null>(null);
+  const rebuild = async () => {
+    setRebuildError(null);
+    setRebuildError(await library.rebuildArt());
+    void reread();
+  };
   const pages = useCacheCount(idlePageCount);
   const streams = useCacheCount(streamCount);
   const use = disk.data;
@@ -520,7 +527,7 @@ function CacheSection({ library }: { library: LocalLibrary }) {
         label="Artwork"
         amount={sizeText(artwork)}
         empty={artwork === 0}
-        description={`Album art and thumbnails from YouTube${use ? `, up to ${formatBytes(use.artworkCapBytes)}` : ""}.`}
+        description={`Album art and thumbnails from YouTube${use ? `, up to ${formatBytes(use.artworkCapBytes)}` : ""}.${use?.webviewBytes ? " The size includes the webview's own cache." : ""}`}
       />
       <CacheRow
         {...clearRow("pages")}
@@ -536,15 +543,16 @@ function CacheSection({ library }: { library: LocalLibrary }) {
         empty={playback === 0}
         description="Stream addresses and YouTube's player script. Clear if songs won't start."
       />
-      {(library.folders.length > 0 || covers !== 0) && (
+      {(library.folders.length > 0 || (covers ?? 0) > 0) && (
         <CacheRow
           rebuild
           label="Local file covers"
           amount={sizeText(covers)}
           empty={covers === 0}
           busy={library.loading}
-          description="Copied from your music files. Rebuild rescans your folders to read them again, and Clear all leaves them."
-          onClick={() => void library.rebuildArt().then(reread)}
+          description="Copied from your music files. Rebuild reads them again. Clear all leaves them."
+          error={rebuildError && `Could not rebuild: ${rebuildError}`}
+          onClick={() => void rebuild()}
         />
       )}
     </Section>

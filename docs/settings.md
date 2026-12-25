@@ -109,13 +109,13 @@ The Cache section has a row per cache, with how much it holds and a button to em
 | Artwork           | Album art and thumbnails from YouTube, plus the webview's own caches on Linux                               | Disk, `<cache>/images`                   | 100 MB ([Artwork](artwork.md#disk-cache))                                                        |
 | Pages and lists   | Browse pages, discographies, the account's library lists, searches, radio data and song years               | Memory, in the Query client              | 10 pages, 10 discographies, 500 song years; the rest until yMusic closes or the query is dropped |
 | Playback          | Stream addresses, YouTube's analysed player script, and the engine's stream clients and signature timestamp | Memory, with the script in local storage | Addresses go after six hours unused, one script is kept                                          |
-| Local file covers | Covers copied out of music files and folders                                                                | Disk, `<cache>/art`                      | None, one per song                                                                               |
+| Local file covers | Covers copied out of music files and folders                                                                | Disk, `<cache>/art`                      | None, but only covers in use are kept                                                            |
 
 Disk caches show their size, Artwork's including the webview's. Pages and lists shows a count, because the browser has no way to measure its memory. The count is what clearing would drop, so pages and lists on screen are left out. Playback shows the player script's size, or a count when it only holds stream addresses.
 
-- Clearing Pages and lists drops every query nothing shows or follows, so a playlist the queue is still following stays. Library lists on screen are fetched again at once and stay up until the new ones arrive.
-- Clearing Playback leaves the song playing alone. The next one resolves from scratch, which helps when YouTube changes its player and songs stop starting.
-- Local file covers has Rebuild instead of Clear. It empties the folder and rescans straight away, since nothing else brings the covers back.
-- Clear all empties the first three. It leaves local file covers alone, because the rescan they need takes out the songs of a folder on a drive that isn't mounted. If one cache fails to clear, the others still do, and the error shows under the title.
+- Clearing Pages and lists drops every query nothing shows or follows, so a playlist the queue is still following stays. One still loading is left to finish. A query that isn't a page, such as a stream address, says so with `meta: { page: false }` where it is declared. Library lists on screen are fetched again at once and stay up until the new ones arrive.
+- Clearing Playback leaves the song playing alone. A song still resolving starts over, and the next one resolves from scratch, which helps when songs stop starting. The engine also asks for the player script again every 12 hours by itself.
+- Local file covers has Rebuild instead of Clear. It rescans, writing every cover again in place (see [Library](library.md#cover-art)). If that fails, the row says why.
+- Clear all empties the first three. It leaves local file covers alone, because they come from your own files and only a scan writes them. If one cache fails to clear, the others still do, and the error shows under the title.
 
 Sign-in, settings, the saved queue, ratings, recently played and search history are not caches and are never touched. Neither is the library's index of songs.

@@ -339,7 +339,15 @@ pub(super) fn folder_cover(library: &Library, folder: &Path) -> Result<Option<Co
         "folder_{}_",
         short_hash(folder.to_string_lossy().as_bytes())
     );
-    let found = match cover_in(folder) {
+    let cover = match cover_in(folder) {
+        Ok(cover) => cover,
+        // On a drive that is away, say. Its cover is still the last one seen.
+        Err(error) => {
+            tracing::debug!(folder = %folder.display(), %error, "could not look for a cover");
+            return cached_cover(library.art_dir(), &prefix);
+        }
+    };
+    let found = match cover {
         Some((image, extension)) => {
             let data = std::fs::read(&image)?;
             let file = format!("{prefix}{}.{extension}", short_hash(&data));
@@ -370,11 +378,26 @@ pub(super) fn folder_cover(library: &Library, folder: &Path) -> Result<Option<Co
     }))
 }
 
+/// The copy in the art cache whose name starts with `prefix`, if there is one.
+fn cached_cover(art_dir: &Path, prefix: &str) -> Result<Option<CoverArt>> {
+    let copy = std::fs::read_dir(art_dir)?
+        .filter_map(|entry| entry.ok())
+        .find(|entry| entry.file_name().to_string_lossy().starts_with(prefix));
+    let Some(copy) = copy else {
+        return Ok(None);
+    };
+    let (width, height) = image_dimensions(&std::fs::read(copy.path())?).unwrap_or((0, 0));
+    Ok(Some(CoverArt {
+        path: copy.path().to_string_lossy().to_string(),
+        width,
+        height,
+    }))
+}
+
 /// The best-named cover image directly in `dir`, if any, with its extension
 /// in lower case.
-fn cover_in(dir: &Path) -> Option<(PathBuf, String)> {
-    std::fs::read_dir(dir)
-        .ok()?
+fn cover_in(dir: &Path) -> std::io::Result<Option<(PathBuf, String)>> {
+    let best = std::fs::read_dir(dir)?
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| {
             let path = entry.path();
@@ -386,8 +409,8 @@ fn cover_in(dir: &Path) -> Option<(PathBuf, String)> {
             let rank = COVER_NAMES.iter().position(|name| *name == stem)?;
             Some((rank, path, extension))
         })
-        .min()
-        .map(|(_, path, extension)| (path, extension))
+        .min();
+    Ok(best.map(|(_, path, extension)| (path, extension)))
 }
 
 /// Read from the header, for the formats a cover comes in.
@@ -426,12 +449,12 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         assert_eq!(
-            cover_in(&dir),
+            cover_in(&dir).unwrap(),
             Some((dir.join("Folder.JPG"), "jpg".to_string()))
         );
         std::fs::write(dir.join("cover.png"), b"x").unwrap();
         assert_eq!(
-            cover_in(&dir),
+            cover_in(&dir).unwrap(),
             Some((dir.join("cover.png"), "png".to_string()))
         );
         std::fs::remove_dir_all(&dir).unwrap();
@@ -469,6 +492,11 @@ mod tests {
         let second = copy().expect("a copy of the new cover");
         assert_ne!(second, first, "a new image gets a new URL");
         assert!(!Path::new(&first).exists(), "the old copy is removed");
+
+        let away = root.join("unplugged");
+        std::fs::rename(&folder, &away).unwrap();
+        assert_eq!(copy().as_ref(), Some(&second), "kept while it is away");
+        std::fs::rename(&away, &folder).unwrap();
 
         std::fs::remove_file(folder.join("cover.jpg")).unwrap();
         assert_eq!(copy(), None);

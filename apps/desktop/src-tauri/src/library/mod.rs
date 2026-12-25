@@ -346,3 +346,16 @@ fn file_url(path: &Path) -> String {
         .filter(|url| url.host_str().is_none())
         .map_or_else(|| path.to_string_lossy().into_owned(), String::from)
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_url_escapes_what_a_url_gives_a_meaning() {
+        assert_eq!(
+            file_url(Path::new("/music/a b/#1? 100%.flac")),
+            "file:///music/a%20b/%231%3F%20100%25.flac"
+        );
+    }
+}

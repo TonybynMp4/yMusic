@@ -2,6 +2,7 @@
 export * from "./browse/album.ts";
 export * from "./browse/artist.ts";
 export * from "./browse/library.ts";
+export { itemIdOf, type PlaylistMore } from "./browse/lists.ts";
 export {
   artistsFromRuns,
   cardsOf,
@@ -14,11 +15,9 @@ export {
   createPlaylist,
   getPlaylist,
   getPlaylistTargets,
-  itemIdOf,
   type NewPlaylist,
   openPlaylist,
   playlistFrom,
-  type PlaylistMore,
   type PlaylistTarget,
   targetsFrom,
 } from "./browse/playlist.ts";

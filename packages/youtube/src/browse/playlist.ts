@@ -1,7 +1,7 @@
-import { PlaylistPage, PlaylistPrivacy, type Track } from "@ymusic/core";
+import { PlaylistPage, PlaylistPrivacy } from "@ymusic/core";
 import { YTNodes, type Innertube } from "youtubei.js";
 
-import { toTrack, type RawSong } from "../parse.ts";
+import { MAX_PLAYLIST_PAGES, type PlaylistMore, rowsFrom } from "./lists.ts";
 import {
   type RawText,
   type RawHeader,
@@ -12,13 +12,6 @@ import {
   descriptionOf,
   headerThumbnails,
 } from "./page.ts";
-
-/** The rest of a long playlist, a page of rows at a time. */
-export type PlaylistMore = () => Promise<{
-  tracks: Track[];
-  itemIds: (string | null)[];
-  more: PlaylistMore | null;
-}>;
 
 /**
  * The header and the first page of rows, with a way to fetch the rest.
@@ -78,56 +71,6 @@ export async function getPlaylist(youtube: Innertube, id: string): Promise<Playl
     next = chunk.more;
   }
   return { ...page, tracks, itemIds };
-}
-
-export const MAX_PLAYLIST_PAGES = 100;
-
-/** The rows that are songs, each with its id within the playlist. */
-export function rowsFrom(rows: readonly unknown[]): {
-  tracks: Track[];
-  itemIds: (string | null)[];
-} {
-  const tracks: Track[] = [];
-  const itemIds: (string | null)[] = [];
-  for (const row of rows) {
-    const track = toTrack(row as RawSong);
-    if (track === null) continue;
-    tracks.push(track);
-    itemIds.push(itemIdOf(row as RawRow));
-  }
-  return { tracks, itemIds };
-}
-
-interface RawRow {
-  menu?: {
-    items?:
-      | readonly {
-          endpoint?: { payload?: { actions?: readonly RawEditAction[] | null } | null } | null;
-        }[]
-      | null;
-  } | null;
-}
-
-interface RawEditAction {
-  action?: unknown;
-  setVideoId?: unknown;
-}
-
-/**
- * A row's `setVideoId`. youtubei.js reads it off the row and drops it, but the
- * row's "Remove from playlist" item, there only on your own playlists, names
- * it in the edit it sends. ytmusicapi reads it from the same place.
- */
-export function itemIdOf(row: RawRow): string | null {
-  for (const item of row.menu?.items ?? []) {
-    for (const action of item?.endpoint?.payload?.actions ?? []) {
-      const id = action?.setVideoId;
-      if (action?.action === "ACTION_REMOVE_VIDEO" && typeof id === "string" && id.length > 0) {
-        return id;
-      }
-    }
-  }
-  return null;
 }
 
 export function playlistFrom(

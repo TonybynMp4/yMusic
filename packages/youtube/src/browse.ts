@@ -769,17 +769,15 @@ export function artistsFromRuns(raw: RawText | null | undefined): Artist[] {
 }
 
 /**
- * Whether a header button is the library toggle, and not a playlist's shuffle
- * toggle or the signed-out bookmark, which opens a sign-in prompt. youtubei.js
- * ignores that one's `defaultNavigationEndpoint`, so its `endpoint` is empty.
+ * Whether the library toggle, a bookmark on albums and playlists, is on. A
+ * playlist can have a shuffle toggle before it, so its `likeEndpoint` tells it
+ * apart. Null on your own playlists, which have none, and signed out, where it
+ * opens a sign-in prompt and youtubei.js leaves its `endpoint` empty.
  */
-function isLibraryToggle(raw: RawButton): boolean {
-  return raw.type === "ToggleButton" && raw.endpoint?.name === "likeEndpoint";
-}
-
-/** The library toggle, a bookmark on albums and playlists. Your own playlists have none. */
 function savedIn(header: RawHeader): boolean | null {
-  const toggle = header.buttons?.find(isLibraryToggle);
+  const toggle = header.buttons?.find(
+    (b) => b.type === "ToggleButton" && b.endpoint?.name === "likeEndpoint",
+  );
   return typeof toggle?.is_toggled === "boolean" ? toggle.is_toggled : null;
 }
 

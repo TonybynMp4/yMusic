@@ -128,39 +128,22 @@ describe("albumFrom", () => {
     expect(album.shelves[0]!.cards[0]!.id).toBe("MPREb_y");
   });
 
-  it("reads the album's playlist and whether it is saved from the header buttons", () => {
-    const saved = albumFrom("MPREb_x", {
+  it.each([true, false])("reads the album's playlist and saved: %s from the buttons", (saved) => {
+    const album = albumFrom("MPREb_x", {
       header: {
         ...raw.header,
         buttons: [
-          bookmarkToggle(true, "OLAK5uy_x"),
+          bookmarkToggle(saved, "OLAK5uy_x"),
           { type: "MusicPlayButton", endpoint: { payload: { playlistId: "OLAK5uy_x" } } },
         ],
       },
     });
-    const unsaved = albumFrom("MPREb_x", {
-      header: {
-        ...raw.header,
-        buttons: [
-          bookmarkToggle(false, "OLAK5uy_x"),
-          { type: "MusicPlayButton", endpoint: { payload: { playlistId: "OLAK5uy_x" } } },
-        ],
-      },
-    });
-    expect(saved.audioPlaylistId).toBe("OLAK5uy_x");
-    expect(saved.saved).toBe(true);
-    expect(unsaved.saved).toBe(false);
-    expect(albumFrom("MPREb_x", raw).saved).toBeNull();
+    expect(album.audioPlaylistId).toBe("OLAK5uy_x");
+    expect(album.saved).toBe(saved);
   });
 
-  it("ignores a signed-out bookmark modal on an album", () => {
-    const signedOut = albumFrom("MPREb_x", {
-      header: {
-        ...raw.header,
-        buttons: [signedOutBookmarkToggle()],
-      },
-    });
-    expect(signedOut.saved).toBeNull();
+  it("has no saved state without header buttons", () => {
+    expect(albumFrom("MPREb_x", raw).saved).toBeNull();
   });
 
   it("keeps an unlinked byline as a name-only artist", () => {

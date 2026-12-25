@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { STREAM_LEASE_SAFETY_MARGIN_MS, type StreamLease, type TrackId } from "@ymusic/core";
 
-import { leaseOptions, leaseStaleTime } from "./leases.ts";
+import { clearStreamLeases, leaseFor, leaseOptions, leaseStaleTime } from "./leases.ts";
 import { queryClient } from "./query.ts";
 
 const resolveTrack = vi.hoisted(() => vi.fn<() => Promise<StreamLease>>());
@@ -66,5 +66,24 @@ describe("a lease in the cache", () => {
     await queryClient.fetchQuery(leaseOptions("high", id));
     await queryClient.fetchQuery(leaseOptions("high", id));
     expect(resolveTrack).toHaveBeenCalledTimes(2);
+  });
+
+  it("is resolved afresh when cleared while someone waits for it", async () => {
+    queryClient.clear();
+    resolveTrack.mockReset();
+    resolveTrack.mockReturnValueOnce(new Promise(() => {}));
+    const fresh = lease("yt:a", Date.now() + 6 * HOUR);
+    resolveTrack.mockResolvedValueOnce(fresh);
+    const waiting = leaseFor("high", id);
+    clearStreamLeases();
+    await expect(waiting).resolves.toEqual(fresh);
+    expect(resolveTrack).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes on why a song could not be resolved", async () => {
+    queryClient.clear();
+    resolveTrack.mockReset().mockRejectedValue(new Error("gone"));
+    await expect(leaseFor("high", id)).rejects.toThrow("gone");
+    expect(resolveTrack).toHaveBeenCalledTimes(1);
   });
 });

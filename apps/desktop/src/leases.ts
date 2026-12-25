@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { CancelledError, queryOptions } from "@tanstack/react-query";
 import {
   type AudioQuality,
   sourceOf,
@@ -33,6 +33,7 @@ queryClient.setQueryDefaults(["stream"], {
   staleTime: (query) =>
     leaseStaleTime(query.state.data as StreamLease | undefined, query.state.dataUpdatedAt),
   gcTime: LEASE_LIFETIME_MS,
+  meta: { page: false },
 });
 
 /**
@@ -51,6 +52,19 @@ export function leaseOptions(quality: AudioQuality, id: TrackId) {
     queryFn: () => resolveTrack(id, { quality }),
     ...(sourceOf(id) === "local" && { gcTime: 0 }),
   });
+}
+
+/**
+ * A cached lease while it is still usable, otherwise a fresh one. When
+ * `clearStreamLeases` drops the request under way, it is made again.
+ */
+export async function leaseFor(quality: AudioQuality, id: TrackId): Promise<StreamLease> {
+  try {
+    return await queryClient.fetchQuery(leaseOptions(quality, id));
+  } catch (error) {
+    if (error instanceof CancelledError) return leaseFor(quality, id);
+    throw error;
+  }
 }
 
 /** Forgets every resolved stream lease so the next song resolves fresh. */

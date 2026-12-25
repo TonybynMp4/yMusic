@@ -23,7 +23,7 @@ import type { Rating } from "@ymusic/youtube/host";
 
 import { engine as youtube } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
-import { leaseKey, leaseOptions } from "./leases.ts";
+import { leaseFor, leaseKey } from "./leases.ts";
 import { showSnackbar } from "@/lib/snackbar";
 import { classifyFailure, failureMessage, type PlaybackFailure } from "./playbackFailure.ts";
 import { queryClient } from "./query.ts";
@@ -236,6 +236,12 @@ export function usePlayer(
   const inMpv = useRef<TrackId | null>(null);
   /** The lease mpv is playing, for the degraded badge and stats for nerds. */
   const [streaming, setStreaming] = useState<StreamLease | null>(null);
+  /**
+   * The leases last given to mpv, to play and to follow it. Kept here because
+   * Settings can clear the cached ones while the song plays.
+   */
+  const given = useRef<StreamLease | null>(null);
+  const givenNext = useRef<StreamLease | null>(null);
 
   /**
    * Read at resolve time, so a change reaches the next song without a reload.
@@ -246,13 +252,6 @@ export function usePlayer(
   useEffect(() => {
     quality.current = settings.audioQuality;
   }, [settings.audioQuality]);
-
-  /** A cached lease while it is still usable, otherwise a fresh one. */
-  const leaseFor = useCallback(
-    (id: TrackId): Promise<StreamLease> =>
-      queryClient.fetchQuery(leaseOptions(quality.current, id)),
-    [],
-  );
 
   useEffect(() => {
     if (trackId === null) {
@@ -282,13 +281,14 @@ export function usePlayer(
 
     let cancelled = false;
     void (async () => {
-      const lease = await leaseFor(trackId);
+      const lease = await leaseFor(quality.current, trackId);
       // The user can skip while a lease is in flight; dropping the result is
       // correct, because a newer effect is already resolving the new track.
       if (cancelled) return;
       // Read after the lease, so a play pressed while it resolved holds.
       const paused = wantsPaused.current;
       queued.current = null;
+      given.current = lease;
       await load(lease, paused, resumeAt.current?.ms);
       inMpv.current = trackId;
       setStreaming(lease);
@@ -305,7 +305,7 @@ export function usePlayer(
       cancelled = true;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- attempt reloads the track on Retry
-  }, [trackId, attempt, engine, load, leaseFor]);
+  }, [trackId, attempt, engine, load]);
 
   // Hand mpv the next track while this one plays, so it opens it ahead of
   // time and goes on to it with no gap. Only once playing, so resolving it
@@ -335,10 +335,11 @@ export function usePlayer(
     const key = `${trackId}>${upcomingId}>${audioQuality}`;
     if (queued.current === key) return;
     let cancelled = false;
-    void leaseFor(upcomingId)
+    void leaseFor(audioQuality, upcomingId)
       .then((lease) => {
         if (cancelled) return;
         queued.current = key;
+        givenNext.current = lease;
         return engine.queueNext(trackId, lease);
       })
       .catch((error: unknown) =>
@@ -347,7 +348,7 @@ export function usePlayer(
     return () => {
       cancelled = true;
     };
-  }, [playing, joinable, upcomingId, trackId, leaseFor, audioQuality, engine]);
+  }, [playing, joinable, upcomingId, trackId, audioQuality, engine]);
 
   // A YouTube stream can resolve fine and still be refused once mpv asks for
   // it, and a 403 surfaces only here. Retry such a track once on the player
@@ -365,7 +366,7 @@ export function usePlayer(
         retried.current = failed;
         // The lease mpv refused: `streaming` may not have reached it yet.
         const key = leaseKey(quality.current, failed);
-        const refused = queryClient.getQueryData<StreamLease>(key)?.playerClient ?? null;
+        const refused = given.current?.trackId === failed ? given.current.playerClient : null;
         queryClient.removeQueries({ queryKey: key, exact: true });
         void (async () => {
           const lease = await resolveTrack(failed, {
@@ -379,6 +380,7 @@ export function usePlayer(
           const paused = wantsPaused.current;
           queued.current = null;
           const startMs = resumeAt.current?.trackId === failed ? resumeAt.current.ms : undefined;
+          given.current = lease;
           await load(lease, paused, startMs, RETRY_ATTEMPT);
           inMpv.current = failed;
           setStreaming(lease);
@@ -417,9 +419,9 @@ export function usePlayer(
         if (inMpv.current !== currentId()) return;
         inMpv.current = event.trackId;
         loadedId.current = event.trackId;
-        setStreaming(
-          queryClient.getQueryData<StreamLease>(leaseKey(quality.current, event.trackId)) ?? null,
-        );
+        const next = givenNext.current;
+        given.current = next?.trackId === event.trackId ? next : null;
+        setStreaming(given.current);
         retried.current = null;
         queued.current = null;
         cameUp.current = true;

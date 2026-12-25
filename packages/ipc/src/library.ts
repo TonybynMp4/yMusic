@@ -121,6 +121,11 @@ export async function libraryScan(): Promise<ScanReport> {
   return call("libraryScan");
 }
 
+/** Rescans, reading the cover of every song that has one again. */
+export async function libraryRebuildArt(): Promise<ScanReport> {
+  return call("libraryRebuildArt");
+}
+
 export async function libraryTracks(): Promise<LocalTrack[]> {
   return Promise.all((await call("libraryTracks")).map(toTrack));
 }

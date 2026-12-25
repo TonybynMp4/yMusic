@@ -12,5 +12,6 @@ expression: report
       "reason": "failed to parse Flac file"
     }
   ],
-  "removed": 0
+  "removed": 0,
+  "unavailable": []
 }

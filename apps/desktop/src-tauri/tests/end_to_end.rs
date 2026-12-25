@@ -38,7 +38,7 @@ fn a_scanned_track_plays_through_its_lease() {
     // asserting against a stub.
     std::env::set_var("YMUSIC_AUDIO_OUTPUT", "null");
 
-    let home = std::env::temp_dir().join(format!("ymusic-e2e-{}", std::process::id()));
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("end-to-end");
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).expect("temp home");
 

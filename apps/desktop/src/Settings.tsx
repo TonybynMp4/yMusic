@@ -6,8 +6,6 @@ import {
   type Browser,
   autostartGet,
   autostartSet,
-  cacheClear,
-  cacheSize,
   isTauri,
   openLogsFolder,
   platformSummary,
@@ -43,8 +41,16 @@ import { ScanSummary } from "./Sidebar.tsx";
 import type { AccountState } from "./useAccount.ts";
 import { searchHistoryIn } from "./useSearchHistory.ts";
 import type { LocalLibrary } from "./useLocalLibrary.ts";
-import { clearBrowseCache } from "./useBrowse.ts";
-import { clearSongYears } from "./useSongYear.ts";
+import {
+  type Cache,
+  clearCache,
+  clearEveryCache,
+  diskUse,
+  idlePageCount,
+  streamCount,
+  useCacheCount,
+} from "./caches.ts";
+import { formatBytes, plural } from "./format.ts";
 import { queryClient } from "./query.ts";
 import { errorMessage } from "./errors.ts";
 import type { UpdatesState } from "./useUpdates.ts";
@@ -248,7 +254,6 @@ export function SettingsView({ settings: { settings, update }, library, updates,
             />
           }
         />
-        {isTauri && <CacheRow />}
         <div className="flex items-center gap-6 px-4 py-3">
           <span className="flex-1 text-sm text-muted-foreground">
             {updates.installError ?? updates.status ?? "Find out whether a newer version is out."}
@@ -270,6 +275,8 @@ export function SettingsView({ settings: { settings, update }, library, updates,
           )}
         </div>
       </Section>
+
+      {isTauri && <CacheSection library={library} />}
 
       <Section title="About">
         <Row label="Version" control={<span className="text-sm">{version ?? "Unknown"}</span>} />
@@ -408,6 +415,7 @@ function AccountSection({ state }: { state: AccountState }) {
 function AutostartRow(props: { supported: boolean; inTray: boolean }) {
   const entry = useQuery({
     queryKey: ["autostart"],
+    meta: { page: false },
     queryFn: () =>
       autostartGet().catch((error: unknown) => {
         console.warn("could not read the login entry", error);
@@ -446,53 +454,154 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
 }
 
 /**
- * Every cache the app keeps, with the artwork's size and a way to empty them
- * all, so the app fetches and draws as on a cold start.
+ * Each cache with how much it holds and a button to empty it, off when there
+ * is nothing to empty. Clear all leaves the covers of local files alone, since
+ * they come from the user's own files and only a scan writes them.
  */
-function CacheRow() {
-  const [size, setSize] = useState<number | null>(null);
-  const [clearing, setClearing] = useState(false);
-  useEffect(() => {
-    cacheSize()
-      .then(setSize)
-      .catch((error: unknown) => console.warn("could not read the cache size", error));
-  }, []);
-  const clear = () => {
-    setClearing(true);
-    clearBrowseCache();
-    clearSongYears();
-    cacheClear()
-      .catch((error: unknown) => console.warn("could not clear the cache", error))
-      .then(cacheSize)
-      .then(setSize)
-      .catch((error: unknown) => console.warn("could not read the cache size", error))
-      .finally(() => setClearing(false));
+function CacheSection({ library }: { library: LocalLibrary }) {
+  const disk = useQuery({
+    queryKey: ["disk-use"],
+    meta: { page: false },
+    queryFn: () =>
+      diskUse().catch((error: unknown) => {
+        console.warn("could not read the cache sizes", error);
+        throw error;
+      }),
+    staleTime: 0,
+  });
+  const reread = () => queryClient.invalidateQueries({ queryKey: ["disk-use"] });
+  const clearing = useMutation({
+    mutationFn: (cache: Cache | "all") => (cache === "all" ? clearEveryCache() : clearCache(cache)),
+    onError: (error) => console.warn("could not clear the cache", error),
+    // Pages are only in memory, so the sizes on disk stay as they are.
+    onSettled: (_data, _error, cache) => (cache === "pages" ? undefined : reread()),
+  });
+  const [rebuildError, setRebuildError] = useState<string | null>(null);
+  const rebuild = async () => {
+    setRebuildError(null);
+    setRebuildError(await library.rebuildArt());
+    void reread();
   };
+  const pages = useCacheCount(idlePageCount);
+  const streams = useCacheCount(streamCount);
+  const use = disk.data;
+  // Null while the sizes are unknown, which leaves the buttons on.
+  const artwork = use ? use.artworkBytes + (use.webviewBytes ?? 0) : null;
+  const script = use ? use.playerScriptBytes : null;
+  const covers = use ? use.localArtBytes : null;
+  const playback = script === 0 ? streams : script;
+  const total = use
+    ? `${formatBytes(use.artworkBytes + (use.webviewBytes ?? 0) + use.playerScriptBytes + use.localArtBytes)} on disk. `
+    : "";
+
+  const failed = (cache: Cache | "all") =>
+    clearing.error && clearing.variables === cache
+      ? `Could not clear: ${errorMessage(clearing.error)}`
+      : null;
+  const clearRow = (cache: Cache) => ({
+    error: failed(cache),
+    busy: clearing.isPending,
+    onClick: () => clearing.mutate(cache),
+  });
+
+  return (
+    <Section
+      title="Cache"
+      description={
+        failed("all") ??
+        `${total}Clearing keeps your sign-in, settings, queue, ratings and history.`
+      }
+      action={
+        <Button
+          variant="outline"
+          disabled={(artwork === 0 && pages === 0 && playback === 0) || clearing.isPending}
+          onClick={() => clearing.mutate("all")}
+        >
+          <IconTrash />
+          Clear all
+        </Button>
+      }
+    >
+      <CacheRow
+        {...clearRow("artwork")}
+        label="Artwork"
+        amount={sizeText(artwork)}
+        empty={artwork === 0}
+        description={`Album art and thumbnails from YouTube${use ? `, up to ${formatBytes(use.artworkCapBytes)}` : ""}.${use?.webviewBytes ? " The size includes the webview's own cache." : ""}`}
+      />
+      <CacheRow
+        {...clearRow("pages")}
+        label="Pages and lists"
+        amount={pages === 0 ? "Empty" : plural(pages, "item")}
+        empty={pages === 0}
+        description="Pages, searches and song details you've opened, in memory until yMusic closes."
+      />
+      <CacheRow
+        {...clearRow("playback")}
+        label="Playback"
+        amount={script === 0 && streams > 0 ? plural(streams, "item") : sizeText(script)}
+        empty={playback === 0}
+        description="Stream addresses and YouTube's player script. Clear if songs won't start."
+      />
+      {(library.folders.length > 0 || (covers ?? 0) > 0) && (
+        <CacheRow
+          rebuild
+          label="Local file covers"
+          amount={sizeText(covers)}
+          empty={covers === 0}
+          busy={library.loading}
+          description="Copied from your music files. Rebuild reads them again. Clear all leaves them."
+          error={rebuildError && `Could not rebuild: ${rebuildError}`}
+          onClick={() => void rebuild()}
+        />
+      )}
+    </Section>
+  );
+}
+
+/** A cache, how much it holds, and the button that empties or rebuilds it. */
+function CacheRow(props: {
+  label: string;
+  amount: string;
+  description: string;
+  /** Shown in place of the description. */
+  error?: string | null;
+  empty: boolean;
+  busy: boolean;
+  rebuild?: boolean;
+  onClick: () => void;
+}) {
+  const verb = props.rebuild ? "Rebuild" : "Clear";
   return (
     <Row
-      label="Cache"
+      label={props.label}
       action
-      description={cacheDescription(size)}
+      description={props.error ?? props.description}
       control={
-        <Button variant="outline" disabled={clearing} onClick={clear}>
-          <IconTrash />
-          Clear
-        </Button>
+        <>
+          <span className="shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
+            {props.amount}
+          </span>
+          <Button
+            variant="outline"
+            className="w-24"
+            aria-label={`${verb} ${props.label.toLowerCase()}`}
+            disabled={props.empty || props.busy}
+            onClick={props.onClick}
+          >
+            {props.rebuild ? <IconRefresh /> : <IconTrash />}
+            {verb}
+          </Button>
+        </>
       }
     />
   );
 }
 
-function cacheDescription(bytes: number | null): string {
-  const kept = "Sign-in, settings and history stay.";
-  const memory = "the pages and song years kept in memory this session";
-  if (bytes === 0) return `No album art on disk yet. Clearing still empties ${memory}. ${kept}`;
-  const what = `album art and thumbnails kept on this computer. Clearing deletes them, along with ${memory}. ${kept}`;
-  if (bytes === null) return `The ${what}`;
-  const mb = bytes / (1024 * 1024);
-  const size =
-    mb >= 10 ? `${Math.round(mb)} MB` : mb >= 0.1 ? `${mb.toFixed(1)} MB` : "Under 0.1 MB";
-  return `${size} of ${what}`;
+/** Blank until the size is known. */
+function sizeText(bytes: number | null): string {
+  if (bytes === null) return "";
+  return bytes === 0 ? "Empty" : formatBytes(bytes);
 }
 
 function useBrowsers(enabled: boolean): Browser[] {
@@ -576,11 +685,25 @@ function Choice<T extends string>(props: {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** `action` sits across from the title, for a button that acts on the whole section. */
+function Section(props: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-1">
-      <h2 className="mb-1 text-lg font-semibold">{title}</h2>
-      <div className="flex flex-col divide-y rounded-lg border bg-card">{children}</div>
+      <div className="mb-1 flex items-end gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 className="text-lg font-semibold">{props.title}</h2>
+          {props.description && (
+            <p className="text-xs text-muted-foreground">{props.description}</p>
+          )}
+        </div>
+        {props.action}
+      </div>
+      <div className="flex flex-col divide-y rounded-lg border bg-card">{props.children}</div>
     </section>
   );
 }

@@ -1,5 +1,17 @@
 import { hashKey, QueryClient, type Query, type QueryKey } from "@tanstack/react-query";
 
+declare module "@tanstack/react-query" {
+  interface Register {
+    queryMeta: {
+      /**
+       * False on a query that is not a page, list or lookup from YouTube, so
+       * Settings neither counts nor clears it as one.
+       */
+      page?: false;
+    };
+  }
+}
+
 /** When this run started. Data from before it came from a persister. */
 const launched = Date.now();
 

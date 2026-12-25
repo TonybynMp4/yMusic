@@ -56,8 +56,9 @@ macro_rules! ymusic_specta {
                 library_folders,
                 library_folder_cover,
                 library_add_folder::<$r>,
-                library_remove_folder,
-                library_scan,
+                library_remove_folder::<$r>,
+                library_scan::<$r>,
+                library_rebuild_art::<$r>,
                 library_tracks,
                 library_search,
                 library_resolve,
@@ -80,7 +81,7 @@ macro_rules! ymusic_specta {
                 update_check::<$r>,
                 update_install::<$r>,
                 open_logs_folder::<$r>,
-                cache_size,
+                cache_info::<$r>,
                 cache_clear::<$r>,
             ])
             .constant("defaultSettings", $crate::settings::Settings::default())

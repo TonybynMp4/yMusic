@@ -5,12 +5,15 @@ import {
   libraryAddFolder,
   libraryFolderCover,
   libraryFolders,
+  libraryRebuildArt,
   libraryRemoveFolder,
   libraryScan,
   librarySearch,
   type LocalTrack,
   type ScanReport,
 } from "@ymusic/ipc";
+
+import { errorMessage } from "./errors.ts";
 
 export interface LocalLibraryState {
   /** Every local track, for the folder pages. */
@@ -44,8 +47,11 @@ export function useLocalLibrary(query: string) {
     error: isTauri ? null : NOT_DESKTOP,
   });
 
-  /** Reads the library again. `loading` is already set. */
-  const reload = useCallback(async () => {
+  /**
+   * Reads the library again. `loading` is already set. `failure` is what went
+   * wrong with the change before it, which a good read must not hide.
+   */
+  const reload = useCallback(async (failure: string | null = null) => {
     if (!isTauri) {
       setState((s) => ({ ...s, loading: false, error: NOT_DESKTOP }));
       return;
@@ -53,7 +59,7 @@ export function useLocalLibrary(query: string) {
     try {
       // A blank search is everything, matching the Rust side.
       const [all, folders] = await Promise.all([librarySearch(""), libraryFolders()]);
-      setState((s) => ({ ...s, all, folders, loading: false, error: null }));
+      setState((s) => ({ ...s, all, folders, loading: false, error: failure }));
       // Looked up on every reload, which follows each scan, so a cover added,
       // replaced or removed since shows. After the songs, so art never holds
       // them up, and a failed lookup only costs the art.
@@ -98,18 +104,23 @@ export function useLocalLibrary(query: string) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version reruns the search after a change
   }, [query, version]);
 
-  /** Runs a change to the library, then reloads it and any search showing. */
+  /**
+   * Runs a change to the library, then reloads it and any search showing.
+   * Resolves to why the change failed, or null.
+   */
   const change = useCallback(
-    async (run: () => Promise<ScanReport | null | void>) => {
+    async (run: () => Promise<ScanReport | null | void>): Promise<string | null> => {
+      let failure: string | null = null;
       setState((s) => ({ ...s, loading: true }));
       try {
         const report = await run();
         if (report) setState((s) => ({ ...s, report }));
       } catch (error) {
-        setState((s) => ({ ...s, error: String(error) }));
+        failure = errorMessage(error);
       }
-      await reload();
+      await reload(failure);
       setVersion((v) => v + 1);
+      return failure;
     },
     [reload],
   );
@@ -123,7 +134,10 @@ export function useLocalLibrary(query: string) {
 
   const rescan = useCallback(() => change(libraryScan), [change]);
 
-  return { ...state, addFolder, removeFolder, rescan };
+  /** Reads every song's cover again. */
+  const rebuildArt = useCallback(() => change(libraryRebuildArt), [change]);
+
+  return { ...state, addFolder, removeFolder, rescan, rebuildArt };
 }
 
 /** The tracks under `folder`, by path prefix. Either separator, for Windows. */

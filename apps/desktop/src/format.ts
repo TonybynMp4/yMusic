@@ -14,7 +14,19 @@ export function formatTotal(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
   if (hours === 0) return plural(minutes, "minute");
   return rest === 0 ? plural(hours, "hour") : `${plural(hours, "hour")}, ${plural(rest, "minute")}`;
+}
+
+/** `1 image`, `3 images`. */
+export function plural(n: number, unit: string): string {
+  return `${n.toLocaleString("en")} ${unit}${n === 1 ? "" : "s"}`;
+}
+
+/** A size on disk: `512 B`, `4.2 KB`, `37 MB`. */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  const [size, unit] = kb < 1023.5 ? [kb, "KB"] : [kb / 1024, "MB"];
+  return `${size < 9.95 ? size.toFixed(1) : Math.round(size)} ${unit}`;
 }

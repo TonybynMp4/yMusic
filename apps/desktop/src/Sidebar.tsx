@@ -23,6 +23,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { plural } from "./format.ts";
 import { InteractionArea, useCreateRadio, useNewPlaylist, type Subject } from "./Interactions.tsx";
 import { viewKey, type View } from "./useBrowse.ts";
 import { folderName } from "./useLocalLibrary.ts";
@@ -72,7 +73,7 @@ export function Sidebar(props: Props) {
     {
       view: { kind: "local", id: "" },
       title: "Local files",
-      subtitle: `${props.localCount} song${props.localCount === 1 ? "" : "s"}`,
+      subtitle: plural(props.localCount, "song"),
       icon: <IconDeviceDesktop size={18} stroke={1.75} />,
     },
     ...props.playlists.filter((p) => p.id !== LIKED_MUSIC).map((p) => playlistEntry(p)),
@@ -282,16 +283,21 @@ function Item(props: {
 }
 
 export function ScanSummary({ report }: { report: ScanReport }) {
-  const { added, updated, removed, unchanged, failed } = report;
+  const { added, updated, removed, unchanged, failed, unavailable } = report;
   return (
     <div className="border-t px-4 py-2 text-[11px] text-muted-foreground">
       <p>
         {added} added · {updated} updated · {removed} removed · {unchanged} unchanged
       </p>
+      {unavailable.length > 0 && (
+        <p className="mt-1 text-amber-500" title={unavailable.join("\n")}>
+          Could not open {unavailable.map(folderName).join(", ")}, so its songs were kept
+        </p>
+      )}
       {failed.length > 0 && (
         <details className="mt-1">
           <summary className="cursor-pointer text-amber-500">
-            {failed.length} file{failed.length === 1 ? "" : "s"} could not be read
+            {plural(failed.length, "file")} could not be read
           </summary>
           <ul className="mt-1 space-y-1">
             {failed.slice(0, 10).map((failure) => (

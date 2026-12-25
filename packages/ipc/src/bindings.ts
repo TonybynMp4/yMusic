@@ -95,9 +95,16 @@ export const commands = {
 	 */
 	failed: ScanFailure[],
 	removed: number,
+	/**
+	 *  Folders that could not be read at all, as when their drive is not
+	 *  mounted. Their songs are kept.
+	 */
+	unavailable: string[],
 } | null>("library_add_folder"),
 	libraryRemoveFolder: (path: string) => __TAURI_INVOKE<null>("library_remove_folder", { path }),
 	libraryScan: () => __TAURI_INVOKE<ScanReport>("library_scan"),
+	/**  Rescans, reading the cover of every song that has one again. */
+	libraryRebuildArt: () => __TAURI_INVOKE<ScanReport>("library_rebuild_art"),
 	libraryTracks: () => __TAURI_INVOKE<LocalTrack[]>("library_tracks"),
 	librarySearch: (query: string) => __TAURI_INVOKE<LocalTrack[]>("library_search", { query }),
 	/**
@@ -185,15 +192,12 @@ export const commands = {
 	 *  report.
 	 */
 	openLogsFolder: () => __TAURI_INVOKE<null>("open_logs_folder"),
+	/**  How much each disk cache holds. */
+	cacheInfo: () => __TAURI_INVOKE<CacheInfo>("cache_info"),
 	/**
-	 *  How many bytes the artwork cache takes on disk, the only cache with a size
-	 *  worth showing.
-	 */
-	cacheSize: () => __TAURI_INVOKE<number>("cache_size"),
-	/**
-	 *  Deletes the cached artwork and empties the webview's own memory and disk
-	 *  caches, so the app fetches and draws as on a cold start. Cookies and
-	 *  storage stay. The frontend drops its in-memory pages itself.
+	 *  Deletes the cached artwork and empties the webview's memory and disk caches.
+	 *  Cookies, storage, settings, the account and the saved queue stay. The
+	 *  frontend drops what it keeps in memory itself.
 	 */
 	cacheClear: () => __TAURI_INVOKE<null>("cache_clear"),
 };
@@ -254,6 +258,18 @@ export type AudioStats = {
 export type Browser = {
 	id: string,
 	name: string,
+};
+
+/**  The disk caches Rust owns, and the webview's. */
+export type CacheInfo = {
+	/**  Remote artwork and thumbnails kept in `<cache>/images`. */
+	artworkBytes: number,
+	/**  The size past which that folder drops its least recently drawn images. */
+	artworkCapBytes: number,
+	/**  Covers copied out of local files and folders into `<cache>/art`. */
+	localArtBytes: number,
+	/**  The webview's own disk cache, where the platform reports it (Linux). */
+	webviewBytes: number | null,
 };
 
 /**
@@ -446,6 +462,11 @@ export type ScanReport = {
 	 */
 	failed: ScanFailure[],
 	removed: number,
+	/**
+	 *  Folders that could not be read at all, as when their drive is not
+	 *  mounted. Their songs are kept.
+	 */
+	unavailable: string[],
 };
 
 /**  Where searches are remembered. */

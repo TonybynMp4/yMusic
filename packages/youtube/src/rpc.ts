@@ -76,6 +76,7 @@ export interface EngineWorkerApi {
   moveInPlaylist: YouTubeEngine["moveInPlaylist"];
   deletePlaylist: YouTubeEngine["deletePlaylist"];
   resolve: YouTubeEngine["resolve"];
+  clearPlaybackCache: YouTubeEngine["clearPlaybackCache"];
   played: YouTubeEngine["played"];
   watched: YouTubeEngine["watched"];
   serverQueue: YouTubeEngine["serverQueue"];

@@ -36,7 +36,7 @@ const ALLOWED_HOSTS: [&str; 3] = [".googleusercontent.com", ".ggpht.com", ".ytim
 /// query. It is the one path on `music.youtube.com` the scheme fetches.
 const RADIO_ART: &str = "music.youtube.com/image/radioart?";
 /// The cache trims itself back to `TRIM_TO_BYTES` once it passes this.
-const CAP_BYTES: u64 = 100 * 1024 * 1024;
+pub const CAP_BYTES: u64 = 100 * 1024 * 1024;
 const TRIM_TO_BYTES: u64 = 90 * 1024 * 1024;
 /// How much is written between two checks of the cache's size.
 const CHECK_EVERY_BYTES: u64 = 4 * 1024 * 1024;
@@ -369,14 +369,15 @@ fn clear(store: &Store, dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn size(dir: &Path) -> std::io::Result<u64> {
+/// The bytes a cache folder holds, not counting its subfolders.
+pub(crate) fn size(dir: &Path) -> std::io::Result<u64> {
     Ok(files(dir)?.iter().map(|(_, len, _)| len).sum())
 }
 
 /// The files in the folder with their modification time and size. A folder
 /// not created yet is empty, and an entry that cannot be read (a write
 /// renaming it away, say) is skipped.
-fn files(dir: &Path) -> std::io::Result<Vec<(SystemTime, u64, PathBuf)>> {
+pub(crate) fn files(dir: &Path) -> std::io::Result<Vec<(SystemTime, u64, PathBuf)>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),

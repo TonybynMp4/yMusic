@@ -4,7 +4,12 @@ import { Platform } from "youtubei.js";
 
 import { playerEvaluator } from "./client.ts";
 import type { ExtractorApi } from "./extractor.ts";
-import { extractInWorker, type ExtractorWorker } from "./host.ts";
+import {
+  clearPlayerScriptCache,
+  extractInWorker,
+  type ExtractorWorker,
+  playerScriptCacheBytes,
+} from "./host.ts";
 import { playerFrom } from "./player-extract.ts";
 import { currentPlayerId, type PlayerScript } from "./player-script.ts";
 
@@ -100,7 +105,8 @@ describe("analysing in a worker", () => {
         },
       });
     };
-    return { counts, source: extractInWorker(fetch, startWorker, memoryStorage()) };
+    const storage = memoryStorage();
+    return { counts, storage, source: extractInWorker(fetch, startWorker, storage) };
   }
 
   it("ends the worker once it has the script", async () => {
@@ -122,6 +128,17 @@ describe("analysing in a worker", () => {
     await source("def456", "18.1.0");
     await source("def456", "18.2.0");
     expect(counts.workers).toBe(3);
+  });
+
+  it("analyses again once the kept script is cleared", async () => {
+    const { counts, storage, source } = setup();
+    expect(playerScriptCacheBytes(storage)).toBe(0);
+    await source("abc123", "18.1.0");
+    expect(playerScriptCacheBytes(storage)).toBeGreaterThan(0);
+    clearPlayerScriptCache(storage);
+    expect(playerScriptCacheBytes(storage)).toBe(0);
+    await source("abc123", "18.1.0");
+    expect(counts.workers).toBe(2);
   });
 
   it("rejects and ends a worker that dies mid-parse", async () => {

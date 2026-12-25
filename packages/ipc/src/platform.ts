@@ -1,7 +1,7 @@
-import type { PlatformSummary, Update } from "./bindings.ts";
+import type { CacheInfo, PlatformSummary, Update } from "./bindings.ts";
 import { call } from "./tauri.ts";
 
-export type { Install, InstallFlavor, PlatformSummary, Update } from "./bindings.ts";
+export type { CacheInfo, Install, InstallFlavor, PlatformSummary, Update } from "./bindings.ts";
 
 /**
  * Where the app runs. `supportsInAppUpdate` is false when the build cannot
@@ -36,14 +36,14 @@ export async function openLogsFolder(): Promise<void> {
   await call("openLogsFolder");
 }
 
-/** How many bytes the artwork cache takes on disk, the only cache with a size to show. */
-export async function cacheSize(): Promise<number> {
-  return call("cacheSize");
+/** How much each disk cache holds. */
+export async function cacheInfo(): Promise<CacheInfo> {
+  return call("cacheInfo");
 }
 
 /**
  * Deletes the cached artwork and empties the webview's memory and disk caches.
- * Cookies, storage, settings and the account stay.
+ * Cookies, storage, settings, the account and the saved queue stay.
  */
 export async function cacheClear(): Promise<void> {
   await call("cacheClear");

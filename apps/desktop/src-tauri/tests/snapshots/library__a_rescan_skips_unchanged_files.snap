@@ -8,13 +8,15 @@ expression: "[first, second]"
     "updated": 0,
     "unchanged": 0,
     "failed": [],
-    "removed": 0
+    "removed": 0,
+    "unavailable": []
   },
   {
     "added": 0,
     "updated": 0,
     "unchanged": 3,
     "failed": [],
-    "removed": 0
+    "removed": 0,
+    "unavailable": []
   }
 ]

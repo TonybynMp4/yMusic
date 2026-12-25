@@ -32,7 +32,7 @@ On "high", a Premium format wins whenever one is offered, Opus before AAC, then 
 
 So the engine worker never parses it. It reads the current player id from the iframe API and asks the main thread for the analysed script. The main thread downloads `base.js`, hands it to a worker started for the job (`player-script.worker.ts`), and ends that worker once it has the result, which takes the memory with it. The result is plain data and is kept in `localStorage` under the player id and the youtubei.js version, so the next launch on the same script skips the download and the parse. YouTube moves to a new script every week or so.
 
-`WEB_REMIX` and `TV_SIMPLY` each get their own youtubei.js `Player` over the one analysed script, since only `TV_SIMPLY`'s carries a PO token. The engine asks for the script the first time one of them is needed, and once for its life: on the first song when signed in, and only on a fallback when signed out. Outside the app (tests, Node), the engine analyses it in place.
+`WEB_REMIX` and `TV_SIMPLY` each get their own youtubei.js `Player` over the one analysed script, since only `TV_SIMPLY`'s carries a PO token. The engine asks for the script the first time one of them is needed, and again once 12 hours have passed: on the first song when signed in, and only on a fallback when signed out. While YouTube serves the same script, asking again costs one small request, since the analysis is kept. Outside the app (tests, Node), the engine analyses it in place.
 
 SABR would not avoid this: its streaming URL carries an `n` too, deciphered with the same script.
 

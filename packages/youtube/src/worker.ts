@@ -82,6 +82,7 @@ export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): 
       engine.moveInPlaylist(playlistId, itemId, beforeItemId),
     deletePlaylist: (playlistId) => engine.deletePlaylist(playlistId),
     resolve: (videoId, options) => engine.resolve(videoId, options),
+    clearPlaybackCache: () => engine.clearPlaybackCache(),
     played: (videoId, playlistId) => engine.played(videoId, playlistId),
     watched: (handle, report) => engine.watched(handle, report),
     serverQueue: () => engine.serverQueue(),

@@ -27,11 +27,6 @@ export function lookUpYear(videoId: VideoId): Promise<number | null> {
   return queryClient.fetchQuery(yearOptions(videoId)).catch(() => null);
 }
 
-/** Forgets the years looked up so far. */
-export function clearSongYears(): void {
-  queryClient.removeQueries({ queryKey: ["song-year"] });
-}
-
 /**
  * The year the track's album came out. Most tracks bring it with them; a
  * YouTube song from a playlist or search does not, and is looked up.

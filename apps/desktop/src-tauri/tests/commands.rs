@@ -282,7 +282,7 @@ fn library_commands_round_trip_over_ipc() {
         .build(tauri::generate_context!())
         .expect("mock app");
 
-    let home = std::env::temp_dir().join(format!("ymusic-ipc-library-{}", std::process::id()));
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("ipc-library");
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).expect("temp home");
     app.manage(Library::open_in_memory(home.join("art")).expect("in-memory library"));
@@ -392,6 +392,51 @@ fn library_commands_round_trip_over_ipc() {
 
     get_ipc_response(&webview, request("library_scan", serde_json::json!({})))
         .expect("library_scan should succeed with no folders");
+
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn clearing_the_cache_empties_the_artwork_and_leaves_local_covers() {
+    let app = mock_builder()
+        .invoke_handler(ymusic_invoke_handler!(tauri::test::MockRuntime))
+        .build(tauri::generate_context!())
+        .expect("mock app");
+
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("ipc-cache");
+    let _ = std::fs::remove_dir_all(&home);
+    let images_dir = home.join("images");
+    let art_dir = home.join("art");
+    std::fs::create_dir_all(&images_dir).expect("images dir");
+    std::fs::create_dir_all(&art_dir).expect("art dir");
+    std::fs::write(images_dir.join("thumb1"), [0u8; 120]).expect("write artwork");
+    std::fs::write(art_dir.join("local_1.jpg"), [0u8; 80]).expect("write local art");
+
+    app.manage(ymusic_lib::images::Images::new(images_dir));
+    app.manage(Library::open_in_memory(art_dir).expect("in-memory library"));
+
+    // Not "main": the mock runtime has no webview cache to clear.
+    let webview = WebviewWindowBuilder::new(&app, "other", Default::default())
+        .build()
+        .expect("mock webview");
+
+    let info = get_ipc_response(&webview, request("cache_info", serde_json::json!({})))
+        .expect("cache_info should succeed")
+        .deserialize::<serde_json::Value>()
+        .expect("cache info json");
+    assert_eq!(info["artworkBytes"], 120);
+    assert_eq!(info["localArtBytes"], 80);
+    assert_eq!(info["artworkCapBytes"], ymusic_lib::images::CAP_BYTES);
+
+    get_ipc_response(&webview, request("cache_clear", serde_json::json!({})))
+        .expect("cache_clear should succeed");
+
+    let after = get_ipc_response(&webview, request("cache_info", serde_json::json!({})))
+        .expect("cache_info after clearing")
+        .deserialize::<serde_json::Value>()
+        .expect("cache info json");
+    assert_eq!(after["artworkBytes"], 0);
+    assert_eq!(after["localArtBytes"], 80);
 
     let _ = std::fs::remove_dir_all(&home);
 }

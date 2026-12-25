@@ -1,10 +1,10 @@
 import type { Innertube } from "youtubei.js";
 
 /**
- * Calls to YouTube's private API (InnerTube), sent as YouTube Music's web
- * client. The session cookie comes from that client, and YouTube flags a
- * cookie sent by another one. youtubei.js's own helpers often use the plain
- * web or TV client, so prefer these.
+ * Calls to YouTube's private API (InnerTube), sent as the browsing client,
+ * `YTMUSIC` to youtubei.js. The session cookie comes from that client, and
+ * YouTube flags a cookie sent by another one. youtubei.js's own helpers often
+ * use the plain web or TV client, so prefer these.
  */
 const CLIENT = "YTMUSIC";
 

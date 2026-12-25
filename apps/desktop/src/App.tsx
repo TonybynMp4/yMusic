@@ -43,7 +43,8 @@ import { useSavedQueue } from "./useSavedQueue.ts";
 import { searchHistoryIn, useSearchHistory } from "./useSearchHistory.ts";
 import { useSettings } from "./useSettings.ts";
 import { useUpdates } from "./useUpdates.ts";
-import { usePlayer, type PlayFrom } from "./usePlayer.ts";
+import { usePlayer } from "./usePlayer.ts";
+import type { PlayFrom } from "./useQueueSource.ts";
 import { useViewHistory, useBackShortcuts } from "./useViewHistory.ts";
 import { useYouTubeSearch } from "./useYouTubeSearch.ts";
 

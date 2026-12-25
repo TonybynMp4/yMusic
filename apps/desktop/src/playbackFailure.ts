@@ -91,3 +91,8 @@ export function failureMessage(kind: FailureKind, title: string, skipped = false
       return `Couldn't play ${title}`;
   }
 }
+
+/** A transport failure that has no user-visible consequence beyond not happening. */
+export function logPlaybackFailure(error: unknown): void {
+  console.error("playback command failed", error);
+}

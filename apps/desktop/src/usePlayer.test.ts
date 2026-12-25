@@ -245,6 +245,15 @@ describe("the next song", () => {
     expect(mpv.queueNext).toHaveBeenLastCalledWith(id(1), null);
   });
 
+  it("is taken back under repeat-one, which plays the same song again", async () => {
+    const { player } = render();
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await playing();
+    await run(() => player().setRepeat("one"));
+    expect(mpv.queueNext).toHaveBeenLastCalledWith(id(1), null);
+    expect(mpv.queueNext).toHaveBeenCalledTimes(2);
+  });
+
   it("is resolved again at a new quality", async () => {
     const { player, rerender } = render();
     await run(() => player().playTrack(songs(1, 2), id(1)));

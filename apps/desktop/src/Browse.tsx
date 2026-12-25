@@ -50,7 +50,7 @@ import {
   type View,
 } from "./useBrowse.ts";
 import { LIKED_MUSIC } from "./libraryPlaylists.ts";
-import type { PlayFrom } from "./usePlayer.ts";
+import type { PlayFrom } from "./useQueueSource.ts";
 
 /** What a browse page needs of the player and the navigation stack. */
 export interface BrowseActions {

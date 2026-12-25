@@ -10,7 +10,7 @@ import { RatingButtons, type RatingProps } from "./Rating.tsx";
 import { StatsForNerds } from "./StatsForNerds.tsx";
 import { Byline, TitleLink } from "./TrackList.tsx";
 import type { Route } from "./useBrowse.ts";
-import type { RadioEdit } from "./usePlayer.ts";
+import type { RadioEdit } from "./useQueueSource.ts";
 import { useSongYear } from "./useSongYear.ts";
 
 /**

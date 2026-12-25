@@ -117,7 +117,12 @@ export function useLocalLibrary(query: string) {
   const addFolder = useCallback(() => change(() => libraryAddFolder()), [change]);
 
   const removeFolder = useCallback(
-    (path: string) => change(() => libraryRemoveFolder(path)),
+    (path: string) =>
+      change(async () => {
+        await libraryRemoveFolder(path);
+        // The last scan's summary may name the folder that just went.
+        setState((s) => ({ ...s, report: null }));
+      }),
     [change],
   );
 

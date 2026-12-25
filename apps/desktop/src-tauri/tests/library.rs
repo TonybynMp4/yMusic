@@ -335,6 +335,52 @@ fn a_folder_that_is_not_there_keeps_its_tracks() {
     assert_eq!(report.unreadable_folders, vec![]);
 }
 
+/// The parent holds the tracks, as it is scanned first, and reads without an
+/// error once the drive's mount point is gone.
+#[test]
+fn a_missing_folder_inside_another_keeps_its_tracks() {
+    let home = TempHome::new("nested");
+    let library = home.library();
+
+    let media = home.0.join("media");
+    let drive = media.join("drive");
+    std::fs::create_dir_all(&drive).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), drive.join("a.flac")).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/02.mp3"), media.join("b.mp3")).unwrap();
+    library.add_folder(&media).expect("add folder");
+    library.add_folder(&drive).expect("add folder");
+    assert_eq!(library.scan_all().expect("scan").added, 2);
+
+    std::fs::remove_file(media.join("b.mp3")).unwrap();
+    std::fs::rename(&drive, home.0.join("unplugged")).unwrap();
+    assert_eq!(library.scan_all().expect("rescan").removed, 1);
+    let left = library.tracks().expect("tracks");
+    assert_eq!(left.len(), 1);
+    assert!(left[0].path.ends_with("a.flac"), "got: {}", left[0].path);
+}
+
+/// The database holds a name that is not UTF-8 with its bad bytes replaced.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unreadable_subfolder_not_named_in_utf8_keeps_its_tracks() {
+    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+
+    let home = TempHome::new("latin1");
+    let library = home.library();
+
+    let scratch = home.0.join("scratch");
+    let locked = scratch.join(std::ffi::OsStr::from_bytes(b"Caf\xe9"));
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), locked.join("a.flac")).unwrap();
+    library.add_folder(&scratch).expect("add folder");
+    assert_eq!(library.scan_all().expect("scan").added, 1);
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let report = library.scan_all();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(report.expect("rescan").removed, 0);
+}
+
 /// Only what is under the unreadable folder is kept: one that can never be
 /// read, such as a drive's `lost+found`, must not stop the rest from pruning.
 #[cfg(unix)]

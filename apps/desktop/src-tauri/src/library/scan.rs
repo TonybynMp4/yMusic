@@ -100,13 +100,20 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
     let folder_key = folder.to_string_lossy().to_string();
     let mut report = ScanReport::default();
     let mut seen = HashSet::new();
-    let mut unreadable = Vec::new();
+    // A library folder inside this one can be on an unplugged drive, whose mount
+    // point is then gone from here without an error.
+    let mut unreadable: Vec<PathBuf> = library
+        .folders()?
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|other| std::fs::read_dir(other).is_err())
+        .collect();
 
     for entry in WalkDir::new(folder).follow_links(false) {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                let path = error.path().unwrap_or(folder).to_path_buf();
+                let path = error.path().unwrap_or(folder);
                 tracing::warn!(path = %path.display(), %error, "could not look in a folder");
                 // An error partway through a listing has no path. The folder did
                 // open then, so it is not reported.
@@ -118,7 +125,8 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
                             .map_or_else(|| error.to_string(), |io| io.to_string()),
                     });
                 }
-                unreadable.push(path);
+                // Spelled as the `path` column has it, for `prune_missing`.
+                unreadable.push(PathBuf::from(path.to_string_lossy().into_owned()));
                 continue;
             }
         };

@@ -251,6 +251,8 @@ function Playlist({
         }
       />
       <TrackList
+        // A row held on one playlist must not carry over to the next.
+        key={route.id}
         tracks={page.tracks}
         currentId={actions.currentId}
         playing={actions.playing}

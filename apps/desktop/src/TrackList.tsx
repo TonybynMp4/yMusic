@@ -1,21 +1,16 @@
-import {
-  IconDots,
-  IconGripVertical,
-  IconPlayerPauseFilled,
-  IconPlayerPlayFilled,
-} from "@tabler/icons-react";
+import { IconDots, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
 import { isPlayable, type Track, type TrackId } from "@ymusic/core";
-import { Fragment, memo, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode, useMemo } from "react";
 
 import { Art } from "@/components/Art";
 import { VirtualList } from "@/components/VirtualList";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "./format.ts";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
+import { ReorderArea, ReorderHandle, sourceOf, useRowReorder } from "./rowReorder.tsx";
 import { useScrollParent } from "./scroll.ts";
 import type { Route } from "./useBrowse.ts";
 import { UnavailableBadge } from "./UnavailableBadge.tsx";
-import { sourceOf, useRowDrag } from "./useRowDrag.ts";
 import { useStableHandler } from "./useStableHandler.ts";
 
 interface Props {
@@ -31,7 +26,7 @@ interface Props {
   onOpen?: ((route: Route) => void) | undefined;
   /** Leave the album out of the byline, as on the album's own page. */
   hideAlbum?: boolean;
-  /** Set on your own playlist: rows can be removed, and reordered by dragging. */
+  /** Set on your own playlist: rows can be removed, and reordered. */
   editing?:
     | { onRemove: (index: number) => void; onMove: (from: number, to: number) => void }
     | undefined;
@@ -56,17 +51,17 @@ export function TrackList(props: Props) {
   const onToggle = useStableHandler(props.onToggle);
   const open = useStableHandler((route: Route) => props.onOpen?.(route));
   const onOpen = props.onOpen === undefined ? undefined : open;
-  const move = useStableHandler((from: number, to: number) => props.editing?.onMove(from, to));
-  const { drag, startDrag } = useRowDrag(scroller, ROW_HEIGHT, tracks.length, move);
+  const ids = useMemo(() => tracks.map((track) => track.id), [tracks]);
+  const { drag, keys, events } = useRowReorder(scroller, ids, (from, to) =>
+    props.editing?.onMove(from, to),
+  );
   const remove = useStableHandler((index: number) => props.editing?.onRemove(index));
-  const dragStart = useStableHandler(startDrag);
   const editable = props.editing !== undefined;
   const onRemove = editable ? remove : undefined;
-  const onDragStart = editable ? dragStart : undefined;
   if (tracks.length === 0) return null;
 
   // While a row is dragged, the rows draw in the order it would leave them.
-  const row = (position: number) => {
+  const row = (position: number, lifted = false) => {
     const index = sourceOf(position, drag);
     const track = tracks[index]!;
     const isCurrent = track.id === currentId;
@@ -81,33 +76,37 @@ export function TrackList(props: Props) {
         onOpen={onOpen}
         hideAlbum={hideAlbum}
         onRemove={onRemove}
-        onDragStart={onDragStart}
-        dragging={drag?.from === index}
-        dragActive={drag !== null}
+        moveId={editable ? keys[index] : undefined}
+        lifted={lifted}
+        placeholder={!lifted && drag?.from === index}
       />
     );
   };
-  // By position too: a playlist can hold the same track twice.
-  const key = (position: number) => `${position}:${tracks[sourceOf(position, drag)]!.id}`;
+  const key = (position: number) => keys[sourceOf(position, drag)]!;
+  // Rows let the pointer through during a drag, so none lights up under it.
+  const className = drag ? "pointer-events-none" : undefined;
 
-  if (scroller && tracks.length >= VIRTUAL_FROM) {
-    return (
-      <VirtualList
-        count={tracks.length}
-        scroller={scroller}
-        rowHeight={ROW_HEIGHT}
-        overscan={OVERSCAN}
-        getKey={key}
-        renderRow={row}
-      />
-    );
-  }
   return (
-    <ul>
-      {tracks.map((_, position) => (
-        <li key={key(position)}>{row(position)}</li>
-      ))}
-    </ul>
+    <ReorderArea events={events} lifted={drag && row(drag.to, true)}>
+      {scroller && tracks.length >= VIRTUAL_FROM ? (
+        <VirtualList
+          count={tracks.length}
+          scroller={scroller}
+          rowHeight={ROW_HEIGHT}
+          overscan={OVERSCAN}
+          pinned={drag?.to}
+          getKey={key}
+          className={className}
+          renderRow={row}
+        />
+      ) : (
+        <ul className={className}>
+          {tracks.map((_, position) => (
+            <li key={key(position)}>{row(position)}</li>
+          ))}
+        </ul>
+      )}
+    </ReorderArea>
   );
 }
 
@@ -120,15 +119,15 @@ interface RowProps {
   onToggle: () => void;
   onOpen: ((route: Route) => void) | undefined;
   hideAlbum: boolean | undefined;
-  /** Where the row is in the list, for removing or dragging it. */
+  /** Where the row is in the list, for removing it. */
   index: number;
-  /** Set on your own playlist's rows, which can be removed and dragged. */
+  /** Set on your own playlist's rows, which can be removed and moved. */
   onRemove: ((index: number) => void) | undefined;
-  onDragStart: ((index: number, event: ReactPointerEvent) => void) | undefined;
-  /** Picked up and following the pointer. */
-  dragging: boolean;
-  /** Some row is being dragged, so none takes the pointer. */
-  dragActive: boolean;
+  moveId: string | undefined;
+  /** The copy that follows the pointer while the row is dragged. */
+  lifted: boolean;
+  /** The dragged row's place in the list, left empty for it to land in. */
+  placeholder: boolean;
 }
 
 const Row = memo(function Row({
@@ -141,9 +140,9 @@ const Row = memo(function Row({
   onOpen,
   hideAlbum,
   onRemove,
-  onDragStart,
-  dragging,
-  dragActive,
+  moveId,
+  lifted,
+  placeholder,
 }: RowProps) {
   // A song YouTube Music greys out shows as it does there: faded, and with
   // nothing to play. Its menu still works.
@@ -168,23 +167,17 @@ const Row = memo(function Row({
       className={cn(
         "group flex cursor-default items-center gap-3 rounded-lg px-3 transition-colors",
         isCurrent ? "bg-accent" : "hover:bg-accent/60",
-        onDragStart && "pl-1",
-        dragging && "bg-accent shadow-lg ring-1 ring-foreground/10",
-        dragActive && "pointer-events-none",
+        moveId && "pl-1",
+        lifted && "bg-accent",
+        placeholder && "opacity-0",
       )}
     >
-      {onDragStart && (
-        <span
-          aria-hidden
-          onPointerDown={(event) => onDragStart(index, event)}
-          onClick={(event) => event.stopPropagation()}
-          className={cn(
-            "-mr-2 grid h-full w-5 shrink-0 cursor-grab touch-none place-items-center text-muted-foreground opacity-0 group-hover:opacity-100",
-            dragging && "opacity-100",
-          )}
-        >
-          <IconGripVertical size={14} stroke={1.75} />
-        </span>
+      {moveId && (
+        <ReorderHandle
+          id={moveId}
+          label={track.title}
+          className={cn("-mr-2", lifted && "opacity-100")}
+        />
       )}
       <RowArt
         track={track}

@@ -16,6 +16,9 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@choochmeque/tauri-plugin-sharekit-api": "^0.3.1",
+    "@dnd-kit/abstract": "^0.5.4",
+    "@dnd-kit/dom": "^0.5.4",
+    "@dnd-kit/react": "^0.5.4",
     "@tabler/icons-react": "^3.59.0",
     "@tanstack/react-query": "^5.108.8",
     "@tanstack/react-virtual": "^3.15.3",

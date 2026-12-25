@@ -1,14 +1,7 @@
-import { IconArrowDown, IconArrowUp, IconGripVertical, IconX } from "@tabler/icons-react";
+import { IconArrowDown, IconArrowUp, IconX } from "@tabler/icons-react";
 import { currentItemIndex, type QueueState, type Track, type TrackId } from "@ymusic/core";
 import type { QueueFrom } from "@ymusic/ipc";
-import {
-  memo,
-  type PointerEvent as ReactPointerEvent,
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Art } from "@/components/Art";
 import { FromDevice } from "@/components/FromDevice";
@@ -21,9 +14,9 @@ import { VirtualList } from "@/components/VirtualList";
 import { cn } from "@/lib/utils";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
 import { EditRadio, RadioChips } from "./RadioChips.tsx";
+import { positionOf, ReorderArea, ReorderHandle, sourceOf, useRowReorder } from "./rowReorder.tsx";
 import { Artwork } from "./TrackList.tsx";
 import type { RadioEdit } from "./usePlayer.ts";
-import { positionOf, sourceOf, useRowDrag } from "./useRowDrag.ts";
 import { useStableHandler } from "./useStableHandler.ts";
 
 const ROW_HEIGHT = 48;
@@ -180,7 +173,9 @@ export function Queue({
   const current = currentItemIndex(queue);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const queued = queue.order.length;
-  const { drag, startDrag } = useRowDrag(viewport, ROW_HEIGHT, queued, onMove);
+  const { items, order } = queue;
+  const ids = useMemo(() => order.map((item) => items[item]?.id ?? `${item}`), [items, order]);
+  const { drag, keys, events } = useRowReorder(viewport, ids, onMove);
   const playing = useFollowPlaying(
     viewport,
     queue.cursor === null ? null : positionOf(queue.cursor, drag),
@@ -190,7 +185,6 @@ export function Queue({
   // memoized row re-renders only when its own song or state does.
   const jump = useStableHandler(onJump);
   const remove = useStableHandler(onRemove);
-  const dragFrom = useStableHandler(startDrag);
 
   if (queue.items.length === 0) {
     return (
@@ -204,6 +198,24 @@ export function Queue({
   // One list for both, so they scroll together; the heading takes a row.
   const count = queued + (suggested > 0 ? 1 + suggested : 0);
   const radio = playingFrom?.radio;
+
+  const queuedRow = (position: number, lifted = false) => {
+    const source = sourceOf(position, drag);
+    const itemIndex = queue.order[source]!;
+    const track = queue.items[itemIndex];
+    if (!track) return null;
+    return (
+      <Row
+        track={track}
+        current={itemIndex === current}
+        onJump={jump}
+        onRemove={remove}
+        moveId={keys[source]}
+        lifted={lifted}
+        placeholder={!lifted && drag?.from === source}
+      />
+    );
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -260,53 +272,40 @@ export function Queue({
           {/* Queue order, not library order: `order` is the permutation that
               shuffle rewrites, so rendering it directly keeps the list honest. */}
           {viewport && (
-            <VirtualList
-              count={count}
-              scroller={viewport}
-              rowHeight={ROW_HEIGHT}
-              overscan={OVERSCAN}
-              getKey={(position) =>
-                position < queued
-                  ? `${position}:${queue.order[sourceOf(position, drag)]}`
-                  : position === queued
-                    ? "autoplay"
-                    : `suggestion:${queue.suggestions[position - queued - 1]?.id}`
-              }
-              className="px-2 pb-2"
-              renderRow={(position) => {
-                if (position === queued) {
-                  return (
-                    <div
-                      style={{ height: ROW_HEIGHT }}
-                      className="flex items-end px-2 pb-2 text-xs font-medium text-muted-foreground"
-                    >
-                      Autoplay
-                    </div>
-                  );
+            <ReorderArea events={events} lifted={drag && queuedRow(drag.to, true)}>
+              <VirtualList
+                count={count}
+                scroller={viewport}
+                rowHeight={ROW_HEIGHT}
+                overscan={OVERSCAN}
+                pinned={drag?.to}
+                getKey={(position) =>
+                  position < queued
+                    ? keys[sourceOf(position, drag)]!
+                    : position === queued
+                      ? "autoplay"
+                      : `suggestion:${queue.suggestions[position - queued - 1]?.id}`
                 }
-                if (position > queued) {
+                // Rows let the pointer through during a drag, so none lights up under it.
+                className={cn("px-2 pb-2", drag && "pointer-events-none")}
+                renderRow={(position) => {
+                  if (position < queued) return queuedRow(position);
+                  if (position === queued) {
+                    return (
+                      <div
+                        style={{ height: ROW_HEIGHT }}
+                        className="flex items-end px-2 pb-2 text-xs font-medium text-muted-foreground"
+                      >
+                        Autoplay
+                      </div>
+                    );
+                  }
                   const track = queue.suggestions[position - queued - 1];
                   if (!track) return null;
                   return <Row track={track} onJump={jump} suggestion />;
-                }
-                const source = sourceOf(position, drag);
-                const itemIndex = queue.order[source]!;
-                const track = queue.items[itemIndex];
-                if (!track) return null;
-                return (
-                  <Row
-                    track={track}
-                    current={itemIndex === current}
-                    onJump={jump}
-                    onRemove={remove}
-                    source={source}
-                    onDragStart={dragFrom}
-                    dragging={drag?.from === source}
-                    inert={drag !== null}
-                  />
-                );
-              }}
-            />
+                }}
+              />
+            </ReorderArea>
           )}
         </ScrollArea>
         {/* Hidden during a drag, which uses the list's edges to scroll. */}
@@ -334,23 +333,21 @@ const Row = memo(function Row({
   current = false,
   onJump,
   onRemove,
-  source = 0,
-  onDragStart,
-  dragging = false,
-  inert = false,
+  moveId,
+  lifted = false,
+  placeholder = false,
   suggestion = false,
 }: {
   track: Track;
   current?: boolean;
   onJump: (id: TrackId) => void;
   onRemove?: (id: TrackId) => void;
-  /** The row's place in the queue, handed back when a drag starts on it. */
-  source?: number;
-  onDragStart?: (source: number, event: ReactPointerEvent) => void;
-  /** Picked up and following the pointer. */
-  dragging?: boolean;
-  /** A drag is in progress: rows let the pointer through. */
-  inert?: boolean;
+  /** The row's key, on a row that can be moved. */
+  moveId?: string | undefined;
+  /** The copy that follows the pointer while the row is dragged. */
+  lifted?: boolean;
+  /** The dragged row's place in the list, left empty for it to land in. */
+  placeholder?: boolean;
   /** An autoplay suggestion, faded unless hovered. A disliked one fades as far as a queued one does. */
   suggestion?: boolean;
 }) {
@@ -363,22 +360,17 @@ const Row = memo(function Row({
       className={cn(
         "group flex items-center gap-2 rounded-lg px-2 transition-colors",
         current ? "bg-accent" : "hover:bg-accent/60",
-        dragging && "bg-accent shadow-lg ring-1 ring-foreground/10",
+        lifted && "bg-accent",
+        placeholder && "opacity-0",
         suggestion && !dimmed && "opacity-70 hover:opacity-100",
-        inert && "pointer-events-none",
       )}
     >
-      {onDragStart && (
-        <span
-          aria-hidden
-          onPointerDown={(event) => onDragStart(source, event)}
-          className={cn(
-            "-mx-1 grid h-full w-5 shrink-0 cursor-grab touch-none place-items-center text-muted-foreground opacity-0 group-hover:opacity-100",
-            dragging && "opacity-100",
-          )}
-        >
-          <IconGripVertical size={14} stroke={1.75} />
-        </span>
+      {moveId && (
+        <ReorderHandle
+          id={moveId}
+          label={track.title}
+          className={cn("-mx-1", lifted && "opacity-100")}
+        />
       )}
       <button
         type="button"

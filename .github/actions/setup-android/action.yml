@@ -1,0 +1,39 @@
+name: Set up the Android build
+description: >
+  Checks the Gradle wrapper and sets up JDK 21 with the Gradle and Robolectric
+  downloads cached. The runner image already has the Android SDK. Runs after
+  checkout.
+
+inputs:
+  cache-read-only:
+    description: "Restore the cache without saving it"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # gradle-wrapper.jar is a binary nobody can review, so compare it with the
+    # checksums Gradle publishes before anything runs it.
+    - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+    # The image's default JDK is newer than Gradle 8.13 can run on. It has 21
+    # too, so this downloads nothing.
+    #
+    # Not gradle/actions/setup-gradle: its default cache writes an entry for
+    # every commit on main, its basic one misses a version catalog outside the
+    # repository root, and neither keeps the Android jars Robolectric
+    # downloads into ~/.m2.
+    - uses: actions/setup-java@v6.3.0
+      with:
+        distribution: temurin
+        java-version: 21
+        cache: gradle
+        cache-jdk: false
+        cache-read-only: ${{ inputs.cache-read-only }}
+        cache-dependency-path: |
+          apps/android/**/*.gradle.kts
+          apps/android/gradle/libs.versions.toml
+          apps/android/gradle/wrapper/gradle-wrapper.properties
+        cache-path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+          ~/.m2/repository/org/robolectric

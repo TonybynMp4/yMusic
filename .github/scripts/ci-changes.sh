@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Decides which CI jobs a change needs. Reads the changed paths, one per line,
-# on stdin and prints five lines:
+# on stdin and prints six lines:
 #
 #   web=true|false      the web job: oxlint, oxfmt, knip, typecheck, tests, build
 #   format=true|false   the format job: the oxfmt check alone, for a change
@@ -10,6 +10,8 @@
 #                       this script
 #   package=true|false  the package job: the release build of the .deb, and
 #                       installing it in a bare Debian (package.yml)
+#   android=true|false  the android job: tests, lint and debug builds of the
+#                       phone and TV apps
 #
 # With --full, or with no paths at all, every job but format and package
 # runs. package takes ten minutes, so it runs only for a change to how the
@@ -31,6 +33,7 @@ web=false
 rust=false
 github=false
 package=false
+android=false
 
 # What one changed path needs. package comes first and on its own, since
 # these paths need their usual jobs too. Below it, the first rule that
@@ -57,11 +60,17 @@ classify() {
     .github/workflows/ci.yml)
       web=true
       rust=true
+      android=true
       github=true
       ;;
     # What the rust job (and the release build) installs with.
     .github/actions/setup-linux/*)
       rust=true
+      github=true
+      ;;
+    # What the android job (and the Android release build) installs with.
+    .github/actions/setup-android/*)
+      android=true
       github=true
       ;;
     # Markdown is only ever formatted, never compiled, linted or tested, so
@@ -82,7 +91,13 @@ classify() {
     .github/*)
       web=true
       rust=true
+      android=true
       github=true
+      ;;
+    # The Gradle project. The pnpm workspace and the crate don't read it,
+    # oxfmt ignores it, and it reads nothing outside itself.
+    apps/android/*)
+      android=true
       ;;
     # oxlint and oxfmt ignore src-tauri, and the TypeScript projects and the
     # Vite build don't reach into it. A Rust change that moves the IPC types
@@ -120,6 +135,7 @@ if [[ ${1-} == --full ]]; then
   web=true
   rust=true
   github=true
+  android=true
 else
   count=0
   # The || keeps a last line that has no trailing newline.
@@ -133,6 +149,7 @@ else
     web=true
     rust=true
     github=true
+    android=true
   fi
 fi
 
@@ -144,3 +161,4 @@ echo "format=$format"
 echo "rust=$rust"
 echo "github=$github"
 echo "package=$package"
+echo "android=$android"

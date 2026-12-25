@@ -55,15 +55,15 @@ The edit dialog also changes the cover: the edit button on the art opens YouTube
 
 Rows in the queue and in your own playlists move by the grip that shows on hover, or from the keyboard. Tab to a grip, press Space or Enter to pick the song up, move it with the up and down arrows, then press Space or Enter again to drop it. Escape puts it back, for the pointer too. The list reorders as you go, but the move happens once, when you let go. A screen reader hears the song picked up, each new position, and the drop or the cancel.
 
-This is `rowReorder.tsx`, on [dnd-kit](https://dndkit.com)'s `@dnd-kit/react`. dnd-kit handles the pointer and the keys, draws the copy that follows the pointer, and speaks the announcements. The list decides the order itself, because these lists are virtualized and dnd-kit's sortable list expects every row to be mounted:
+This is `rowReorder.tsx`, on [dnd-kit](https://dndkit.com)'s `@dnd-kit/react`. dnd-kit handles the pointer and the keys, draws the copy that follows the pointer, and speaks the announcements. It only knows the row being held. The list works out the order itself, because these lists are virtualized and dnd-kit's sortable list expects every row to be mounted:
 
-- `useRowReorder` holds the drag as `{ from, to }`, and the list draws its rows in that order. dnd-kit's own optimistic sorting is off, since it numbers the mounted rows from zero.
-- Where a pointer drag lands comes from how far the pointer and the list have moved, divided by the row height. dnd-kit's collision detection is off. It measures the rows now and then, and in testing a drop during a scroll landed on row 16 with rows 23 to 36 in view.
+- `useRowReorder` holds the song by its key and the place it would land, and the list draws its rows in that order. If the list changes during a drag, the same song still moves. If the song leaves the list, the drag ends.
+- Where a pointer drag lands comes from how far the pointer and the list have moved, divided by the row height. The release is worked out again from its own event, because dnd-kit applies pointer moves a frame late and a quick flick would land short.
 - The list scrolls while the pointer is within 40 pixels of its top or bottom edge, or past it. dnd-kit's own scrolling stops once the pointer leaves the list.
-- An arrow key moves the song one row and scrolls it into view. dnd-kit's keyboard plugin only considers rows in view, so holding a key stalled at the bottom of the list.
+- An arrow key moves the song one row and scrolls it into view. A Space or Enter that is still held down from picking the song up does not drop it.
 - Picking a song up from the keyboard leaves the list where it is. dnd-kit would scroll the row into view, but it reads `offsetTop`, which is zero for a row placed with a transform, so the list jumped to the top.
-- The dragged row stays mounted wherever the list scrolls (`pinned` in `VirtualList`). Its element carries the drag, and the keyboard's focus. Rows are keyed by song for the same reason, with a number on later copies of the same one.
-- dnd-kit only hears about a row once its grip is hovered or focused, and about the rest while a drag lasts. Registering every row as it mounted more than doubled the script time of a fast scroll through a long playlist.
+- The dragged row stays mounted wherever the list scrolls (`pinned` in `VirtualList`). Its element carries the drag, and the keyboard's focus. Rows are keyed by song for the same reason, with a number on later copies of the same one. A moved copy keeps its number until the list changes in some other way.
+- dnd-kit only hears about a row once its grip is hovered or focused. Registering every row as it mounted more than doubled the script time of a fast scroll through a long playlist.
 
 ## Liking and disliking
 

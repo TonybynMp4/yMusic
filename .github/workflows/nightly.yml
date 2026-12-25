@@ -18,12 +18,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          cache: true
-          # Restore main's store only; CI's runs on main keep it fresh.
-          save-cache: false
-          require-lockfile: true
+      - uses: ./.github/actions/setup-pnpm
       - run: pnpm --filter @ymusic/youtube test
         env:
           YMUSIC_NETWORK_TESTS: "1"

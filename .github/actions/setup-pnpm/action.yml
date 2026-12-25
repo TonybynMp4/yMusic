@@ -1,0 +1,41 @@
+name: Set up pnpm
+description: >
+  Installs pnpm (the version in packageManager), Node (the version in
+  devEngines.runtime) and the workspace's packages from the lockfile, with the
+  pnpm store cached. Runs after checkout.
+
+runs:
+  using: composite
+  steps:
+    # Next to the checkout, so it is on the same disk and pnpm can hard link
+    # from it. Inside a container the default store isn't.
+    - name: Choose the store folder
+      shell: bash
+      run: echo "PNPM_CONFIG_STORE_DIR=$(dirname "$GITHUB_WORKSPACE")/.pnpm-store" >> "$GITHUB_ENV"
+
+    # pnpm/setup can cache the store itself, but it saved a new copy on every
+    # run on main even when nothing had changed, which pushed the Rust and apt
+    # caches out of the 10 GB limit. Here the key is the lockfile's hash, so
+    # each lockfile is saved once.
+    - uses: actions/cache/restore@v6
+      id: store
+      with:
+        path: ${{ env.PNPM_CONFIG_STORE_DIR }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        # A pull request that changes the lockfile starts from an older store.
+        # main starts empty instead, so what it saves holds only what the
+        # lockfile needs and doesn't grow with every update.
+        restore-keys: ${{ github.ref != 'refs/heads/main' && format('pnpm-store-{0}-{1}-', runner.os, runner.arch) || '' }}
+
+    - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      with:
+        cache: false
+        require-lockfile: true
+
+    # Only main saves. A pull request's copy could only be restored by that
+    # pull request, and would take space from main's caches.
+    - uses: actions/cache/save@v6
+      if: github.ref == 'refs/heads/main' && steps.store.outputs.cache-hit != 'true'
+      with:
+        path: ${{ env.PNPM_CONFIG_STORE_DIR }}
+        key: ${{ steps.store.outputs.cache-primary-key }}

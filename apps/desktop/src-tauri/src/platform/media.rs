@@ -259,7 +259,7 @@ fn create_controls<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<MediaControls, String> {
     #[cfg(target_os = "windows")]
-    let hwnd = Some(window.hwnd().map_err(|e| e.to_string())?.0 as *mut std::ffi::c_void);
+    let hwnd = Some(window.hwnd().map_err(|e| e.to_string())?.0);
     #[cfg(not(target_os = "windows"))]
     let hwnd = {
         let _ = window;

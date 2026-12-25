@@ -3,7 +3,17 @@
 //! target and a no-op or fallback where the platform has nothing to offer.
 
 pub mod media;
+#[cfg(target_os = "linux")]
+mod wayland;
 pub mod window;
+
+#[cfg(target_os = "linux")]
+use wayland::is_wayland;
+
+#[cfg(not(target_os = "linux"))]
+fn is_wayland() -> bool {
+    false
+}
 
 /// Which package this build was produced as. The Linux updater needs it: a
 /// `.deb` install updates through `pkexec dpkg -i`, while a hand-run binary or

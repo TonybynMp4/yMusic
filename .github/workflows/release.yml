@@ -122,6 +122,9 @@ jobs:
     needs: [prepare, ci, sign]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Holds RELEASE_DEPLOY_KEY, which can push past main's ruleset. As a
+    # repository secret, a workflow on any branch could read it.
+    environment: release
     permissions:
       contents: write
       id-token: write

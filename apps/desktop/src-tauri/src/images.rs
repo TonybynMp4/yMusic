@@ -189,7 +189,9 @@ impl Images {
                 Ok(response) if response.status().is_success() => match response.bytes().await {
                     Ok(bytes) if content_type(&bytes).is_some() => return Some(bytes.to_vec()),
                     Ok(_) => tracing::debug!(url, attempt, "artwork was not an image"),
-                    Err(error) => tracing::debug!(url, attempt, %error, "artwork body failed"),
+                    Err(error) => {
+                        tracing::debug!(url, attempt, error = %describe(error), "artwork body failed")
+                    }
                 },
                 Ok(response) => {
                     tracing::debug!(
@@ -202,13 +204,10 @@ impl Images {
                         return None;
                     }
                 }
+                // A refused redirect is tried again too: Google sends one to its
+                // block page when it throttles, and that clears.
                 Err(error) => {
-                    // A refused redirect is refused again next time.
-                    let refused = error.is_redirect();
-                    tracing::debug!(url, attempt, error = %describe(error), "artwork request failed");
-                    if refused {
-                        return None;
-                    }
+                    tracing::debug!(url, attempt, error = %describe(error), "artwork request failed")
                 }
             }
         }
@@ -706,12 +705,11 @@ mod tests {
     fn does_not_follow_a_redirect_off_the_image_hosts() {
         let (elsewhere, reached) = serve(vec![("200 OK", JPEG)]);
         let redirect = format!("302 Found\r\nLocation: {elsewhere}");
-        let (url, served) = serve(vec![(redirect.leak(), b"")]);
+        let (url, _) = serve(vec![(redirect.leak(), b"")]);
         // Fetching alone never writes to the cache, so it needs no folder.
         let images = Images::new(PathBuf::from("no-such-folder"));
-        let fetched = tauri::async_runtime::block_on(images.fetch(&url, ATTEMPTS));
+        let fetched = tauri::async_runtime::block_on(images.fetch(&url, 1));
         assert_eq!(fetched, None);
-        assert_eq!(served.load(Ordering::SeqCst), 1, "not asked again");
         assert_eq!(reached.load(Ordering::SeqCst), 0);
     }
 

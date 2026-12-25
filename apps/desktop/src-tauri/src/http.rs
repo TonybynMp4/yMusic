@@ -187,7 +187,9 @@ fn allowed(url: &Url) -> bool {
 }
 
 /// reqwest's `Display` leaves out the cause, which is the part worth reading.
+/// The URL is dropped, as a stream's holds a signature.
 pub(crate) fn describe(err: reqwest::Error) -> String {
+    let err = err.without_url();
     let mut message = err.to_string();
     let mut source = std::error::Error::source(&err);
     while let Some(cause) = source {

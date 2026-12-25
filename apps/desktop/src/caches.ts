@@ -5,7 +5,7 @@ import { clearPlayerScriptCache, playerScriptCacheBytes } from "@ymusic/youtube/
 
 import { engine } from "./engine.ts";
 import { clearStreamLeases } from "./leases.ts";
-import { queryClient } from "./query.ts";
+import { inUse, queryClient } from "./query.ts";
 import { forgetSaved } from "./useSavedLibrary.ts";
 
 /** What Settings can empty on its own. Covers of local files are rebuilt instead. */
@@ -23,13 +23,16 @@ export async function diskUse(): Promise<DiskUse> {
 export async function clearCache(cache: Cache): Promise<void> {
   switch (cache) {
     case "artwork":
-      return cacheClear("artwork");
+      return cacheClear();
     case "pages":
       return clearPages();
-    case "playback":
-      clearStreamLeases();
+    case "playback": {
       clearPlayerScriptCache(localStorage);
-      return engine.clearPlaybackCache();
+      // Before the leases: a song still resolving asks again as they go.
+      const cleared = engine.clearPlaybackCache();
+      clearStreamLeases();
+      return cleared;
+    }
   }
 }
 
@@ -42,12 +45,8 @@ export async function clearEveryCache(): Promise<void> {
   if (failed) throw failed.reason;
 }
 
-/** Queries that are not pages: `clearPages` leaves them alone. */
-const NOT_PAGES: unknown[] = ["stream", "autostart", "disk-use"];
-
-/** Something fetched from YouTube that nothing shows or follows. */
-const isIdlePage = (query: Query) =>
-  query.getObserversCount() === 0 && !NOT_PAGES.includes(query.queryKey[0]);
+/** Something fetched from YouTube that nothing shows, follows or waits for. */
+const isIdlePage = (query: Query) => query.meta?.page !== false && !inUse(query);
 
 const isStream = (query: Query) => query.queryKey[0] === "stream";
 

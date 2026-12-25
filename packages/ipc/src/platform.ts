@@ -1,14 +1,7 @@
-import type { CacheInfo, CacheScope, PlatformSummary, Update } from "./bindings.ts";
+import type { CacheInfo, PlatformSummary, Update } from "./bindings.ts";
 import { call } from "./tauri.ts";
 
-export type {
-  CacheInfo,
-  CacheScope,
-  Install,
-  InstallFlavor,
-  PlatformSummary,
-  Update,
-} from "./bindings.ts";
+export type { CacheInfo, Install, InstallFlavor, PlatformSummary, Update } from "./bindings.ts";
 
 /**
  * Where the app runs. `supportsInAppUpdate` is false when the build cannot
@@ -49,12 +42,11 @@ export async function cacheInfo(): Promise<CacheInfo> {
 }
 
 /**
- * Empties one disk cache. `artwork` takes the webview's own caches with it;
- * `localArt` comes back only with a rescan. Cookies, storage, settings, the
- * account, the saved queue and the library's folders stay.
+ * Deletes the cached artwork and empties the webview's memory and disk caches.
+ * Cookies, storage, settings, the account and the saved queue stay.
  */
-export async function cacheClear(scope: CacheScope): Promise<void> {
-  await call("cacheClear", scope);
+export async function cacheClear(): Promise<void> {
+  await call("cacheClear");
 }
 
 /**

@@ -142,6 +142,9 @@ pub struct LocalLease {
 
 pub struct Library {
     conn: Mutex<Connection>,
+    /// Held for a whole scan or folder removal, so one cannot delete covers
+    /// the other is still writing.
+    scanning: Mutex<()>,
     /// Where extracted cover art is written. Cache, not data: deleting it only
     /// costs a rescan.
     art_dir: PathBuf,
@@ -157,6 +160,7 @@ impl Library {
         schema::migrate(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            scanning: Mutex::new(()),
             art_dir,
         })
     }
@@ -169,6 +173,7 @@ impl Library {
         schema::migrate(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            scanning: Mutex::new(()),
             art_dir,
         })
     }
@@ -200,13 +205,17 @@ impl Library {
         })
     }
 
-    /// Forgets the folder and every track under it. Files on disk are untouched.
+    /// Forgets the folder, every track under it and their cached covers. The
+    /// music files are untouched.
     pub fn remove_folder(&self, path: &str) -> Result<()> {
+        let _scanning = self.scanning.lock().expect("scan mutex poisoned");
         self.with_conn(|conn| {
             conn.execute("DELETE FROM folders WHERE path = ?1", [path])?;
             conn.execute("DELETE FROM tracks WHERE folder = ?1", [path])?;
             Ok(())
-        })
+        })?;
+        scan::sweep_art(self);
+        Ok(())
     }
 
     pub fn tracks(&self) -> Result<Vec<LocalTrack>> {
@@ -285,15 +294,29 @@ impl Library {
     /// so a rescan of a large library costs a stat per file rather than a full
     /// tag parse.
     pub fn scan_all(&self) -> Result<ScanReport> {
+        self.scan_folders(false)
+    }
+
+    /// Rescans like `scan_all`, and also reads every song with a cover again
+    /// to write it afresh. Nothing is deleted first, so the covers of a folder
+    /// that is not mounted stay.
+    pub fn rebuild_art(&self) -> Result<ScanReport> {
+        self.scan_folders(true)
+    }
+
+    fn scan_folders(&self, reread_art: bool) -> Result<ScanReport> {
+        let _scanning = self.scanning.lock().expect("scan mutex poisoned");
         let mut report = ScanReport::default();
         for folder in self.folders()? {
-            report.merge(self.scan_folder(Path::new(&folder))?);
+            report.merge(scan::scan_folder(self, Path::new(&folder), reread_art)?);
         }
+        scan::sweep_art(self);
         Ok(report)
     }
 
     pub fn scan_folder(&self, folder: &Path) -> Result<ScanReport> {
-        scan::scan_folder(self, folder)
+        let _scanning = self.scanning.lock().expect("scan mutex poisoned");
+        scan::scan_folder(self, folder, false)
     }
 
     /// The cover image at the top of a folder in the library, if it has one.
@@ -313,15 +336,6 @@ impl Library {
     /// The bytes the covers copied out of songs and folders take on disk.
     pub fn art_cache_size(&self) -> std::io::Result<u64> {
         crate::images::size(&self.art_dir)
-    }
-
-    /// Deletes every cover in `art_dir`. The next scan finds them missing and
-    /// reads their songs again.
-    pub fn clear_art_cache(&self) -> std::io::Result<()> {
-        for (_, _, path) in crate::images::files(&self.art_dir)? {
-            std::fs::remove_file(path)?;
-        }
-        Ok(())
     }
 }
 

@@ -310,21 +310,141 @@ fn a_deleted_file_is_pruned_on_the_next_scan() {
     assert_eq!(library.tracks().expect("tracks").len(), 1);
 }
 
+/// The song files under the art cache, by name, with their bytes.
+fn covers(home: &TempHome) -> Vec<(String, Vec<u8>)> {
+    let mut found: Vec<_> = std::fs::read_dir(home.0.join("art"))
+        .expect("art dir")
+        .map(|entry| entry.expect("art entry").path())
+        .map(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            (name, std::fs::read(&path).expect("cover"))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// A library over a scratch copy of the song with a cover, already scanned.
+fn scanned_scratch(home: &TempHome) -> (Library, PathBuf) {
+    let scratch = home.0.join("scratch");
+    std::fs::create_dir_all(&scratch).unwrap();
+    for entry in std::fs::read_dir(fixture_dir().join("Nebula")).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, scratch.join(path.file_name().unwrap())).unwrap();
+    }
+    let library = home.library();
+    library.add_folder(&scratch).expect("add folder");
+    library.scan_all().expect("scan");
+    (library, scratch)
+}
+
 #[test]
-fn clearing_art_cache_empties_disk_and_rescan_rebuilds_it() {
-    let home = TempHome::new("clear-art");
+fn rebuilding_art_writes_every_cover_again() {
+    let home = TempHome::new("rebuild-art");
     let library = home.library();
     library.add_folder(&fixture_dir()).expect("add folder");
     library.scan_all().expect("scan");
+    let before = covers(&home);
+    assert_eq!(before.len(), 1);
 
-    let before = library.art_cache_size().expect("size");
-    assert!(before > 0);
+    std::fs::write(home.0.join("art").join(&before[0].0), b"damaged").unwrap();
+    assert_eq!(library.scan_all().expect("rescan").updated, 0);
 
-    library.clear_art_cache().expect("clear art cache");
-    assert_eq!(library.art_cache_size().expect("size after clear"), 0);
+    let report = library.rebuild_art().expect("rebuild");
+    assert_eq!(report.updated, 1, "the song with a cover is read again");
+    assert_eq!(report.unchanged, 2, "songs without one stay skipped");
+    assert_eq!(covers(&home), before);
+}
 
-    let rescan = library.scan_all().expect("rescan");
-    assert_eq!(rescan.updated, 1, "the track with cover art is re-indexed");
-    assert_eq!(rescan.unchanged, 2, "tracks without art stay skipped");
-    assert_eq!(library.art_cache_size().expect("rebuilt size"), before);
+#[test]
+fn a_rescan_restores_a_cover_missing_from_the_cache() {
+    let home = TempHome::new("missing-art");
+    let library = home.library();
+    library.add_folder(&fixture_dir()).expect("add folder");
+    library.scan_all().expect("scan");
+    let before = covers(&home);
+
+    std::fs::remove_file(home.0.join("art").join(&before[0].0)).unwrap();
+    assert_eq!(library.scan_all().expect("rescan").updated, 1);
+    assert_eq!(covers(&home), before);
+}
+
+#[test]
+fn an_unmounted_folder_keeps_its_songs_and_covers() {
+    let home = TempHome::new("unmounted");
+    let (library, scratch) = scanned_scratch(&home);
+    let songs = library.tracks().expect("tracks");
+    let art = covers(&home);
+    assert!(!songs.is_empty() && !art.is_empty());
+
+    // Gone, as under /media, then an empty mount point, as one from fstab.
+    let away = home.0.join("away");
+    std::fs::rename(&scratch, &away).unwrap();
+    for mount_point_left in [false, true] {
+        if mount_point_left {
+            std::fs::create_dir(&scratch).unwrap();
+        }
+        let report = library.rebuild_art().expect("rebuild");
+        assert_eq!(report.removed, 0);
+        assert_eq!(report.unavailable, library.folders().expect("folders"));
+        assert_eq!(library.tracks().expect("tracks"), songs);
+        assert_eq!(covers(&home), art);
+    }
+
+    std::fs::remove_dir(&scratch).unwrap();
+    std::fs::rename(&away, &scratch).unwrap();
+    let report = library.scan_all().expect("rescan");
+    assert_eq!((report.unchanged, report.removed), (songs.len(), 0));
+    assert_eq!(report.unavailable, Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_subfolder_keeps_its_songs_while_others_are_pruned() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = TempHome::new("unreadable");
+    let (library, scratch) = scanned_scratch(&home);
+    let locked = scratch.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::copy(
+        fixture_dir().join("Nebula/01.flac"),
+        locked.join("kept.flac"),
+    )
+    .unwrap();
+    library.scan_all().expect("scan");
+    let before = library.tracks().expect("tracks").len();
+
+    let mode = |mode| std::fs::set_permissions(&locked, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    if std::fs::read_dir(&locked).is_ok() {
+        // Root reads everything, so there is nothing to test.
+        mode(0o755);
+        return;
+    }
+    std::fs::remove_file(scratch.join("01.flac")).unwrap();
+    let report = library.scan_all();
+    mode(0o755);
+    let report = report.expect("rescan");
+    assert_eq!(report.removed, 1);
+    assert_eq!(report.unavailable, Vec::<String>::new());
+    assert_eq!(library.tracks().expect("tracks").len(), before - 1);
+}
+
+#[test]
+fn covers_go_with_the_songs_and_folders_that_used_them() {
+    let home = TempHome::new("sweep-art");
+    let (library, scratch) = scanned_scratch(&home);
+    std::fs::write(scratch.join("cover.jpg"), b"folder cover").unwrap();
+    let folder = library.folders().expect("folders").remove(0);
+    library.folder_cover(&folder).expect("cover").expect("some");
+    std::fs::write(home.0.join("art").join("local_orphan.jpg"), b"x").unwrap();
+
+    library.scan_all().expect("rescan");
+    let names: Vec<_> = covers(&home).into_iter().map(|(name, _)| name).collect();
+    assert!(!names.contains(&"local_orphan.jpg".to_string()));
+    assert!(names.iter().any(|name| name.starts_with("folder_")));
+    assert!(names.iter().any(|name| name.starts_with("local_")));
+
+    library.remove_folder(&folder).expect("remove folder");
+    assert_eq!(covers(&home), vec![]);
 }

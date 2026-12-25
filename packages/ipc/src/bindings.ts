@@ -95,13 +95,16 @@ export const commands = {
 	 */
 	failed: ScanFailure[],
 	removed: number,
+	/**
+	 *  Folders that could not be read at all, as when their drive is not
+	 *  mounted. Their songs are kept.
+	 */
+	unavailable: string[],
 } | null>("library_add_folder"),
 	libraryRemoveFolder: (path: string) => __TAURI_INVOKE<null>("library_remove_folder", { path }),
-	/**
-	 *  On a blocking thread, since a scan that reads every song again can take a
-	 *  while.
-	 */
 	libraryScan: () => __TAURI_INVOKE<ScanReport>("library_scan"),
+	/**  Rescans, reading the cover of every song that has one again. */
+	libraryRebuildArt: () => __TAURI_INVOKE<ScanReport>("library_rebuild_art"),
 	libraryTracks: () => __TAURI_INVOKE<LocalTrack[]>("library_tracks"),
 	librarySearch: (query: string) => __TAURI_INVOKE<LocalTrack[]>("library_search", { query }),
 	/**
@@ -192,11 +195,11 @@ export const commands = {
 	/**  How much each disk cache holds. */
 	cacheInfo: () => __TAURI_INVOKE<CacheInfo>("cache_info"),
 	/**
-	 *  Empties one cache. Cookies, storage, settings, the account, the saved queue
-	 *  and the library's folders stay. The frontend drops what it keeps in memory
-	 *  itself.
+	 *  Deletes the cached artwork and empties the webview's memory and disk caches.
+	 *  Cookies, storage, settings, the account and the saved queue stay. The
+	 *  frontend drops what it keeps in memory itself.
 	 */
-	cacheClear: (scope: CacheScope) => __TAURI_INVOKE<null>("cache_clear", { scope }),
+	cacheClear: () => __TAURI_INVOKE<null>("cache_clear"),
 };
 
 /* Constants */
@@ -268,13 +271,6 @@ export type CacheInfo = {
 	/**  The webview's own disk cache, where the platform reports it (Linux). */
 	webviewBytes: number | null,
 };
-
-/**  Which cache to empty. */
-export type CacheScope = 
-/**  Remote artwork on disk, and the webview's memory and disk caches. */
-"artwork" | 
-/**  Covers of local files. Only a rescan brings them back. */
-"localArt";
 
 /**
  *  Mirrors `Thumbnail` in `@ymusic/core`. Cover art is extracted to the cache
@@ -466,6 +462,11 @@ export type ScanReport = {
 	 */
 	failed: ScanFailure[],
 	removed: number,
+	/**
+	 *  Folders that could not be read at all, as when their drive is not
+	 *  mounted. Their songs are kept.
+	 */
+	unavailable: string[],
 };
 
 /**  Where searches are remembered. */

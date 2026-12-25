@@ -1,5 +1,6 @@
 //! Filesystem walk and tag extraction.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -44,6 +45,9 @@ pub struct ScanReport {
     /// missing from the library.
     pub failed: Vec<ScanFailure>,
     pub removed: usize,
+    /// Folders that could not be read at all, as when their drive is not
+    /// mounted. Their songs are kept.
+    pub unavailable: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, specta::Type)]
@@ -60,6 +64,7 @@ impl ScanReport {
         self.unchanged += other.unchanged;
         self.removed += other.removed;
         self.failed.extend(other.failed);
+        self.unavailable.extend(other.unavailable);
     }
 }
 
@@ -89,23 +94,39 @@ fn mtime_of(path: &Path) -> i64 {
         .unwrap_or(0)
 }
 
+/// `reread_art` also reads unchanged songs that have a cover, to write it again.
 #[tracing::instrument(name = "scan", skip(library), fields(folder = %folder.display()))]
-pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport> {
+pub(super) fn scan_folder(
+    library: &Library,
+    folder: &Path,
+    reread_art: bool,
+) -> Result<ScanReport> {
     let folder_key = folder.to_string_lossy().to_string();
     let mut report = ScanReport::default();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    // What the walk could not look into, so nothing under it counts as deleted.
+    let mut unreadable: Vec<PathBuf> = Vec::new();
+    if is_empty_dir(folder) {
+        // What an unmounted drive leaves at its mount point.
+        unreadable.push(folder.to_path_buf());
+    }
 
-    for entry in WalkDir::new(folder)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(|e| e.ok())
-    {
+    for entry in WalkDir::new(folder).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(err) => {
+                let path = err.path().unwrap_or(folder).to_path_buf();
+                tracing::debug!(path = %path.display(), error = %err, "could not walk");
+                unreadable.push(path);
+                continue;
+            }
+        };
         if !entry.file_type().is_file() || !is_supported_audio(entry.path()) {
             continue;
         }
         let path = entry.path();
         let id = track_id_for(path);
-        seen.push(id.clone());
+        seen.insert(id.clone());
 
         let mtime = mtime_of(path);
         let known: Option<(i64, Option<String>)> = library.with_conn(|conn| {
@@ -119,7 +140,11 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         })?;
 
         if let Some((known_mtime, art_path)) = &known {
-            let art_ok = || art_path.as_deref().is_none_or(|p| Path::new(p).exists());
+            let art_ok = || {
+                art_path
+                    .as_deref()
+                    .is_none_or(|p| !reread_art && Path::new(p).exists())
+            };
             if *known_mtime == mtime && art_ok() {
                 report.unchanged += 1;
                 continue;
@@ -140,7 +165,10 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         }
     }
 
-    report.removed = prune_missing(library, &folder_key, &seen)?;
+    report.removed = prune_missing(library, &folder_key, &seen, &unreadable)?;
+    if unreadable.iter().any(|path| path == folder) {
+        report.unavailable.push(folder_key);
+    }
     tracing::debug!(
         added = report.added,
         updated = report.updated,
@@ -152,22 +180,67 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
     Ok(report)
 }
 
-/// Drops rows for files that vanished from the folder since the last scan.
-fn prune_missing(library: &Library, folder_key: &str, seen: &[String]) -> Result<usize> {
+fn is_empty_dir(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
+}
+
+/// Drops rows for files that vanished from the folder since the last scan,
+/// except under a path in `unreadable`, where they may still be there.
+fn prune_missing(
+    library: &Library,
+    folder_key: &str,
+    seen: &HashSet<String>,
+    unreadable: &[PathBuf],
+) -> Result<usize> {
     library.with_conn(|conn| {
-        let mut stmt = conn.prepare("SELECT id FROM tracks WHERE folder = ?1")?;
-        let existing: Vec<String> = stmt
-            .query_map([folder_key], |row| row.get::<_, String>(0))?
+        let mut stmt = conn.prepare("SELECT id, path FROM tracks WHERE folder = ?1")?;
+        let existing: Vec<(String, String)> = stmt
+            .query_map([folder_key], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let mut removed = 0;
-        for id in existing {
-            if !seen.contains(&id) {
+        for (id, path) in existing {
+            let hidden = || {
+                unreadable
+                    .iter()
+                    .any(|dir| Path::new(&path).starts_with(dir))
+            };
+            if !seen.contains(&id) && !hidden() {
                 conn.execute("DELETE FROM tracks WHERE id = ?1", [&id])?;
                 removed += 1;
             }
         }
         Ok(removed)
     })
+}
+
+/// Deletes the covers in the art cache that no song or folder in the library
+/// uses any more. A failure only leaves them for the next scan.
+pub(super) fn sweep_art(library: &Library) {
+    if let Err(err) = try_sweep_art(library) {
+        tracing::warn!(error = %err, "could not sweep the art cache");
+    }
+}
+
+fn try_sweep_art(library: &Library) -> Result<()> {
+    let folders: Vec<String> = library
+        .folders()?
+        .iter()
+        .map(|folder| folder_cover_prefix(Path::new(folder)))
+        .collect();
+    let used: HashSet<PathBuf> = library.with_conn(|conn| {
+        let mut stmt = conn.prepare("SELECT art_path FROM tracks WHERE art_path IS NOT NULL")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows
+            .map(|path| path.map(PathBuf::from))
+            .collect::<std::result::Result<_, _>>()?)
+    })?;
+    for (_, _, path) in crate::images::files(library.art_dir())? {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if !used.contains(&path) && !folders.iter().any(|prefix| name.starts_with(prefix)) {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(())
 }
 
 fn index_file(
@@ -292,6 +365,14 @@ fn extract_cover_art(library: &Library, id: &str, tag: &Tag) -> Result<Option<(S
     Ok(Some((out.to_string_lossy().to_string(), width, height)))
 }
 
+/// What the cached copies of a folder's cover are named, up to the image's hash.
+fn folder_cover_prefix(folder: &Path) -> String {
+    format!(
+        "folder_{}_",
+        short_hash(folder.to_string_lossy().as_bytes())
+    )
+}
+
 /// A folder's own cover image, copied to the art cache because the webview
 /// can only load images from there. Only the folder's top level counts: a
 /// cover inside an album's subfolder belongs to that album, not the folder.
@@ -299,10 +380,7 @@ fn extract_cover_art(library: &Library, id: &str, tag: &Tag) -> Result<Option<(S
 pub(super) fn folder_cover(library: &Library, folder: &Path) -> Result<Option<CoverArt>> {
     // Named after the folder and the image's bytes: a replaced cover gets a
     // new name, so a new asset URL, and the webview cannot keep the old one.
-    let prefix = format!(
-        "folder_{}_",
-        short_hash(folder.to_string_lossy().as_bytes())
-    );
+    let prefix = folder_cover_prefix(folder);
     let found = match cover_in(folder) {
         Some((image, extension)) => {
             let data = std::fs::read(&image)?;
@@ -323,7 +401,9 @@ pub(super) fn folder_cover(library: &Library, folder: &Path) -> Result<Option<Co
         return Ok(None);
     };
     let out = library.art_dir().join(file);
-    if !out.exists() {
+    // A copy cut short by a full disk or a crash is written again.
+    let len = std::fs::metadata(&out).map(|meta| meta.len());
+    if !len.is_ok_and(|len| len == data.len() as u64) {
         std::fs::write(&out, &data)?;
     }
     let (width, height) = image_dimensions(&data).unwrap_or((0, 0));

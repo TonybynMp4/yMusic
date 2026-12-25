@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const engine = vi.hoisted(() => ({ clearPlaybackCache: vi.fn<() => Promise<void>>() }));
 const ipc = vi.hoisted(() => ({
-  cacheClear: vi.fn<(scope: string) => Promise<void>>(),
+  cacheClear: vi.fn<() => Promise<void>>(),
   cacheInfo: vi.fn<() => Promise<unknown>>(),
 }));
 
@@ -34,7 +34,7 @@ beforeEach(() => {
 describe("clearCache", () => {
   it("empties only the artwork", async () => {
     await clearCache("artwork");
-    expect(ipc.cacheClear.mock.calls).toEqual([["artwork"]]);
+    expect(ipc.cacheClear).toHaveBeenCalledTimes(1);
     expect([PAGE, YEAR, STREAM].every(has)).toBe(true);
     expect(localStorage.getItem(SCRIPT)).toBe("{}");
   });
@@ -66,6 +66,17 @@ describe("clearCache", () => {
     for (const stop of stops) stop();
   });
 
+  it("lets a page still loading finish for whoever waits for it", async () => {
+    let finish = (_page: string) => {};
+    const waiting = queryClient.fetchQuery({
+      queryKey: ["browse", "playlist", "p"],
+      queryFn: () => new Promise<string>((resolve) => (finish = resolve)),
+    });
+    await clearCache("pages");
+    finish("songs");
+    await expect(waiting).resolves.toBe("songs");
+  });
+
   it("forgets streams and the player script, here and in the engine", async () => {
     await clearCache("playback");
     expect(has(STREAM)).toBe(false);
@@ -80,7 +91,7 @@ describe("clearEveryCache", () => {
   it("leaves local covers alone and empties the rest when one cache fails", async () => {
     ipc.cacheClear.mockRejectedValue(new Error("read-only"));
     await expect(clearEveryCache()).rejects.toThrow("read-only");
-    expect(ipc.cacheClear.mock.calls).toEqual([["artwork"]]);
+    expect(ipc.cacheClear).toHaveBeenCalledTimes(1);
     expect([PAGE, YEAR, STREAM].some(has)).toBe(false);
     expect(engine.clearPlaybackCache).toHaveBeenCalledTimes(1);
   });
@@ -93,7 +104,11 @@ describe("the counts", () => {
       queryFn: () => new Promise(() => {}),
     });
     queryClient.setQueryData(["search", true, "abba", null], {});
-    queryClient.setQueryData(["disk-use"], {});
+    await queryClient.prefetchQuery({
+      queryKey: ["disk-use"],
+      queryFn: () => ({}),
+      meta: { page: false },
+    });
     expect(idlePageCount()).toBe(3);
     expect(streamCount()).toBe(1);
     await clearEveryCache();

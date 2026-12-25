@@ -1,15 +1,14 @@
 import type { PlaylistPrivacy, Thumbnail } from "@ymusic/core";
 import type { Innertube } from "youtubei.js";
 
+import { callMusic } from "./innertube.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /**
  * Changes to your own playlists, sent as YouTube Music's web player sends
  * them: every edit is a list of actions to `browse/edit_playlist`, and
- * deleting is `playlist/delete`. Both go through the YouTube Music client,
- * as rating does: youtubei.js's playlist manager sends the plain web client,
- * and a session cookie on a client it did not come from is the mismatch
- * YouTube flags.
+ * deleting is `playlist/delete`. youtubei.js's playlist manager would send
+ * the plain web client, see `innertube.ts`.
  */
 
 /** What the edit form changes. Anything left out stays as it is. */
@@ -72,10 +71,9 @@ export async function editPlaylist(
   actions: readonly EditAction[],
 ): Promise<unknown> {
   if (actions.length === 0) return undefined;
-  const response = await youtube.actions.execute("/browse/edit_playlist", {
+  const response = await callMusic(youtube, "/browse/edit_playlist", {
     playlistId,
     actions: [...actions],
-    client: "YTMUSIC",
   });
   const status = (response.data as { status?: unknown } | undefined)?.status;
   if (status !== "STATUS_SUCCEEDED") throw new Error("YouTube did not change the playlist");
@@ -83,7 +81,7 @@ export async function editPlaylist(
 }
 
 export async function deletePlaylist(youtube: Innertube, playlistId: string): Promise<void> {
-  await youtube.actions.execute("/playlist/delete", { playlistId, client: "YTMUSIC" });
+  await callMusic(youtube, "/playlist/delete", { playlistId });
 }
 
 /**

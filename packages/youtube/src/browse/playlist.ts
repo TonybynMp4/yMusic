@@ -1,6 +1,7 @@
 import { PlaylistPage, PlaylistPrivacy } from "@ymusic/core";
 import { YTNodes, type Innertube } from "youtubei.js";
 
+import { callMusic, callMusicParsed } from "../innertube.ts";
 import { MAX_PLAYLIST_PAGES, type PlaylistMore, rowsFrom } from "./lists.ts";
 import {
   type RawText,
@@ -128,11 +129,9 @@ export async function getPlaylistTargets(
   youtube: Innertube,
   videoId: string,
 ): Promise<PlaylistTarget[]> {
-  const response = await youtube.actions.execute("/playlist/get_add_to_playlist", {
+  const response = await callMusicParsed(youtube, "/playlist/get_add_to_playlist", {
     videoIds: [videoId],
     excludeWatchLater: true,
-    client: "YTMUSIC",
-    parse: true,
   });
   const options = response.contents_memo?.getType(YTNodes.PlaylistAddToOption) ?? [];
   return targetsFrom(options as unknown as readonly RawTarget[]);
@@ -150,12 +149,11 @@ export async function createPlaylist(
   playlist: NewPlaylist,
   videoIds: readonly string[],
 ): Promise<string> {
-  const response = await youtube.actions.execute("/playlist/create", {
+  const response = await callMusic(youtube, "/playlist/create", {
     title: playlist.title,
     description: playlist.description,
     privacyStatus: playlist.privacy,
     videoIds: [...videoIds],
-    client: "YTMUSIC",
   });
   const id = (response.data as { playlistId?: unknown } | undefined)?.playlistId;
   if (typeof id !== "string") throw new Error("YouTube did not create the playlist");

@@ -1,6 +1,7 @@
 import { BrowseCard, type Track } from "@ymusic/core";
 import { YTNodes, type Innertube } from "youtubei.js";
 
+import { callMusicParsed } from "../innertube.ts";
 import {
   listIn,
   MAX_PLAYLIST_PAGES,
@@ -89,22 +90,14 @@ async function libraryFirst(
   page: string,
   sort?: string,
 ): Promise<{ list: RawList | undefined; sorts: string[]; sort: string | null }> {
-  const first = await youtube.actions.execute("/browse", {
-    browseId: page,
-    client: "YTMUSIC",
-    parse: true,
-  });
+  const first = await callMusicParsed(youtube, "/browse", { browseId: page });
   const menu = sortMenu(first.contents_memo?.getType(YTNodes.MusicSortFilterButton)[0]);
   const list = listIn(first.contents_memo?.getType(YTNodes.Grid, YTNodes.MusicShelf));
   const option = menu.options.find((o) => o.title === sort);
   if (!option?.reload || option.title === menu.applied) {
     return { list, sorts: menu.sorts, sort: menu.applied };
   }
-  const sorted = await youtube.actions.execute("/browse", {
-    continuation: option.reload,
-    client: "YTMUSIC",
-    parse: true,
-  });
+  const sorted = await callMusicParsed(youtube, "/browse", { continuation: option.reload });
   const section = sorted.continuation_contents as { contents?: unknown } | undefined;
   return {
     list: listIn(section?.contents as readonly unknown[] | undefined),
@@ -171,11 +164,7 @@ function songsAfter(
 ): PlaylistMore | null {
   if (!token || pages >= MAX_PLAYLIST_PAGES) return null;
   return async () => {
-    const next = await youtube.actions.execute("/browse", {
-      continuation: token,
-      client: "YTMUSIC",
-      parse: true,
-    });
+    const next = await callMusicParsed(youtube, "/browse", { continuation: token });
     const more = next.continuation_contents as RawList | undefined;
     return {
       ...rowsFrom(rowsOf(more)),

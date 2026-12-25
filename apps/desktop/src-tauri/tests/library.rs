@@ -19,8 +19,7 @@ struct TempHome(PathBuf);
 
 impl TempHome {
     fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("ymusic-library-test-{name}-{}", std::process::id()));
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("library-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         Self(dir)
@@ -328,9 +327,8 @@ fn covers(home: &TempHome) -> Vec<(String, Vec<u8>)> {
 fn scanned_scratch(home: &TempHome) -> (Library, PathBuf) {
     let scratch = home.0.join("scratch");
     std::fs::create_dir_all(&scratch).unwrap();
-    for entry in std::fs::read_dir(fixture_dir().join("Nebula")).unwrap() {
-        let path = entry.unwrap().path();
-        std::fs::copy(&path, scratch.join(path.file_name().unwrap())).unwrap();
+    for song in ["01.flac", "02.mp3"] {
+        std::fs::copy(fixture_dir().join("Nebula").join(song), scratch.join(song)).unwrap();
     }
     let library = home.library();
     library.add_folder(&scratch).expect("add folder");
@@ -447,4 +445,32 @@ fn covers_go_with_the_songs_and_folders_that_used_them() {
 
     library.remove_folder(&folder).expect("remove folder");
     assert_eq!(covers(&home), vec![]);
+}
+
+#[test]
+fn a_replaced_folder_cover_gets_a_new_copy_and_the_old_one_goes() {
+    let home = TempHome::new("folder-cover");
+    let library = home.library();
+    let music = home.0.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    library.add_folder(&music).expect("add folder");
+    let folder = library.folders().expect("folders").remove(0);
+    let copy = || library.folder_cover(&folder).unwrap().map(|art| art.path);
+
+    std::fs::write(music.join("cover.jpg"), b"first").unwrap();
+    let first = copy().expect("a copy of the cover");
+    assert_eq!(
+        copy().as_ref(),
+        Some(&first),
+        "unchanged bytes keep the copy"
+    );
+
+    std::fs::write(music.join("cover.jpg"), b"second").unwrap();
+    let second = copy().expect("a copy of the new cover");
+    assert_ne!(second, first, "a new image gets a new URL");
+    assert!(!Path::new(&first).exists(), "the old copy is removed");
+
+    std::fs::remove_file(music.join("cover.jpg")).unwrap();
+    assert_eq!(copy(), None);
+    assert!(!Path::new(&second).exists());
 }

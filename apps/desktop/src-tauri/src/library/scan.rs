@@ -503,31 +503,4 @@ mod tests {
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
-
-    #[test]
-    fn a_replaced_folder_cover_gets_a_new_copy_and_the_old_one_goes() {
-        let root = std::env::temp_dir().join(format!("ymusic-folder-cover-{}", std::process::id()));
-        let (folder, art) = (root.join("music"), root.join("art"));
-        std::fs::create_dir_all(&folder).unwrap();
-        let library = Library::open_in_memory(art.clone()).unwrap();
-        let copy = || folder_cover(&library, &folder).unwrap().map(|art| art.path);
-
-        std::fs::write(folder.join("cover.jpg"), b"first").unwrap();
-        let first = copy().expect("a copy of the cover");
-        assert_eq!(
-            copy().as_ref(),
-            Some(&first),
-            "unchanged bytes keep the copy"
-        );
-
-        std::fs::write(folder.join("cover.jpg"), b"second").unwrap();
-        let second = copy().expect("a copy of the new cover");
-        assert_ne!(second, first, "a new image gets a new URL");
-        assert!(!Path::new(&first).exists(), "the old copy is removed");
-
-        std::fs::remove_file(folder.join("cover.jpg")).unwrap();
-        assert_eq!(copy(), None);
-        assert!(!Path::new(&second).exists());
-        std::fs::remove_dir_all(&root).unwrap();
-    }
 }

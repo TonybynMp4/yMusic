@@ -282,7 +282,7 @@ fn library_commands_round_trip_over_ipc() {
         .build(tauri::generate_context!())
         .expect("mock app");
 
-    let home = std::env::temp_dir().join(format!("ymusic-ipc-library-{}", std::process::id()));
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("ipc-library");
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).expect("temp home");
     app.manage(Library::open_in_memory(home.join("art")).expect("in-memory library"));

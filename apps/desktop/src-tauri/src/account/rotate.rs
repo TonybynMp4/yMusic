@@ -13,13 +13,10 @@
 //! (`accounts.google.com/RotateCookies`, which clients of Google's other web
 //! apps use, answers a youtube.com session with 401.)
 
-use std::{
-    sync::OnceLock,
-    time::{Duration, SystemTime},
-};
+use std::{sync::OnceLock, time::Duration};
 
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
-use tauri::webview::Cookie;
+use tauri::webview::{cookie::time::OffsetDateTime, Cookie};
 
 const URL: &str = "https://accounts.youtube.com/RotateCookies";
 const BODY: &str = r#"[000,"-0000000000000000000"]"#;
@@ -81,7 +78,7 @@ fn deletes(cookie: &Cookie) -> bool {
     }
     cookie
         .expires_datetime()
-        .is_some_and(|expires| SystemTime::from(expires) <= SystemTime::now())
+        .is_some_and(|expires| expires <= OffsetDateTime::now_utc())
 }
 
 fn describe(cookie: &Cookie) -> String {
@@ -130,27 +127,32 @@ mod tests {
 
     #[test]
     fn a_lifetime_already_over_is_a_deletion() {
-        for header in [
+        let table: Vec<_> = [
             "SIDCC=",
+            "SIDCC=x",
+            "SIDCC=1970; Path=/",
+            "SIDCC=x; Max-Age=60",
             "SIDCC=x; Max-Age=0",
             "SIDCC=x; Max-Age=-1",
             "SIDCC=x; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+            "SIDCC=x; Expires=Wed, 01 Jan 2025 00:00:00 GMT",
+            "SIDCC=x; Expires=Fri, 31 Dec 9999 23:59:59 GMT",
             // How Google expires a session's cookies.
             "SID=EXPIRED; Expires=Mon, 01-Jan-1990 00:00:00 GMT",
-            "SIDCC=x; Expires=Wed, 01 Jan 2025 00:00:00 GMT",
             "SIDCC=x; Max-Age=0; Expires=Fri, 31 Dec 9999 23:59:59 GMT",
-        ] {
-            assert!(deletes(&set(header)), "{header}");
-        }
-        for header in [
-            "SIDCC=x",
-            "SIDCC=x; Max-Age=60",
-            "SIDCC=x; Expires=Fri, 31 Dec 9999 23:59:59 GMT",
             "SIDCC=x; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
-            "SIDCC=1970; Path=/",
-        ] {
-            assert!(!deletes(&set(header)), "{header}");
-        }
+        ]
+        .iter()
+        .map(|header| {
+            let fate = if deletes(&set(header)) {
+                "deleted"
+            } else {
+                "kept"
+            };
+            format!("{header} -> {fate}")
+        })
+        .collect();
+        insta::assert_snapshot!(table.join("\n"));
     }
 
     #[test]

@@ -1,0 +1,16 @@
+---
+source: src/account/rotate.rs
+expression: "table.join(\"\\n\")"
+---
+SIDCC= -> deleted
+SIDCC=x -> kept
+SIDCC=1970; Path=/ -> kept
+SIDCC=x; Max-Age=60 -> kept
+SIDCC=x; Max-Age=0 -> deleted
+SIDCC=x; Max-Age=-1 -> deleted
+SIDCC=x; Expires=Thu, 01 Jan 1970 00:00:00 GMT -> deleted
+SIDCC=x; Expires=Wed, 01 Jan 2025 00:00:00 GMT -> deleted
+SIDCC=x; Expires=Fri, 31 Dec 9999 23:59:59 GMT -> kept
+SID=EXPIRED; Expires=Mon, 01-Jan-1990 00:00:00 GMT -> deleted
+SIDCC=x; Max-Age=0; Expires=Fri, 31 Dec 9999 23:59:59 GMT -> deleted
+SIDCC=x; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT -> kept

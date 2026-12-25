@@ -1,5 +1,6 @@
 package dev.tony.ymusic.tv
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -16,6 +17,8 @@ class TvMainActivity : ComponentActivity() {
         setContent { TvApp(app) }
     }
 
+    // Activity's own public method. Lint objects because androidx.core overrides it as internal.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         app.playerActions.handleMediaKey(event) || super.dispatchKeyEvent(event)
 }

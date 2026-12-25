@@ -60,9 +60,9 @@ function bookmarkToggle(isToggled: boolean, playlistId: string) {
   });
 }
 
-function signedOutBookmarkToggle(isToggled?: boolean) {
+function signedOutBookmarkToggle() {
   return new YTNodes.ToggleButton({
-    ...(isToggled === undefined ? {} : { isToggled }),
+    isToggled: false,
     defaultIcon: { iconType: "BOOKMARK_BORDER" },
     defaultNavigationEndpoint: {
       modalEndpoint: {
@@ -157,7 +157,7 @@ describe("albumFrom", () => {
     const signedOut = albumFrom("MPREb_x", {
       header: {
         ...raw.header,
-        buttons: [signedOutBookmarkToggle(false)],
+        buttons: [signedOutBookmarkToggle()],
       },
     });
     expect(signedOut.saved).toBeNull();
@@ -394,31 +394,23 @@ describe("playlistFrom", () => {
     expect(playlist.tracks).toHaveLength(1);
   });
 
-  it("is saved or not only when the header has a library toggle", () => {
-    const unsaved = { buttons: [bookmarkToggle(false, "PLx")] };
-    const withShuffleFirst = {
-      buttons: [
-        { type: "MusicPlayButton", endpoint: { payload: { playlistId: "PLx" } } },
-        shuffleToggle(false),
-        bookmarkToggle(true, "PLx"),
-        { type: "Menu" },
-      ],
-    };
-    const ownWithShuffleOnly = {
-      buttons: [
-        { type: "MusicPlayButton", endpoint: { payload: { playlistId: "PLx" } } },
-        shuffleToggle(true),
-        { type: "Menu" },
-      ],
-    };
-    const signedOut = {
-      buttons: [signedOutBookmarkToggle(false), signedOutBookmarkToggle()],
-    };
+  it.each([true, false])(
+    "reads saved: %s from the bookmark, not the shuffle before it",
+    (saved) => {
+      const header = { buttons: [shuffleToggle(!saved), bookmarkToggle(saved, "PLx")] };
+      expect(playlistFrom("PLx", header, []).saved).toBe(saved);
+    },
+  );
 
-    expect(playlistFrom("PLx", unsaved, []).saved).toBe(false);
-    expect(playlistFrom("PLx", withShuffleFirst, []).saved).toBe(true);
-    expect(playlistFrom("PLx", ownWithShuffleOnly, []).saved).toBeNull();
-    expect(playlistFrom("PLx", signedOut, []).saved).toBeNull();
+  it("has no saved state on your own playlist, whose only toggle is shuffle", () => {
+    expect(playlistFrom("PLx", { buttons: [shuffleToggle(true)] }, []).saved).toBeNull();
+  });
+
+  it("has no saved state signed out, where the bookmark opens a sign-in prompt", () => {
+    expect(playlistFrom("PLx", { buttons: [signedOutBookmarkToggle()] }, []).saved).toBeNull();
+  });
+
+  it("has no saved state without header buttons", () => {
     expect(playlistFrom("PLx", {}, []).saved).toBeNull();
   });
 

@@ -43,7 +43,6 @@ interface RawButton {
   type?: unknown;
   is_toggled?: unknown;
   endpoint?: RawEndpoint | null;
-  toggled_endpoint?: RawEndpoint | null;
 }
 
 interface RawHeader {
@@ -140,7 +139,7 @@ export function albumFrom(
     artists,
     thumbnails,
     tracks,
-    audioPlaylistId: playlistOf(button(header, "MusicPlayButton")),
+    audioPlaylistId: playlistOf(header.buttons?.find((b) => b.type === "MusicPlayButton")),
     saved: savedIn(header),
     shelves: (raw.sections ?? []).flatMap((section) => shelfOf(section) ?? []),
   });
@@ -769,21 +768,13 @@ export function artistsFromRuns(raw: RawText | null | undefined): Artist[] {
   return name ? [{ name, channelId: null }] : [];
 }
 
-function button(header: RawHeader, type: string): RawButton | null {
-  return header.buttons?.find((b) => b.type === type) ?? null;
-}
-
 /**
- * The library save toggle among header toggles, skipping playlist shuffle
- * toggles and signed-out sign-in modals. youtubei.js reads service endpoints
- * into `endpoint` and `toggled_endpoint` and ignores `defaultNavigationEndpoint`,
- * so a signed-out bookmark modal arrives with empty endpoints.
+ * Whether a header button is the library toggle, and not a playlist's shuffle
+ * toggle or the signed-out bookmark, which opens a sign-in prompt. youtubei.js
+ * ignores that one's `defaultNavigationEndpoint`, so its `endpoint` is empty.
  */
 function isLibraryToggle(raw: RawButton): boolean {
-  return (
-    raw.type === "ToggleButton" &&
-    (raw.endpoint?.name === "likeEndpoint" || raw.toggled_endpoint?.name === "likeEndpoint")
-  );
+  return raw.type === "ToggleButton" && raw.endpoint?.name === "likeEndpoint";
 }
 
 /** The library toggle, a bookmark on albums and playlists. Your own playlists have none. */

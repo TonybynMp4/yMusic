@@ -15,7 +15,8 @@
 //! `docs/sign-in.md`.
 
 pub mod import;
-pub mod rotate;
+mod refresh;
+mod rotate;
 pub mod sign_in;
 
 use chacha20poly1305::{

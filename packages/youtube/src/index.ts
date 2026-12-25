@@ -2,7 +2,7 @@ export * from "./browse.ts";
 export * from "./client.ts";
 export * from "./edit.ts";
 export * from "./engine.ts";
-export * from "./not-playable.ts";
+export { NotPlayableError } from "./not-playable.ts";
 export * from "./parse.ts";
 export * from "./po-token.ts";
 export * from "./search.ts";

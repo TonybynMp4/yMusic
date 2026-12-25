@@ -285,7 +285,8 @@ impl Library {
     pub fn resolve(&self, id: &str) -> Result<LocalLease> {
         let track = self.track(id)?;
         let path = PathBuf::from(&track.path);
-        if !path.exists() {
+        // Any other error, such as a network share not answering, may clear.
+        if !path.try_exists()? {
             return Err(LibraryError::MissingFile(id.to_string(), path));
         }
         Ok(LocalLease {

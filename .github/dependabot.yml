@@ -29,6 +29,20 @@ updates:
       cargo:
         update-types: [minor, patch]
 
+  # Reads the version catalog, and updates the Gradle wrapper with its jar.
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      gradle:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

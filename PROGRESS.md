@@ -97,6 +97,8 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Clear manual-update message when `pkexec` is missing
 - [ ] Signed release assets (minisign) (written, not run yet)
 - [x] CI: install the `.deb` in `debian:13`, check `dpkg -L`, validate the AppStream metadata and start the app under Xvfb
+- [x] CI for the Android apps: unit tests, lint and debug builds of both, and Dependabot for Gradle
+- [ ] Android release workflow, for the phone and TV apps separately (written, not run yet; needs the signing key in the `release` environment)
 - [ ] Windows installer (MSI/NSIS with the WebView2 bootstrapper) and updater
 
 ### Interactions

@@ -93,7 +93,16 @@ const MAX_CONTINUATIONS = 16;
 const MAX_PLAYS = 4;
 
 /** YouTube ships a new player script every few days; this is well inside that. */
-const SIGNATURE_TIMESTAMP_MS = 12 * 60 * 60 * 1000;
+const PLAYER_SCRIPT_MS = 12 * 60 * 60 * 1000;
+
+/** Something fetched once and shared, until `expiresAt`. */
+interface Expiring<T> {
+  value: Promise<T>;
+  expiresAt: number;
+}
+
+const isCurrent = <T>(kept: Expiring<T> | null): kept is Expiring<T> =>
+  kept !== null && kept.expiresAt > Date.now();
 
 /** A page fetcher held for the UI, which cannot hold the closure itself. */
 type Continuation = PlaylistMore | SearchMore;
@@ -129,15 +138,15 @@ export class YouTubeEngine {
   #browse: Promise<Innertube> | null = null;
   #anonymous: Promise<Innertube> | null = null;
   #player: Promise<Innertube> | null = null;
-  #signedInPlayer: Promise<Innertube> | null = null;
+  #signedInPlayer: Expiring<Innertube> | null = null;
   readonly #playerScriptSource: PlayerScriptSource;
-  #playerScript: Promise<PlayerScript> | null = null;
+  #playerScript: Expiring<PlayerScript> | null = null;
   /** Whether the account has Premium, null when the page did not say. */
   #premium: Promise<boolean | null> | null = null;
   readonly #minter: PoTokenMinter | null;
   readonly #onSessionExpired: () => void;
-  #fallback: { youtube: Promise<Innertube>; expiresAt: number } | null = null;
-  #signatureTimestamp: { value: Promise<number>; expiresAt: number } | null = null;
+  #fallback: Expiring<Innertube> | null = null;
+  #signatureTimestamp: Expiring<number> | null = null;
   readonly #continuations = new Map<string, Continuation>();
   readonly #plays = new Map<string, Play>();
   #handles = 0;
@@ -195,6 +204,7 @@ export class YouTubeEngine {
    */
   clearPlaybackCache(): void {
     this.#playerScript = null;
+    this.#player = null;
     this.#signedInPlayer = null;
     this.#fallback = null;
     this.#signatureTimestamp = null;
@@ -670,21 +680,26 @@ export class YouTubeEngine {
 
   /**
    * YouTube's player script, analysed, which every player client deciphers
-   * with. Fetched once for the engine's life, as the clients were before: the
-   * slowest step on the whole path. Held as a promise so two tracks resolving
-   * together share one.
+   * with. The slowest step on the whole path, so it is kept, but only as long
+   * as YouTube is sure to still accept it. Asking again is cheap while the
+   * script is the same one, as the source keeps its analysis. Held as a promise
+   * so two tracks resolving together share one.
    */
   #analysedPlayerScript(): Promise<PlayerScript> {
-    this.#playerScript ??= retryable(
-      (async () => this.#playerScriptSource(await currentPlayerId(this.#fetch), LIBRARY_VERSION))(),
-      () => {
-        this.#playerScript = null;
-      },
-    );
-    return this.#playerScript;
+    if (!isCurrent(this.#playerScript)) {
+      const script = (async () =>
+        this.#playerScriptSource(await currentPlayerId(this.#fetch), LIBRARY_VERSION))();
+      this.#playerScript = {
+        value: retryable(script, () => {
+          this.#playerScript = null;
+        }),
+        expiresAt: Date.now() + PLAYER_SCRIPT_MS,
+      };
+    }
+    return this.#playerScript.value;
   }
 
-  /** Also created once, held as a promise for the same reason. */
+  /** Created once, as it needs no player script, and held as a promise too. */
   #playerClient(): Promise<Innertube> {
     this.#player ??= retryable(createPlayer({ fetch: this.#fetch }), () => {
       this.#player = null;
@@ -693,19 +708,20 @@ export class YouTubeEngine {
   }
 
   #currentSignatureTimestamp(): Promise<number> {
-    if (this.#signatureTimestamp === null || this.#signatureTimestamp.expiresAt <= Date.now()) {
+    if (!isCurrent(this.#signatureTimestamp)) {
       this.#signatureTimestamp = {
         value: retryable(fetchSignatureTimestamp(this.#fetch), () => {
           this.#signatureTimestamp = null;
         }),
-        expiresAt: Date.now() + SIGNATURE_TIMESTAMP_MS,
+        expiresAt: Date.now() + PLAYER_SCRIPT_MS,
       };
     }
     return this.#signatureTimestamp.value;
   }
 
   /**
-   * The signed-in `WEB_REMIX` client, created once per sign-in. Each request
+   * The signed-in `WEB_REMIX` client, created once per sign-in and again when
+   * its player script is due to be asked for again. Each request
    * carries the session as it is now, as the browsing client's do, so a
    * rotation reaches it too.
    */
@@ -717,18 +733,21 @@ export class YouTubeEngine {
       if (headers.has("cookie") && this.#cookie !== null) headers.set("cookie", this.#cookie);
       return this.#fetch(input, { ...init, headers });
     };
-    this.#signedInPlayer ??= retryable(
-      (async () =>
-        createSignedInPlayer({ fetch, cookie, script: await this.#analysedPlayerScript() }))(),
-      () => {
-        this.#signedInPlayer = null;
-      },
-    );
-    return this.#signedInPlayer;
+    if (!isCurrent(this.#signedInPlayer)) {
+      const youtube = (async () =>
+        createSignedInPlayer({ fetch, cookie, script: await this.#analysedPlayerScript() }))();
+      this.#signedInPlayer = {
+        value: retryable(youtube, () => {
+          this.#signedInPlayer = null;
+        }),
+        expiresAt: Date.now() + PLAYER_SCRIPT_MS,
+      };
+    }
+    return this.#signedInPlayer.value;
   }
 
   #fallbackClient(minter: PoTokenMinter): Promise<Innertube> {
-    if (this.#fallback === null || this.#fallback.expiresAt <= Date.now()) {
+    if (!isCurrent(this.#fallback)) {
       const youtube = (async () => {
         const visitorData = await createVisitor({ fetch: this.#fetch });
         return createFallbackPlayer({
@@ -739,13 +758,13 @@ export class YouTubeEngine {
         });
       })();
       this.#fallback = {
-        youtube: retryable(youtube, () => {
+        value: retryable(youtube, () => {
           this.#fallback = null;
         }),
         expiresAt: Date.now() + FALLBACK_SESSION_MS,
       };
     }
-    return this.#fallback.youtube;
+    return this.#fallback.value;
   }
 }
 

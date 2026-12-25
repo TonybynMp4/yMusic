@@ -124,17 +124,50 @@ struct Next {
     loudness_db: Option<f64>,
 }
 
+/// Where the track after the playing one stands.
+#[derive(Default)]
+enum Upcoming {
+    #[default]
+    Nothing,
+    /// In mpv's playlist, and can still be taken back.
+    Appended(Next),
+    /// The playing song reached its end with this one behind it, and mpv has
+    /// not started it yet. It can no longer be taken back.
+    Starting(Next),
+}
+
 /// What mpv will play when the current song ends. Locked before the current
 /// track and the loudness wherever more than one is held.
 #[derive(Default)]
 struct Gapless {
-    next: Option<Next>,
-    /// The playing song reached its end with `next` behind it, and mpv has
-    /// not started `next` yet. It can no longer be taken back.
-    advancing: bool,
+    upcoming: Upcoming,
     /// The headers mpv sends, which are global: a next track resolved with
     /// different ones loads after the end instead of being appended.
     headers: HashMap<String, String>,
+}
+
+impl Gapless {
+    /// The playing song reached its end. Whether a track was appended for mpv
+    /// to go on to.
+    fn song_ended(&mut self) -> bool {
+        self.upcoming = match std::mem::take(&mut self.upcoming) {
+            Upcoming::Nothing => return false,
+            Upcoming::Appended(next) | Upcoming::Starting(next) => Upcoming::Starting(next),
+        };
+        true
+    }
+
+    /// The track mpv went on to, once, or None when the file starting is one
+    /// we loaded.
+    fn take_starting(&mut self) -> Option<Next> {
+        match std::mem::take(&mut self.upcoming) {
+            Upcoming::Starting(next) => Some(next),
+            other => {
+                self.upcoming = other;
+                None
+            }
+        }
+    }
 }
 
 /// What the event thread shares with the player.
@@ -285,8 +318,7 @@ impl Player {
         // Replacing the playlist drops whatever was appended after the song
         // this replaces.
         let mut gapless = self.state.gapless.lock().expect("gapless mutex");
-        gapless.next = None;
-        gapless.advancing = false;
+        gapless.upcoming = Upcoming::Nothing;
         *self.state.current_track.lock().expect("track mutex") = Some(request.track_id.clone());
 
         // Headers go on one at a time through change-list rather than as a
@@ -343,12 +375,12 @@ impl Player {
             .lock()
             .expect("track mutex")
             .clone();
-        // Once advancing, mpv is already starting the old next track. The
+        // Past the song's end, mpv is already starting the old next track. The
         // queue hears `Advanced` for it and loads the right one if it differs.
-        if gapless.advancing || current.as_deref() != Some(after) {
+        if matches!(gapless.upcoming, Upcoming::Starting(_)) || current.as_deref() != Some(after) {
             return Ok(());
         }
-        gapless.next = None;
+        gapless.upcoming = Upcoming::Nothing;
         self.command("playlist-clear", &[])?;
         let Some(request) = request else {
             return Ok(());
@@ -363,7 +395,7 @@ impl Player {
             loudness_db: request.loudness_db,
         };
         self.append(&next)?;
-        gapless.next = Some(next);
+        gapless.upcoming = Upcoming::Appended(next);
         Ok(())
     }
 
@@ -381,7 +413,7 @@ impl Player {
     /// meters reaches its filter too.
     fn refresh_next(&self) -> Result<(), String> {
         let gapless = self.state.gapless.lock().expect("gapless mutex");
-        let Some(next) = gapless.next.as_ref().filter(|_| !gapless.advancing) else {
+        let Upcoming::Appended(next) = &gapless.upcoming else {
             return Ok(());
         };
         self.command("playlist-clear", &[])?;
@@ -560,8 +592,7 @@ impl Player {
 
     pub fn stop(&self) -> Result<(), String> {
         let mut gapless = self.state.gapless.lock().expect("gapless mutex");
-        gapless.next = None;
-        gapless.advancing = false;
+        gapless.upcoming = Upcoming::Nothing;
         *self.state.current_track.lock().expect("track mutex") = None;
         self.command("stop", &[])?;
         drop(gapless);

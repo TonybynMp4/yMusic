@@ -108,12 +108,9 @@ pub(super) fn spawn_event_thread(mpv: Arc<Mpv>, sink: Sink, state: State) {
                         libmpv2::mpv_end_file_reason::Eof => {
                             // With a track appended, mpv goes straight on to
                             // it, and `StartFile` reports the change.
-                            let mut gapless = state.gapless.lock().expect("gapless mutex");
-                            if gapless.next.is_some() {
-                                gapless.advancing = true;
+                            if state.gapless.lock().expect("gapless mutex").song_ended() {
                                 continue;
                             }
-                            drop(gapless);
                             emit(
                                 &sink,
                                 PlaybackEvent::Status {
@@ -220,11 +217,9 @@ enum Advance {
 
 fn advance(mpv: &Mpv, state: &State) -> Advance {
     let mut gapless = state.gapless.lock().expect("gapless mutex");
-    if !gapless.advancing {
+    let Some(next) = gapless.take_starting() else {
         return Advance::None;
-    }
-    gapless.advancing = false;
-    let next = gapless.next.take().expect("advancing has a next track");
+    };
     let mut current = state.current_track.lock().expect("track mutex");
     let path = mpv.get_property::<String>("path").ok();
     // The path is a stream URL with its signature in, so it stays out of the

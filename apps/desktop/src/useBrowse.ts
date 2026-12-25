@@ -315,8 +315,9 @@ const PUBLISH_EVERY_MS = 250;
  * through `setQueryData` while the query is still fetching, and the query
  * settles once every row is in, or with the handle of a page that failed.
  * A reload takes the title, cover and the rest of the header from YouTube too,
- * apart from what was edited meanwhile (a rename, say), which is kept. `live`
- * turns false when a newer fetch takes over, which stops this one.
+ * apart from what was edited here meanwhile or just before (a rename, say),
+ * which is kept. `live` turns false when a newer fetch takes over, which stops
+ * this one.
  *
  * `held` are the rows already on screen when reloading, kept there until as
  * many have arrived again. A reload that fails before then throws, leaving
@@ -329,6 +330,7 @@ async function stream(
   held: PlaylistPage | null,
 ): Promise<Loaded> {
   const key = keyOf({ kind: "playlist", id });
+  const editsFrom = Date.now() - CHECK_AFTER_MS;
 
   const header = first.page;
   const tracks = [...header.tracks];
@@ -340,7 +342,7 @@ async function stream(
   const loaded = (rows: Rows, more: string | null): Loaded => {
     const current = queryClient.getQueryData<Loaded>(key);
     const shown = current?.page.kind === "playlist" ? current.page.page : header;
-    const base = held === null ? shown : withHeader(shown, held, header);
+    const base = held === null ? shown : { ...header, ...editsSince(id, editsFrom) };
     return {
       page: {
         kind: "playlist",
@@ -386,22 +388,6 @@ async function stream(
   clearTimeout(timer);
   // Complete: the playlist may have shrunk since the rows held were shown.
   return loaded({ tracks, itemIds }, null);
-}
-
-/**
- * `shown` with what `fetched` says of the playlist itself. A part that no
- * longer reads as in `before`, the copy the fetch started from, was edited
- * since and stays. The rows are for the caller to set.
- */
-function withHeader(
-  shown: PlaylistPage,
-  before: PlaylistPage,
-  fetched: PlaylistPage,
-): PlaylistPage {
-  const edited = Object.entries(shown).filter(
-    ([part, value]) => value !== before[part as keyof PlaylistPage],
-  );
-  return { ...fetched, ...Object.fromEntries(edited) };
 }
 
 /** The engine's answer for a continuation it no longer holds (`playlistMore`). */
@@ -534,21 +520,56 @@ export function settledPage(route: Route): Promise<Page> {
  * (saving it to the library, say), so it shows without a refetch.
  */
 export function patchPage(route: Route, patch: (page: Page) => Page): void {
-  queryClient.setQueryData<Loaded>(
-    keyOf(route),
-    (loaded) => loaded && { ...loaded, page: patch(loaded.page) },
-  );
+  const loaded = queryClient.getQueryData<Loaded>(keyOf(route));
+  if (loaded === undefined) return;
+  const page = patch(loaded.page);
+  if (loaded.page.kind === "playlist" && page.kind === "playlist") {
+    noteEdits(route.id, loaded.page.page, page.page);
+  }
+  queryClient.setQueryData<Loaded>(keyOf(route), { ...loaded, page });
+}
+
+/**
+ * What was last edited here of each playlist itself, and when, by the part of
+ * its page. For a few seconds after an edit YouTube can still answer with the
+ * playlist from before it, so a reload lays these over that answer.
+ */
+const edits = new Map<string, Map<string, { value: unknown; at: number }>>();
+
+/** The parts that come with the rows, which a reload replaces together. */
+const ROW_PARTS = new Set(["tracks", "itemIds", "trackCount", "length"]);
+
+function noteEdits(id: string, before: PlaylistPage, after: PlaylistPage): void {
+  const parts = edits.get(id) ?? new Map<string, { value: unknown; at: number }>();
+  for (const [part, value] of Object.entries(after)) {
+    if (ROW_PARTS.has(part) || value === before[part as keyof PlaylistPage]) continue;
+    parts.set(part, { value, at: Date.now() });
+    edits.set(id, parts);
+  }
+}
+
+/** The parts of a playlist edited here since `from`, as they were last set. */
+function editsSince(id: string, from: number): Partial<PlaylistPage> {
+  const recent = [...(edits.get(id) ?? [])].filter(([, { at }]) => at > from);
+  return Object.fromEntries(recent.map(([part, { value }]) => [part, value]));
 }
 
 /**
  * Fetches a page afresh, for when an edit YouTube refused has left the copy
- * here out of step. The copy shows until the new one is in.
+ * here out of step. The copy shows until the new one is in. One that nothing
+ * shows is fetched on the next visit, unless it is still loading: that load
+ * would clear the mark as it ends, so it starts over now.
  */
 export function refreshPage(route: Route): void {
   const key = keyOf(route);
   // A playlist that stopped short reloads rather than resuming.
   queryClient.setQueryData<Loaded>(key, (loaded) => loaded && { ...loaded, more: null });
-  void queryClient.invalidateQueries({ queryKey: key, exact: true });
+  const loading = queryClient.getQueryState(key)?.fetchStatus === "fetching";
+  void queryClient.invalidateQueries({
+    queryKey: key,
+    exact: true,
+    refetchType: loading ? "all" : "active",
+  });
 }
 
 /**
@@ -565,9 +586,10 @@ const checking = new Set<string>();
  * Looks for changes made to a playlist elsewhere, such as on a phone, by
  * fetching its first page alone. The same rows and song count leave the copy
  * here as it is, with the title, cover and so on brought up to date. Anything
- * else reloads the playlist, starting from the page just fetched. Reordering
- * songs past the first page goes unseen until Refresh. A mix is left alone:
- * YouTube answers it with other songs each time, so it would never match.
+ * else reloads the playlist, starting from the page just fetched. Changes past
+ * the first page that leave the count the same go unseen until Refresh: songs
+ * reordered, or as many added as removed. A mix is left alone: YouTube answers
+ * it with other songs each time, so it would never match.
  *
  * Done beside the query rather than as a refetch of it, which would hold off
  * moving and removing rows on every visit and show a failed check as an error.
@@ -588,7 +610,10 @@ export async function checkPlaylist(id: string): Promise<void> {
     if (settledCopy(route) !== page) return;
     if (sameRows(page, first)) {
       const { tracks, itemIds } = page;
-      patchPage(route, () => ({ kind: "playlist", page: { ...first.page, tracks, itemIds } }));
+      queryClient.setQueryData<Loaded>(keyOf(route), {
+        page: { kind: "playlist", page: { ...first.page, tracks, itemIds } },
+        more: null,
+      });
     } else {
       unused = null;
       differing.set(id, first);
@@ -675,9 +700,11 @@ export function playlistGained(id: string, tracks: readonly Track[], added: Adde
   const has = new Set(page?.itemIds);
   const fresh = rows.filter((row) => !has.has(row.itemId));
   // A count these rows do not add up to means the copy is missing songs added
-  // elsewhere, or was read from an outdated answer.
+  // elsewhere, or was read from an outdated answer. Told from YouTube's own
+  // count, which takes in unavailable songs that have no row here.
+  const before = page?.trackCount ?? page?.tracks.length ?? 0;
   const at =
-    page !== null && page.tracks.length + fresh.length === added.count
+    page !== null && before + fresh.length === added.count
       ? placeOf(page, rows[0]!.track, added.first)
       : null;
   if (page === null || at === null) {

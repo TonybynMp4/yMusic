@@ -485,6 +485,15 @@ describe("songs saved to a playlist from outside its page", () => {
     expect(engine.playlist).toHaveBeenCalledTimes(2);
   });
 
+  it("join a playlist whose count takes in songs that have no row", async () => {
+    const page = { ...opened, trackCount: 5 };
+    engine.playlist.mockClear().mockResolvedValue({ page, more: null });
+    await browse.settledPage({ kind: "playlist", id: "PL23" });
+    browse.playlistGained("PL23", [track("c")], { ...saved("a", "c"), count: 6 });
+    expect(shownPlaylist("PL23").itemIds).toEqual(["S1", "S2", "new-c"]);
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["fill an empty playlist", 1, 1],
     ["make an empty copy load again when the playlist is not", 4, 2],
@@ -656,6 +665,41 @@ describe("a playlist changed on another device", () => {
     await next;
     expect(shown().title).toBe("Renamed");
     expect(shown().tracks).toHaveLength(7);
+  });
+
+  it("keeps a rename made just before a reload, which YouTube may not serve yet", async () => {
+    await open(answer(0, 5, null));
+    rename("Mine");
+    browse.refreshPlaylists();
+    const reload = browse.settledPage(route);
+    await vi.runAllTimersAsync();
+    await reload;
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+    expect(shown().title).toBe("Mine");
+  });
+
+  it("takes YouTube's title over a rename from a while ago", async () => {
+    await open(answer(0, 5, null));
+    rename("Mine");
+    vi.advanceTimersByTime(LATER);
+    browse.refreshPlaylists();
+    const reload = browse.settledPage(route);
+    await vi.runAllTimersAsync();
+    await reload;
+    expect(shown().title).toBe("Mix");
+  });
+
+  it("starts over on Refresh while it loads with nothing showing it", async () => {
+    engine.playlist.mockResolvedValue(answer(0, PAGE, "1"));
+    engine.playlistMore.mockImplementation(continuations(3, 50));
+    browse.browseState(route);
+    await vi.advanceTimersByTimeAsync(10);
+    engine.playlist.mockResolvedValue(answer(0, PAGE, "1", { title: "Renamed" }));
+    browse.refreshPlaylists();
+    await vi.runAllTimersAsync();
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+    expect(shown()).toMatchObject({ title: "Renamed", loadingMore: false });
+    expect(shown().tracks).toHaveLength(3 * PAGE);
   });
 
   it("keeps a rename made while Refresh loads", async () => {

@@ -97,6 +97,23 @@ describe("useViewHistory", () => {
     expect(area.scrollTop).toBe(400);
   });
 
+  it("keeps each page's offset once the oldest pages drop off", () => {
+    const { result, scrollTo } = render();
+    const { area } = scrollArea(1000);
+    act(() => result.current.setViewport(area));
+    for (let i = 0; i < 60; i++) act(() => result.current.go({ kind: "album", id: `MPRE${i}` }));
+    scrollTo(area, 400);
+    act(() => result.current.go(settings));
+    expect(area.scrollTop).toBe(0);
+    scrollTo(area, 200);
+    act(() => result.current.go(album));
+    expect(area.scrollTop).toBe(0);
+    act(() => result.current.back());
+    expect(area.scrollTop).toBe(200);
+    act(() => result.current.back());
+    expect(area.scrollTop).toBe(400);
+  });
+
   it("scrolls on as a page still loading grows, until it is reached", () => {
     const { result, scrollTo } = render();
     const { area, limit } = scrollArea(1000);
@@ -138,6 +155,35 @@ describe("useViewHistory", () => {
     expect(result.current).toMatchObject({ view: album, depth: 1 });
     act(() => result.current.back());
     expect(result.current).toMatchObject({ view: null, depth: 0 });
+  });
+
+  it("keeps the other pages' offsets when a playlist is taken out", () => {
+    const { result, scrollTo } = render();
+    const { area } = scrollArea(1000);
+    act(() => result.current.setViewport(area));
+    act(() => result.current.go(playlist));
+    scrollTo(area, 100);
+    act(() => result.current.go(album));
+    scrollTo(area, 400);
+    act(() => result.current.go(settings));
+    act(() => result.current.removePlaylist("PL1"));
+    act(() => result.current.back());
+    expect(result.current).toMatchObject({ view: album, depth: 1 });
+    expect(area.scrollTop).toBe(400);
+  });
+
+  it("does not move the page on screen when it joins an earlier visit", () => {
+    const { result, scrollTo } = render();
+    const { area } = scrollArea(1000);
+    act(() => result.current.setViewport(area));
+    act(() => result.current.go(album));
+    scrollTo(area, 100);
+    act(() => result.current.go(playlist));
+    act(() => result.current.go(album));
+    scrollTo(area, 400);
+    act(() => result.current.removePlaylist("PL1"));
+    expect(result.current).toMatchObject({ view: album, depth: 1 });
+    expect(area.scrollTop).toBe(400);
   });
 });
 

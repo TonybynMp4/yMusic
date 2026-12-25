@@ -12,9 +12,16 @@ import { viewKey, type View } from "./useBrowse.ts";
 /** How far back Back can go. */
 const HISTORY_LIMIT = 50;
 
+/** One visit to a page. Two visits to the same page are two objects. */
+interface Visit {
+  view: View | null;
+}
+
 function isSame(a: View | null, b: View | null): boolean {
   return a === b || (a !== null && b !== null && viewKey(a) === viewKey(b));
 }
+
+const START: Visit = { view: null };
 
 /**
  * Where you have been, newest last; `null` is search. Every move pushes,
@@ -22,22 +29,21 @@ function isSame(a: View | null, b: View | null): boolean {
  * the scroll offset you left it at.
  */
 export function useViewHistory() {
-  const [history, setHistory] = useState<(View | null)[]>([null]);
-  const view = history.at(-1) ?? null;
+  const [history, setHistory] = useState<Visit[]>([START]);
+  const visit = history.at(-1) ?? START;
   const depth = history.length - 1;
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  /** Scroll offsets by history depth, so Back lands where you left. */
-  const scrolls = useRef<number[]>([]);
+  /** The scroll offset of each visit, so Back lands where you left. */
+  const scrolls = useRef(new WeakMap<Visit, number>());
 
   const go = useCallback((next: View | null) => {
-    setHistory((entries) => {
-      if (isSame(entries.at(-1) ?? null, next)) return entries;
-      scrolls.current.length = entries.length;
-      return [...entries, next].slice(-HISTORY_LIMIT);
+    setHistory((visits) => {
+      if (isSame(visits.at(-1)?.view ?? null, next)) return visits;
+      return [...visits, { view: next }].slice(-HISTORY_LIMIT);
     });
   }, []);
   const back = useCallback(() => {
-    setHistory((entries) => (entries.length > 1 ? entries.slice(0, -1) : entries));
+    setHistory((visits) => (visits.length > 1 ? visits.slice(0, -1) : visits));
   }, []);
 
   /**
@@ -45,26 +51,26 @@ export function useViewHistory() {
    * leaves its page if that is where you are.
    */
   const removePlaylist = (id: string) => {
-    const kept: (View | null)[] = [];
-    const offsets: number[] = [];
-    history.forEach((entry, i) => {
-      if (entry?.kind === "playlist" && entry.id === id) return;
-      // Two visits to the same page, once apart, become one.
-      if (kept.length > 0 && isSame(kept.at(-1) ?? null, entry)) return;
-      kept.push(entry);
-      offsets.push(scrolls.current[i] ?? 0);
+    setHistory((visits) => {
+      const kept: Visit[] = [];
+      for (const entry of visits) {
+        if (entry.view?.kind === "playlist" && entry.view.id === id) continue;
+        // Two visits to the same page, once apart, become one. The later one
+        // stays, so the page on screen doesn't move.
+        if (kept.length > 0 && isSame(kept.at(-1)?.view ?? null, entry.view)) kept.pop();
+        kept.push(entry);
+      }
+      return kept.length > 0 ? kept : [{ view: null }];
     });
-    scrolls.current = offsets;
-    setHistory(kept.length > 0 ? kept : [null]);
   };
 
-  // Restores the offset saved for this depth, or the top for a new page. A
+  // Restores the offset saved for this visit, or the top for a new one. A
   // page the browse cache dropped arrives again a moment later, too short to
   // scroll that far at first, so the offset is applied again as it grows,
   // until it is reached or the user scrolls.
   useLayoutEffect(() => {
     if (!viewport) return;
-    const target = scrolls.current[depth] ?? 0;
+    const target = scrolls.current.get(visit) ?? 0;
     viewport.scrollTo({ top: target });
     const content = viewport.firstElementChild;
     if (viewport.scrollTop >= target || !content) return;
@@ -78,14 +84,14 @@ export function useViewHistory() {
     });
     observer.observe(content);
     return () => observer.disconnect();
-  }, [viewport, depth]);
+  }, [viewport, visit]);
 
   /** For the scroll area holding the page, whose `viewportRef` is `setViewport`. */
   const onScroll = (event: ReactUIEvent) => {
-    if (viewport && event.target === viewport) scrolls.current[depth] = viewport.scrollTop;
+    if (viewport && event.target === viewport) scrolls.current.set(visit, viewport.scrollTop);
   };
 
-  return { view, depth, go, back, removePlaylist, viewport, setViewport, onScroll };
+  return { view: visit.view, depth, go, back, removePlaylist, viewport, setViewport, onScroll };
 }
 
 /** The mouse's back button and Alt+Left, as in a browser. */

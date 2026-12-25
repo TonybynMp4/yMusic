@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { YTNodes } from "youtubei.js";
 
 import {
   albumFrom,
@@ -30,6 +31,46 @@ const art = (size: number) => ({
 
 const BOC = "UCidyEq0ZC6rcqZmwKt_g_2g";
 const boc = { payload: { browseId: BOC } };
+
+// Real `ToggleButton`s built from YouTube's renderer JSON, as `MusicResponsiveHeader` parses them.
+
+function shuffleToggle(isToggled: boolean) {
+  return new YTNodes.ToggleButton({
+    isToggled,
+    defaultIcon: { iconType: "MUSIC_SHUFFLE" },
+    defaultServiceEndpoint: {
+      commandExecutorCommand: {
+        commands: [{ watchPlaylistEndpoint: { playlistId: "PLx" } }],
+      },
+    },
+    targetId: "music-playlist-elevate-shuffle-toggle",
+  });
+}
+
+function bookmarkToggle(isToggled: boolean, playlistId: string) {
+  return new YTNodes.ToggleButton({
+    isToggled,
+    defaultIcon: { iconType: "BOOKMARK_BORDER" },
+    defaultServiceEndpoint: {
+      likeEndpoint: { status: "LIKE", target: { playlistId } },
+    },
+    toggledServiceEndpoint: {
+      likeEndpoint: { status: "INDIFFERENT", target: { playlistId } },
+    },
+  });
+}
+
+function signedOutBookmarkToggle() {
+  return new YTNodes.ToggleButton({
+    isToggled: false,
+    defaultIcon: { iconType: "BOOKMARK_BORDER" },
+    defaultNavigationEndpoint: {
+      modalEndpoint: {
+        modal: { modalWithTitleAndButtonRenderer: {} },
+      },
+    },
+  });
+}
 
 describe("albumFrom", () => {
   // Album rows as YouTube sends them: no art, no artists, no album.
@@ -87,18 +128,21 @@ describe("albumFrom", () => {
     expect(album.shelves[0]!.cards[0]!.id).toBe("MPREb_y");
   });
 
-  it("reads the album's playlist and whether it is saved from the header buttons", () => {
+  it.each([true, false])("reads the album's playlist and saved: %s from the buttons", (saved) => {
     const album = albumFrom("MPREb_x", {
       header: {
         ...raw.header,
         buttons: [
-          { type: "ToggleButton", is_toggled: true },
+          bookmarkToggle(saved, "OLAK5uy_x"),
           { type: "MusicPlayButton", endpoint: { payload: { playlistId: "OLAK5uy_x" } } },
         ],
       },
     });
     expect(album.audioPlaylistId).toBe("OLAK5uy_x");
-    expect(album.saved).toBe(true);
+    expect(album.saved).toBe(saved);
+  });
+
+  it("has no saved state without header buttons", () => {
     expect(albumFrom("MPREb_x", raw).saved).toBeNull();
   });
 
@@ -333,9 +377,23 @@ describe("playlistFrom", () => {
     expect(playlist.tracks).toHaveLength(1);
   });
 
-  it("is saved or not only when the header has a library toggle", () => {
-    const toggle = { buttons: [{ type: "ToggleButton", is_toggled: false }] };
-    expect(playlistFrom("PLx", toggle, []).saved).toBe(false);
+  it.each([true, false])(
+    "reads saved: %s from the bookmark, not the shuffle before it",
+    (saved) => {
+      const header = { buttons: [shuffleToggle(!saved), bookmarkToggle(saved, "PLx")] };
+      expect(playlistFrom("PLx", header, []).saved).toBe(saved);
+    },
+  );
+
+  it("has no saved state on your own playlist, whose only toggle is shuffle", () => {
+    expect(playlistFrom("PLx", { buttons: [shuffleToggle(true)] }, []).saved).toBeNull();
+  });
+
+  it("has no saved state signed out, where the bookmark opens a sign-in prompt", () => {
+    expect(playlistFrom("PLx", { buttons: [signedOutBookmarkToggle()] }, []).saved).toBeNull();
+  });
+
+  it("has no saved state without header buttons", () => {
     expect(playlistFrom("PLx", {}, []).saved).toBeNull();
   });
 

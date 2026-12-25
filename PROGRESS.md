@@ -153,7 +153,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] The queue saved across restarts
 - [x] The volume saved across restarts
 - [x] Search history, local or the account's
-- [ ] Playback errors shown in a better place than red text over the player bar (prototype the options first)
+- [x] Playback errors shown as a snackbar with Retry or Skip, not red text over the player bar
 - [ ] Song and video switch
 - [ ] Window position restored after the tray and restarts (Wayland needs xdg-session-management, see PLAN.md)
 - [ ] Home and Explore pages

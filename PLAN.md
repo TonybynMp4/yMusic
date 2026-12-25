@@ -30,12 +30,7 @@ Windows: MSI/NSIS with the WebView2 bootstrapper, updated by `tauri-plugin-updat
   - _Lyrics_ are YouTube's own, from the `MPLY` browse id the `/next` response names, with timings when YouTube has them so the current line follows playback. A song with none says so. Timings need research: the web client (`WEB_REMIX`) seems to return plain text only, and ytmusicapi switches to the Android music client for timed lyrics, so that one call may need a different client from the rest of the engine. Other providers stay a plugin idea.
   - _Related_ is YouTube Music's tab: the shelves from the related browse id in `/next`, as cards that play or open like anywhere else.
   - _Comments_ are the comments on the song's video, which YouTube Music shows for songs with one. Read only at first: top comments, with replies collapsed. Hidden for local songs and songs without a video.
-- **Playback errors, the other options.** A failed song now shows a snackbar with Retry or Skip ([docs/playback.md](docs/playback.md#when-a-song-fails)). It was built without the side-by-side prototypes this item asked for, so the other options are still open, to compare against it on the same failures (a stream that won't resolve, a 403 mpv can't recover from, a missing local file, no network):
-  - _Inline in the player bar._ The song's byline turns into an icon and a short message ("Couldn't play this song") while the song is stuck, with Retry and Skip beside it. Nothing moves, and the error stays exactly as long as it's true.
-  - _On the artwork._ An alert icon over the art in the player bar and the full player, with a popover for the message, Retry, Skip and the details. The quietest option, and the one easiest to miss.
-  - _Marked in the queue._ The failed row gets an icon and its menu a Retry, and the queue skips to the next song. Pairs with any of the others rather than replacing them.
-
-  Still to build whichever wins: a details view with the raw message, for bug reports. Today it is in the log only.
+- **Playback error details.** A failed song shows a snackbar with Retry or Skip ([docs/playback.md](docs/playback.md#when-a-song-fails)), and the raw message is in the log only. Add a details view with it, for bug reports.
 
 - **React performance pass.** Once the open memory and playlist PRs are merged, profile a release build: what re-renders during playback, while scrolling browse pages, search results, the sidebar and the queue, and while a menu or dialog opens. Fix what the profile shows, measuring before and after. `docs/react-performance.md` lists how to measure, the common causes, and what is known but not yet looked at.
 

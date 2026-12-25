@@ -26,6 +26,10 @@ const DOWNLOADS: &str = "https://github.com/TonybynMp4/yMusic/releases/download/
 /// workflow signs each `.deb` with the private half (`TAURI_SIGNING_PRIVATE_KEY`).
 const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM3MjQ2NjZFNzg5MUVDQTYKUldTbTdKRjRibVlrTjVEbDhQZGJtVGw0SkNFMytsTkZNVHNXRDFMVkVIdHBidVY1TUNLYUhsbDIK";
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest wait for the next bytes to arrive.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// The packaged binary, which `dpkg -i` has just replaced.
 const INSTALLED_BINARY: &str = "/usr/bin/ymusic";
 
@@ -135,7 +139,10 @@ pub struct Found {
 fn client(current: &Version) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .user_agent(format!("yMusic/{current}"))
-        .timeout(Duration::from_secs(60))
+        // No limit on the whole request, which a package on a slow connection
+        // would run into. These end one that has stalled.
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(READ_TIMEOUT)
         .build()
         .map_err(|error| error.to_string())
 }

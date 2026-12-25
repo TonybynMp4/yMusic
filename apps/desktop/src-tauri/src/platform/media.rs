@@ -266,10 +266,15 @@ fn create_controls<R: Runtime>(
         None
     };
 
+    // Becomes `org.mpris.MediaPlayer2.ymusic` on the session bus. Only one
+    // process can hold a name there, so the replay build, whose identifier is
+    // `dev.tony.ymusic.replay` (docs/replay.md), gets `ymusic.replay`.
+    let identifier = app.config().identifier.clone();
+    let dbus_name = identifier.strip_prefix("dev.tony.").unwrap_or(&identifier);
+
     let config = PlatformConfig {
         display_name: "yMusic",
-        // Becomes `org.mpris.MediaPlayer2.ymusic` on the session bus.
-        dbus_name: "ymusic",
+        dbus_name,
         hwnd,
     };
     let mut controls = MediaControls::new(config).map_err(|e| format!("{e:?}"))?;

@@ -14,6 +14,10 @@ How the built parts work, and why, is in `docs/`, one file per area. What is pla
 - Use the `pull-request` skill before opening, updating, reviewing or finishing a PR. A PR that changes the UI stays a draft until it has before and after screenshots, or says why they can't be taken.
 - The pre-commit hook lints and formats staged files, but only in a worktree where `pnpm install` has run. It does not run typecheck, clippy or the tests. See `docs/git-hooks.md`.
 
+## Test-driving the app
+
+To see a change, or take before and after screenshots, run the app from a recording. It needs no account and makes no YouTube requests, though artwork still loads from Google's image hosts. `pnpm --filter @ymusic/desktop dev:replay` serves it to a browser; `app:replay` runs the real app with its Rust core, which `drive` controls over WebDriver. See `docs/replay.md`, including what to do when a screen needs data the recording lacks.
+
 ## UI
 
 - Follow YouTube Music, not Spotify, for layout and behaviour.

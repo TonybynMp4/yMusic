@@ -30,7 +30,8 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers the workflows but not the actions in .github/actions.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     commit-message:

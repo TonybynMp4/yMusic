@@ -52,6 +52,8 @@ expect "apps/desktop/src-tauri/tauri.conf.json"       "false false true false tr
 expect "apps/desktop/src-tauri/packaging/ymusic.desktop" "false false true false true"
 expect "apps/desktop/package.json"                    "true false true false true"
 expect ".github/workflows/package.yml"                "false false false true true"
+NPM_TAURI_CHANGED=false expect "pnpm-lock.yaml"       "true false true false false"
+NPM_TAURI_CHANGED=false expect $'pnpm-lock.yaml\napps/desktop/src-tauri/Cargo.lock' "true false true false true"
 expect ""                                             "true false true true false"
 check "--full" "" "true false true true false" --full
 

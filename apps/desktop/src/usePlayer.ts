@@ -271,10 +271,9 @@ export function usePlayer(
 
   /** Loads the current song again, whatever is thought of it: Retry is picking it. */
   const retry = useCallback(() => {
-    if (trackId === null) return;
     cameUp.current = false;
     reload();
-  }, [trackId, reload]);
+  }, [reload]);
 
   /**
    * Restarting rather than going back is what every other player does once you

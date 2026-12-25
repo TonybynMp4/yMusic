@@ -601,6 +601,24 @@ describe("resuming", () => {
     expect(mpv.load.mock.calls[2]?.[2]).toBeUndefined();
   });
 
+  it("starts another device's queue from the top, even on a song restored part way in", async () => {
+    const saved = {
+      items: songs(1),
+      order: [0],
+      cursor: 0,
+      repeat: "off",
+      shuffle: false,
+      source: null,
+      from: null,
+      shared: null,
+    } as unknown as SavedQueue;
+    const { player } = render();
+    await run(() => void player().restore(saved, { trackId: id(1), positionMs: 42_000 }));
+    await run(() => player().dispatch({ type: "remove", trackId: id(1) }));
+    await run(() => player().cue(songs(1), 0, null, null));
+    expect(mpv.load.mock.calls.map(([, , startMs]) => startMs)).toEqual([42_000, undefined]);
+  });
+
   it("refuses a saved queue that does not hold together", async () => {
     const { player } = render();
     let held: unknown;

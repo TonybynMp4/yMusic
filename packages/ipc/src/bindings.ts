@@ -97,6 +97,10 @@ export const commands = {
 	removed: number,
 } | null>("library_add_folder"),
 	libraryRemoveFolder: (path: string) => __TAURI_INVOKE<null>("library_remove_folder", { path }),
+	/**
+	 *  On a blocking thread, since a scan that reads every song again can take a
+	 *  while.
+	 */
 	libraryScan: () => __TAURI_INVOKE<ScanReport>("library_scan"),
 	libraryTracks: () => __TAURI_INVOKE<LocalTrack[]>("library_tracks"),
 	librarySearch: (query: string) => __TAURI_INVOKE<LocalTrack[]>("library_search", { query }),
@@ -256,11 +260,11 @@ export type Browser = {
 /**  The disk caches Rust owns, and the webview's. */
 export type CacheInfo = {
 	/**  Remote artwork and thumbnails kept in `<cache>/images`. */
-	artwork: DiskCache,
-	/**  The size past which `artwork` drops its least recently drawn images. */
+	artworkBytes: number,
+	/**  The size past which that folder drops its least recently drawn images. */
 	artworkCapBytes: number,
 	/**  Covers copied out of local files and folders into `<cache>/art`. */
-	localArt: DiskCache,
+	localArtBytes: number,
 	/**  The webview's own disk cache, where the platform reports it (Linux). */
 	webviewBytes: number | null,
 };
@@ -281,12 +285,6 @@ export type CoverArt = {
 	path: string,
 	width: number,
 	height: number,
-};
-
-/**  How much a cache folder holds, not counting its subfolders. */
-export type DiskCache = {
-	bytes: number,
-	files: number,
 };
 
 /**  What the app can do with an update. */

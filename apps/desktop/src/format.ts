@@ -18,9 +18,9 @@ export function formatTotal(ms: number): string {
   return rest === 0 ? plural(hours, "hour") : `${plural(hours, "hour")}, ${plural(rest, "minute")}`;
 }
 
-/** `1 image`, `3 images`. `many` when adding an s is not enough. */
-export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
+/** `1 image`, `3 images`. */
+export function plural(n: number, unit: string): string {
+  return `${n.toLocaleString("en")} ${unit}${n === 1 ? "" : "s"}`;
 }
 
 /** A size on disk: `512 B`, `4.2 KB`, `37 MB`. */

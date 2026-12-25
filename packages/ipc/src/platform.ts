@@ -4,7 +4,6 @@ import { call } from "./tauri.ts";
 export type {
   CacheInfo,
   CacheScope,
-  DiskCache,
   Install,
   InstallFlavor,
   PlatformSummary,

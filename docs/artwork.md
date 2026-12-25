@@ -18,7 +18,7 @@ The folder is capped at 100 MB. After every 4 MB written, and once at startup, a
 
 ## Clearing
 
-The Artwork row in [Settings](settings.md#cache) shows how many images the folder holds and their size (`cache_info`), with a Clear button (`cache_clear` with the `artwork` scope). A clear deletes every file in the folder, temporary ones included.
+The Artwork row in [Settings](settings.md#cache) shows the folder's size, plus the webview's disk cache on Linux (`cache_info`), with a Clear button (`cache_clear` with the `artwork` scope). A clear deletes every file in the folder, temporary ones included.
 
 On Linux it also asks WebKitGTK's `WebsiteDataManager` to clear its memory, disk and offline application caches, and waits for it. Cookies, local storage and IndexedDB stay. Windows and macOS keep their webview caches until restart. Images already on screen stay drawn.
 

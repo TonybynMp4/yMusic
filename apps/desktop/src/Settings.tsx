@@ -472,50 +472,37 @@ function CacheSection({ library }: { library: LocalLibrary }) {
   const clearing = useMutation({
     mutationFn: (cache: Cache | "all") => (cache === "all" ? clearEveryCache() : clearCache(cache)),
     onError: (error) => console.warn("could not clear the cache", error),
-    onSettled: reread,
+    // Pages are only in memory, so the sizes on disk stay as they are.
+    onSettled: (_data, _error, cache) => (cache === "pages" ? undefined : reread()),
   });
   const pages = useCacheCount(idlePageCount);
   const streams = useCacheCount(streamCount);
   const use = disk.data;
   // Null while the sizes are unknown, which leaves the buttons on.
-  const artwork = use ? use.artwork.bytes + (use.webviewBytes ?? 0) : null;
+  const artwork = use ? use.artworkBytes + (use.webviewBytes ?? 0) : null;
   const script = use ? use.playerScriptBytes : null;
-  const covers = use ? use.localArt.bytes : null;
+  const covers = use ? use.localArtBytes : null;
   const playback = script === 0 ? streams : script;
+  const total = use
+    ? `${formatBytes(use.artworkBytes + (use.webviewBytes ?? 0) + use.playerScriptBytes + use.localArtBytes)} on disk. `
+    : "";
 
   const failed = (cache: Cache | "all") =>
     clearing.error && clearing.variables === cache
       ? `Could not clear: ${errorMessage(clearing.error)}`
       : null;
-  const row = (cache: Cache, label: string, amount: string, empty: boolean, detail: string) => (
-    <Row
-      label={label}
-      action
-      description={failed(cache) ?? detail}
-      control={
-        <>
-          <Amount>{amount}</Amount>
-          <Button
-            variant="outline"
-            className="w-24"
-            aria-label={`Clear ${label.toLowerCase()}`}
-            disabled={empty || clearing.isPending}
-            onClick={() => clearing.mutate(cache)}
-          >
-            <IconTrash />
-            Clear
-          </Button>
-        </>
-      }
-    />
-  );
+  const clearRow = (cache: Cache) => ({
+    error: failed(cache),
+    busy: clearing.isPending,
+    onClick: () => clearing.mutate(cache),
+  });
 
   return (
     <Section
       title="Cache"
       description={
         failed("all") ??
-        `${artwork !== null && script !== null && covers !== null ? `${formatBytes(artwork + script + covers)} on disk. ` : ""}Clearing keeps your sign-in, settings, queue, ratings and history.`
+        `${total}Clearing keeps your sign-in, settings, queue, ratings and history.`
       }
       action={
         <Button
@@ -528,59 +515,78 @@ function CacheSection({ library }: { library: LocalLibrary }) {
         </Button>
       }
     >
-      {row(
-        "artwork",
-        "Artwork",
-        sizeText(artwork),
-        artwork === 0,
-        `Album art and thumbnails from YouTube${use ? `, up to ${formatBytes(use.artworkCapBytes)}` : ""}.`,
-      )}
-      {row(
-        "pages",
-        "Pages and lists",
-        pages === 0 ? "Empty" : plural(pages, "item"),
-        pages === 0,
-        "Pages, searches and song details you've opened, in memory until yMusic closes.",
-      )}
-      {row(
-        "playback",
-        "Playback",
-        script === 0 && streams > 0 ? plural(streams, "item") : sizeText(script),
-        playback === 0,
-        "Stream addresses and YouTube's player script. Clear if songs won't start.",
-      )}
+      <CacheRow
+        {...clearRow("artwork")}
+        label="Artwork"
+        amount={sizeText(artwork)}
+        empty={artwork === 0}
+        description={`Album art and thumbnails from YouTube${use ? `, up to ${formatBytes(use.artworkCapBytes)}` : ""}.`}
+      />
+      <CacheRow
+        {...clearRow("pages")}
+        label="Pages and lists"
+        amount={pages === 0 ? "Empty" : plural(pages, "item")}
+        empty={pages === 0}
+        description="Pages, searches and song details you've opened, in memory until yMusic closes."
+      />
+      <CacheRow
+        {...clearRow("playback")}
+        label="Playback"
+        amount={script === 0 && streams > 0 ? plural(streams, "item") : sizeText(script)}
+        empty={playback === 0}
+        description="Stream addresses and YouTube's player script. Clear if songs won't start."
+      />
       {(library.folders.length > 0 || covers !== 0) && (
-        <Row
+        <CacheRow
+          rebuild
           label="Local file covers"
-          action
+          amount={sizeText(covers)}
+          empty={covers === 0}
+          busy={library.loading}
           description="Copied from your music files. Rebuild rescans your folders to read them again, and Clear all leaves them."
-          control={
-            <>
-              <Amount>{sizeText(covers)}</Amount>
-              <Button
-                variant="outline"
-                className="w-24"
-                aria-label="Rebuild local file covers"
-                disabled={covers === 0 || library.loading}
-                onClick={() => void library.rebuildArt().then(reread)}
-              >
-                <IconRefresh />
-                Rebuild
-              </Button>
-            </>
-          }
+          onClick={() => void library.rebuildArt().then(reread)}
         />
       )}
     </Section>
   );
 }
 
-/** How much a cache holds, beside its button. */
-function Amount({ children }: { children: string }) {
+/** A cache, how much it holds, and the button that empties or rebuilds it. */
+function CacheRow(props: {
+  label: string;
+  amount: string;
+  description: string;
+  /** Shown in place of the description. */
+  error?: string | null;
+  empty: boolean;
+  busy: boolean;
+  rebuild?: boolean;
+  onClick: () => void;
+}) {
+  const verb = props.rebuild ? "Rebuild" : "Clear";
   return (
-    <span className="shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
-      {children}
-    </span>
+    <Row
+      label={props.label}
+      action
+      description={props.error ?? props.description}
+      control={
+        <>
+          <span className="shrink-0 text-right text-sm font-medium whitespace-nowrap tabular-nums">
+            {props.amount}
+          </span>
+          <Button
+            variant="outline"
+            className="w-24"
+            aria-label={`${verb} ${props.label.toLowerCase()}`}
+            disabled={props.empty || props.busy}
+            onClick={props.onClick}
+          >
+            {props.rebuild ? <IconRefresh /> : <IconTrash />}
+            {verb}
+          </Button>
+        </>
+      }
+    />
   );
 }
 

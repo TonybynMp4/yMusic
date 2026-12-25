@@ -20,6 +20,6 @@ describe("plural", () => {
   it("picks the form for the count", () => {
     expect(plural(1, "image")).toBe("1 image");
     expect(plural(1200, "image")).toBe("1,200 images");
-    expect(plural(0, "stream address", "stream addresses")).toBe("0 stream addresses");
+    expect(plural(0, "image")).toBe("0 images");
   });
 });

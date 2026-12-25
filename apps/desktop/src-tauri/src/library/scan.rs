@@ -119,8 +119,8 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         })?;
 
         if let Some((known_mtime, art_path)) = &known {
-            let art_ok = art_path.as_deref().is_none_or(|p| Path::new(p).exists());
-            if *known_mtime == mtime && art_ok {
+            let art_ok = || art_path.as_deref().is_none_or(|p| Path::new(p).exists());
+            if *known_mtime == mtime && art_ok() {
                 report.unchanged += 1;
                 continue;
             }

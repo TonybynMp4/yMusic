@@ -310,26 +310,18 @@ impl Library {
         &self.art_dir
     }
 
-    /// What the covers copied out of songs and folders take on disk.
-    pub fn art_cache_stats(&self) -> std::io::Result<crate::images::DiskCache> {
-        crate::images::stats(&self.art_dir)
+    /// The bytes the covers copied out of songs and folders take on disk.
+    pub fn art_cache_size(&self) -> std::io::Result<u64> {
+        crate::images::size(&self.art_dir)
     }
 
-    /// Deletes every cover in `art_dir` and has the next scan read the songs
-    /// that had one again.
-    pub fn clear_art_cache(&self) -> Result<()> {
-        self.with_conn(|conn| {
-            for (_, _, path) in crate::images::files(&self.art_dir)? {
-                std::fs::remove_file(path)?;
-            }
-            conn.execute(
-                "UPDATE tracks
-                 SET art_path = NULL, art_width = NULL, art_height = NULL, mtime = -1
-                 WHERE art_path IS NOT NULL",
-                [],
-            )?;
-            Ok(())
-        })
+    /// Deletes every cover in `art_dir`. The next scan finds them missing and
+    /// reads their songs again.
+    pub fn clear_art_cache(&self) -> std::io::Result<()> {
+        for (_, _, path) in crate::images::files(&self.art_dir)? {
+            std::fs::remove_file(path)?;
+        }
+        Ok(())
     }
 }
 

@@ -57,7 +57,7 @@ macro_rules! ymusic_specta {
                 library_folder_cover,
                 library_add_folder::<$r>,
                 library_remove_folder,
-                library_scan,
+                library_scan::<$r>,
                 library_tracks,
                 library_search,
                 library_resolve,

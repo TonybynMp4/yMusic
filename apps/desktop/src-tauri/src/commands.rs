@@ -220,11 +220,16 @@ pub fn library_remove_folder(library: State<'_, Library>, path: String) -> Resul
     library.remove_folder(&path).map_err(|e| e.to_string())
 }
 
+/// On a blocking thread, since a scan that reads every song again can take a
+/// while.
 #[tauri::command]
 #[specta::specta]
 #[tracing::instrument(skip_all)]
-pub fn library_scan(library: State<'_, Library>) -> Result<ScanReport, String> {
-    library.scan_all().map_err(|e| e.to_string())
+pub async fn library_scan<R: Runtime>(app: tauri::AppHandle<R>) -> Result<ScanReport, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Library>().scan_all())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -515,11 +520,11 @@ pub fn autostart_set<R: Runtime>(app: tauri::AppHandle<R>, on: bool) -> Result<b
 #[serde(rename_all = "camelCase")]
 pub struct CacheInfo {
     /// Remote artwork and thumbnails kept in `<cache>/images`.
-    pub artwork: crate::images::DiskCache,
-    /// The size past which `artwork` drops its least recently drawn images.
+    pub artwork_bytes: u64,
+    /// The size past which that folder drops its least recently drawn images.
     pub artwork_cap_bytes: u64,
     /// Covers copied out of local files and folders into `<cache>/art`.
-    pub local_art: crate::images::DiskCache,
+    pub local_art_bytes: u64,
     /// The webview's own disk cache, where the platform reports it (Linux).
     pub webview_bytes: Option<u64>,
 }
@@ -543,21 +548,23 @@ pub async fn cache_info<R: Runtime>(
 ) -> Result<CacheInfo, String> {
     let images = images.inner().clone();
     let handle = app.clone();
-    let (artwork, local_art) = tauri::async_runtime::spawn_blocking(move || {
-        let local = handle.state::<Library>().art_cache_stats()?;
-        Ok::<_, std::io::Error>((images.stats()?, local))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
+    // Starts now, and runs while the webview is asked.
+    let folders = tauri::async_runtime::spawn_blocking(move || {
+        let local = handle.state::<Library>().art_cache_size()?;
+        Ok::<_, std::io::Error>((images.size()?, local))
+    });
     let webview_bytes = match app.get_webview_window("main") {
         Some(window) => webview_cache_size(&window).await,
         None => None,
     };
+    let (artwork_bytes, local_art_bytes) = folders
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
     Ok(CacheInfo {
-        artwork,
+        artwork_bytes,
         artwork_cap_bytes: crate::images::CAP_BYTES,
-        local_art,
+        local_art_bytes,
         webview_bytes,
     })
 }

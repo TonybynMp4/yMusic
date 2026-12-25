@@ -132,9 +132,9 @@ impl Images {
         Ok(())
     }
 
-    /// What the cache takes on disk.
-    pub fn stats(&self) -> std::io::Result<DiskCache> {
-        stats(&self.dir)
+    /// The bytes the cache takes on disk.
+    pub fn size(&self) -> std::io::Result<u64> {
+        size(&self.dir)
     }
 
     fn wrote(&self, bytes: u64) {
@@ -369,20 +369,9 @@ fn clear(store: &Store, dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// How much a cache folder holds, not counting its subfolders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DiskCache {
-    pub bytes: u64,
-    pub files: u64,
-}
-
-pub(crate) fn stats(dir: &Path) -> std::io::Result<DiskCache> {
-    let entries = files(dir)?;
-    Ok(DiskCache {
-        bytes: entries.iter().map(|(_, len, _)| len).sum(),
-        files: entries.len() as u64,
-    })
+/// The bytes a cache folder holds, not counting its subfolders.
+pub(crate) fn size(dir: &Path) -> std::io::Result<u64> {
+    Ok(files(dir)?.iter().map(|(_, len, _)| len).sum())
 }
 
 /// The files in the folder with their modification time and size. A folder
@@ -748,16 +737,16 @@ mod tests {
         std::fs::write(dir.join("b.3.part"), [0u8; 50]).unwrap();
         std::fs::create_dir(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub").join("c"), [0u8; 1000]).unwrap();
-        let before = stats(&dir).unwrap();
+        let before = size(&dir).unwrap();
         clear(&Store::default(), &dir).unwrap();
-        let after = stats(&dir).unwrap();
+        let after = size(&dir).unwrap();
         let left = names(&dir);
-        let missing = stats(&dir.join("missing")).unwrap();
+        let missing = size(&dir.join("missing")).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!((before.bytes, before.files), (150, 2));
-        assert_eq!((after.bytes, after.files), (0, 0));
+        assert_eq!(before, 150);
+        assert_eq!(after, 0);
         assert_eq!(left, ["sub"]);
-        assert_eq!((missing.bytes, missing.files), (0, 0));
+        assert_eq!(missing, 0);
     }
 
     #[test]

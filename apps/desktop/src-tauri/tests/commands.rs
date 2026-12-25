@@ -423,10 +423,8 @@ fn cache_commands_report_and_clear_by_scope() {
         .expect("cache_info should succeed")
         .deserialize::<serde_json::Value>()
         .expect("cache info json");
-    assert_eq!(info["artwork"]["bytes"], 120);
-    assert_eq!(info["artwork"]["files"], 1);
-    assert_eq!(info["localArt"]["bytes"], 80);
-    assert_eq!(info["localArt"]["files"], 1);
+    assert_eq!(info["artworkBytes"], 120);
+    assert_eq!(info["localArtBytes"], 80);
     assert_eq!(info["artworkCapBytes"], ymusic_lib::images::CAP_BYTES);
 
     get_ipc_response(
@@ -439,9 +437,8 @@ fn cache_commands_report_and_clear_by_scope() {
         .expect("cache_info after localArt")
         .deserialize::<serde_json::Value>()
         .expect("cache info json");
-    assert_eq!(after_local["artwork"]["bytes"], 120);
-    assert_eq!(after_local["localArt"]["bytes"], 0);
-    assert_eq!(after_local["localArt"]["files"], 0);
+    assert_eq!(after_local["artworkBytes"], 120);
+    assert_eq!(after_local["localArtBytes"], 0);
 
     get_ipc_response(
         &webview,
@@ -453,8 +450,7 @@ fn cache_commands_report_and_clear_by_scope() {
         .expect("cache_info after artwork")
         .deserialize::<serde_json::Value>()
         .expect("cache info json");
-    assert_eq!(after_artwork["artwork"]["bytes"], 0);
-    assert_eq!(after_artwork["artwork"]["files"], 0);
+    assert_eq!(after_artwork["artworkBytes"], 0);
 
     let _ = std::fs::remove_dir_all(&home);
 }

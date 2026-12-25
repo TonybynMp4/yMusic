@@ -17,6 +17,10 @@
 # that no rule below names runs web and rust, so a new kind of file is checked
 # until someone decides otherwise.
 #
+# NPM_TAURI_CHANGED=false says the npm manifests and lockfile changed without
+# moving a Tauri package, so they don't need the package job. ci.yml works it
+# out from the diff; unset, they do.
+#
 # Try it on a branch with:
 #   git diff --name-only --no-renames origin/main... | .github/scripts/ci-changes.sh
 # and check the rules with .github/scripts/ci-changes.test.sh.
@@ -34,14 +38,18 @@ package=false
 classify() {
   case $1 in
     # What decides whether `tauri build` and the repack succeed: the crate's
-    # manifest and lockfile, the bundle config and files, the npm versions
-    # the Tauri CLI compares with the crate's, and the build itself.
+    # manifest and lockfile, the bundle config and files, and the build itself.
     apps/desktop/src-tauri/Cargo.toml | apps/desktop/src-tauri/Cargo.lock | \
       apps/desktop/src-tauri/build.rs | apps/desktop/src-tauri/tauri.conf.json | \
       apps/desktop/src-tauri/packaging/* | apps/desktop/src-tauri/icons/* | \
-      package.json | apps/desktop/package.json | pnpm-lock.yaml | pnpm-workspace.yaml | \
       .github/workflows/package.yml | .github/actions/setup-linux/*)
       package=true
+      ;;
+    # The Tauri CLI refuses to build when its npm packages and the crate
+    # differ by a minor version. The web and rust jobs run the same Vite
+    # build, so nothing else in these files needs the package job.
+    package.json | apps/desktop/package.json | pnpm-lock.yaml | pnpm-workspace.yaml)
+      if [[ ${NPM_TAURI_CHANGED-true} != false ]]; then package=true; fi
       ;;
   esac
   case $1 in

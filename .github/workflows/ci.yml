@@ -27,7 +27,8 @@ jobs:
   # diff can't be worked out.
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Takes four seconds. A checkout that hangs holds up the next push too.
+    timeout-minutes: 2
     outputs:
       web: ${{ steps.detect.outputs.web }}
       format: ${{ steps.detect.outputs.format }}
@@ -52,6 +53,13 @@ jobs:
           if [[ $EVENT_NAME != pull_request ]]; then
             "$script" --full | tee -a "$GITHUB_OUTPUT"
           elif paths=$(git diff --name-only --no-renames HEAD^1 HEAD); then
+            # An npm change can only break the package by moving a Tauri
+            # version, so any other one skips the package job. If this diff
+            # fails, the script assumes one moved.
+            if npm=$(git diff -U0 HEAD^1 HEAD -- package.json apps/desktop/package.json pnpm-lock.yaml pnpm-workspace.yaml) &&
+              ! grep -qE '^[+-].*(@tauri-apps/|tauri-plugin-)' <<<"$npm"; then
+              export NPM_TAURI_CHANGED=false
+            fi
             # --no-renames lists both sides of a rename, so moving a file out
             # of an inert folder still counts.
             printf '%s\n' "$paths" | "$script" | tee -a "$GITHUB_OUTPUT"
@@ -67,7 +75,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3.2.0
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
           # Only main saves the store; other runs restore it, so each run's
@@ -91,7 +99,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/setup@v3.2.0
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
           save-cache: false

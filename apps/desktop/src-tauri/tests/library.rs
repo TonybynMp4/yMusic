@@ -359,6 +359,32 @@ fn a_missing_folder_inside_another_keeps_its_tracks() {
     assert!(left[0].path.ends_with("a.flac"), "got: {}", left[0].path);
 }
 
+/// Only a folder inside the one scanned says anything about its songs: one
+/// around it can be closed, as another user's home is, while this one opens.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_parent_folder_does_not_keep_deleted_songs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome::new("closed-parent");
+    let library = home.library();
+
+    let parent = home.0.join("parent");
+    let music = parent.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), music.join("a.flac")).unwrap();
+    library.add_folder(&parent).expect("add the parent");
+    library.add_folder(&music).expect("add the folder inside");
+    assert_eq!(library.scan_folder(&music).expect("scan").added, 1);
+
+    std::fs::remove_file(music.join("a.flac")).unwrap();
+    // Can be passed through but not listed.
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o311)).unwrap();
+    let report = library.scan_folder(&music);
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(report.expect("rescan").removed, 1);
+}
+
 /// The database holds a name that is not UTF-8 with its bad bytes replaced.
 #[cfg(target_os = "linux")]
 #[test]

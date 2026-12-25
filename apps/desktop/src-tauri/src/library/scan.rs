@@ -106,7 +106,7 @@ pub(super) fn scan_folder(library: &Library, folder: &Path) -> Result<ScanReport
         .folders()?
         .into_iter()
         .map(PathBuf::from)
-        .filter(|other| std::fs::read_dir(other).is_err())
+        .filter(|other| other.starts_with(folder) && std::fs::read_dir(other).is_err())
         .collect();
 
     for entry in WalkDir::new(folder).follow_links(false) {

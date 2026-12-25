@@ -702,14 +702,15 @@ mod tests {
     }
 
     #[test]
-    fn does_not_follow_a_redirect_off_the_image_hosts() {
+    fn tries_again_rather_than_follow_a_redirect_off_the_image_hosts() {
         let (elsewhere, reached) = serve(vec![("200 OK", JPEG)]);
         let redirect = format!("302 Found\r\nLocation: {elsewhere}");
-        let (url, _) = serve(vec![(redirect.leak(), b"")]);
+        let (url, served) = serve(vec![(redirect.leak(), b""), ("200 OK", JPEG)]);
         // Fetching alone never writes to the cache, so it needs no folder.
         let images = Images::new(PathBuf::from("no-such-folder"));
-        let fetched = tauri::async_runtime::block_on(images.fetch(&url, 1));
-        assert_eq!(fetched, None);
+        let fetched = tauri::async_runtime::block_on(images.fetch(&url, ATTEMPTS));
+        assert_eq!(fetched.as_deref(), Some(JPEG));
+        assert_eq!(served.load(Ordering::SeqCst), 2);
         assert_eq!(reached.load(Ordering::SeqCst), 0);
     }
 

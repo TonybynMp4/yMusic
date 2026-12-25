@@ -285,7 +285,8 @@ impl Library {
     pub fn resolve(&self, id: &str) -> Result<LocalLease> {
         let track = self.track(id)?;
         let path = PathBuf::from(&track.path);
-        // Any other error, such as a network share not answering, may clear.
+        // Any other error, such as a folder that can't be opened, may clear.
+        // Windows reports a share it can't find as a missing file too.
         if !path.try_exists()? {
             return Err(LibraryError::MissingFile(id.to_string(), path));
         }

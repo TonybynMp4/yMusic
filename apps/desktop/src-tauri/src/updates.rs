@@ -555,7 +555,10 @@ mod tests {
         let engine = &base64::engine::general_purpose::STANDARD;
         let text = String::from_utf8(engine.decode(TEST_SIGNATURE).unwrap()).unwrap();
         let edited = engine.encode(text.replace("file:payload", "file:renamed"));
-        assert!(verify(PAYLOAD, "renamed", &edited, TEST_KEY).is_err());
+        assert_eq!(
+            verify(PAYLOAD, "renamed", &edited, TEST_KEY),
+            Err("The update's signature does not match. It was not installed.".into())
+        );
     }
 
     #[test]

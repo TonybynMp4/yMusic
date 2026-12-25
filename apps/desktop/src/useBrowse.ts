@@ -23,7 +23,10 @@ import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
 import { capQueries, queryClient } from "./query.ts";
 
-/** A browse page, by what opens it. The app's navigation stack holds these. */
+/**
+ * A browse page, by what opens it. The app's navigation stack holds these. A
+ * playlist's id is the bare one, without the `VL` its browse id carries.
+ */
 export type Route =
   | { kind: "album"; id: string }
   | { kind: "artist"; id: string }
@@ -386,20 +389,19 @@ async function stream(
 }
 
 /**
- * `shown` with what `fetched` says of the playlist itself, its rows aside. A
- * part that no longer reads as in `before`, the copy the fetch started from,
- * was edited since and stays.
+ * `shown` with what `fetched` says of the playlist itself. A part that no
+ * longer reads as in `before`, the copy the fetch started from, was edited
+ * since and stays. The rows are for the caller to set.
  */
 function withHeader(
   shown: PlaylistPage,
   before: PlaylistPage,
   fetched: PlaylistPage,
 ): PlaylistPage {
-  const { tracks, itemIds } = shown;
   const edited = Object.entries(shown).filter(
     ([part, value]) => value !== before[part as keyof PlaylistPage],
   );
-  return { ...fetched, ...Object.fromEntries(edited), tracks, itemIds };
+  return { ...fetched, ...Object.fromEntries(edited) };
 }
 
 /** The engine's answer for a continuation it no longer holds (`playlistMore`). */
@@ -573,23 +575,20 @@ const checking = new Set<string>();
 export async function checkPlaylist(id: string): Promise<void> {
   if (isMix(id)) return;
   const route: Route = { kind: "playlist", id };
-  const key = keyOf(route);
-  const state = queryClient.getQueryState<Loaded>(key);
-  const copy = state?.data;
-  if (copy?.page.kind !== "playlist" || copy.more !== null) return;
-  if (state?.fetchStatus !== "idle" || state.isInvalidated) return;
-  if (Date.now() - state.dataUpdatedAt < CHECK_AFTER_MS || checking.has(id)) return;
+  const page = settledCopy(route);
+  if (page === null || checking.has(id)) return;
+  const { dataUpdatedAt } = queryClient.getQueryState(keyOf(route))!;
+  if (Date.now() - dataUpdatedAt < CHECK_AFTER_MS) return;
   checking.add(id);
   let unused: string | null = null;
   try {
     const first = await engine.playlist(id);
     unused = first.more;
-    const now = queryClient.getQueryState<Loaded>(key);
     // Edited, reloaded or dropped meanwhile: this answer may be from before that.
-    if (now?.data !== copy || now.fetchStatus !== "idle" || now.isInvalidated) return;
-    const page = copy.page.page;
+    if (settledCopy(route) !== page) return;
     if (sameRows(page, first)) {
-      patchPage(route, () => ({ kind: "playlist", page: withHeader(page, page, first.page) }));
+      const { tracks, itemIds } = page;
+      patchPage(route, () => ({ kind: "playlist", page: { ...first.page, tracks, itemIds } }));
     } else {
       unused = null;
       differing.set(id, first);
@@ -601,6 +600,14 @@ export async function checkPlaylist(id: string): Promise<void> {
     checking.delete(id);
     if (unused !== null) void engine.releasePlaylistMore(unused);
   }
+}
+
+/** The copy of a playlist here, or null when it is missing, incomplete, loading or out of date. */
+function settledCopy(route: Route): PlaylistPage | null {
+  const state = queryClient.getQueryState<Loaded>(keyOf(route));
+  if (state?.fetchStatus !== "idle" || state.isInvalidated) return null;
+  const { data } = state;
+  return data?.page.kind === "playlist" && data.more === null ? data.page.page : null;
 }
 
 /** Whether a playlist's first page and song count match a whole copy of it. */
@@ -635,20 +642,13 @@ export function refreshPlaylists(): void {
     refreshPage({ kind: "playlist", id: queryKey[2] as string });
 }
 
-/** The pages a playlist can be cached under: its bare id, and with the `VL` browse prefix. */
-function playlistRoutes(id: string): Route[] {
-  const bare = id.startsWith("VL") ? id.slice(2) : id;
-  return [bare, `VL${bare}`].map((key) => ({ kind: "playlist", id: key }));
-}
-
 /**
  * For a playlist changed from outside its page (a saved mix swapped for its
  * edited copy): marks its copy stale, as Refresh does, so a copy on screen is
- * fetched again and one kept for later is fetched on the next visit. `id` may
- * carry the `VL` browse prefix.
+ * fetched again and one kept for later is fetched on the next visit.
  */
 export function playlistChanged(id: string): void {
-  for (const route of playlistRoutes(id)) refreshPage(route);
+  refreshPage({ kind: "playlist", id });
 }
 
 /**
@@ -659,7 +659,6 @@ export function playlistChanged(id: string): void {
  * Falls back to `playlistChanged` when the copy cannot be trusted to line up:
  * it is still loading or already out of date, YouTube did not name the rows,
  * where they went is unclear, or its count says this copy is missing others.
- * `id` may carry the `VL` browse prefix.
  */
 export function playlistGained(id: string, tracks: readonly Track[], added: AddedToPlaylist): void {
   const byVideo = new Map<string | null, Track>(
@@ -670,68 +669,46 @@ export function playlistGained(id: string, tracks: readonly Track[], added: Adde
     return track ? [{ track, itemId }] : [];
   });
   const named = rows.length > 0 && rows.length === added.items.length;
-  for (const route of playlistRoutes(id)) {
-    const state = queryClient.getQueryState<Loaded>(keyOf(route));
-    const copy = state?.data;
-    const settled = state?.fetchStatus === "idle" && !state.isInvalidated && copy?.more === null;
-    const at =
-      named && settled && copy?.page.kind === "playlist"
-        ? placeOf(copy.page.page, rows, added)
-        : null;
-    if (at === null) {
-      refreshPage(route);
-      continue;
-    }
-    patchPage(route, (p) => {
-      if (p.kind !== "playlist") return p;
-      // A load that finished while the save was in flight may have them already.
-      const fresh = missingFrom(p.page, rows);
-      const { tracks: old, itemIds, thumbnails } = p.page;
-      const index = at === "top" ? 0 : old.length;
-      return {
-        ...p,
-        page: {
-          ...p.page,
-          tracks: old.toSpliced(index, 0, ...fresh.map((row) => row.track)),
-          itemIds: itemIds.toSpliced(index, 0, ...fresh.map((row) => row.itemId)),
-          trackCount: added.count,
-          thumbnails: added.thumbnails.length > 0 ? added.thumbnails : thumbnails,
-        },
-      };
-    });
+  const route: Route = { kind: "playlist", id };
+  const page = named ? settledCopy(route) : null;
+  // A load that finished while the save was in flight may have them already.
+  const has = new Set(page?.itemIds);
+  const fresh = rows.filter((row) => !has.has(row.itemId));
+  // A count these rows do not add up to means the copy is missing songs added
+  // elsewhere, or was read from an outdated answer.
+  const at =
+    page !== null && page.tracks.length + fresh.length === added.count
+      ? placeOf(page, rows[0]!.track, added.first)
+      : null;
+  if (page === null || at === null) {
+    playlistChanged(id);
+    return;
   }
-}
-
-interface SavedRow {
-  track: Track;
-  itemId: string;
-}
-
-/** The rows a page does not have yet. */
-function missingFrom(page: PlaylistPage, rows: readonly SavedRow[]): SavedRow[] {
-  const has = new Set(page.itemIds);
-  return rows.filter((row) => !has.has(row.itemId));
+  patchPage(route, () => ({
+    kind: "playlist",
+    page: {
+      ...page,
+      tracks: page.tracks.toSpliced(at, 0, ...fresh.map((row) => row.track)),
+      itemIds: page.itemIds.toSpliced(at, 0, ...fresh.map((row) => row.itemId)),
+      trackCount: added.count,
+      thumbnails: added.thumbnails.length > 0 ? added.thumbnails : page.thumbnails,
+    },
+  }));
 }
 
 /**
- * Whether new rows went to the top or the end, told by the song the playlist
- * now opens on. Null when neither explains it, or both would: a playlist
- * changed elsewhere, or the song it opens on saved to it again. Null too when
- * the rows would not bring this copy to YouTube's count, since it is then
- * missing songs added elsewhere, or was read from an outdated answer.
+ * The index new rows went in at, the top or the end, told by the song the
+ * playlist now opens on (`first`). `added` is the first of the new songs. Null
+ * when neither place explains it, or both would: a playlist changed elsewhere,
+ * or the song it opens on saved to it again.
  */
-function placeOf(
-  page: PlaylistPage,
-  rows: readonly SavedRow[],
-  { first, count }: AddedToPlaylist,
-): "top" | "end" | null {
-  if (page.tracks.length + missingFrom(page, rows).length !== count) return null;
-  if (page.tracks.length === 0) return "end";
+function placeOf(page: PlaylistPage, added: Track, first: string | null): number | null {
+  if (page.tracks.length === 0) return 0;
   if (first === null) return null;
-  const top = videoIdFromTrackId(rows[0]!.track.id) === first;
+  const top = videoIdFromTrackId(added.id) === first;
   const end = videoIdFromTrackId(page.tracks[0]!.id) === first;
   if (top === end) return null;
-  return top ? "top" : "end";
+  return top ? 0 : page.tracks.length;
 }
 
 /** Drops a page that no longer exists, such as a playlist just deleted. */

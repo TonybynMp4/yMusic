@@ -190,6 +190,13 @@ function continuations(pages: number, ms: number) {
   };
 }
 
+/** A playlist's page as it shows now, and whether more is coming. */
+function shownPlaylist(id: string) {
+  const state = browse.browseState({ kind: "playlist", id });
+  if (state.status !== "ready" || state.page.kind !== "playlist") throw new Error("not open");
+  return { ...state.page.page, loadingMore: state.loadingMore, resume: state.resume };
+}
+
 /** Every update a queue following the playlist would get. */
 function follow(id: string) {
   const seen: { count: number; loading: boolean }[] = [];
@@ -399,14 +406,6 @@ describe("a playlist changed from outside its page", () => {
     expect(engine.playlist).toHaveBeenCalledTimes(2);
   });
 
-  it("is fetched again when opened by its browse id", async () => {
-    const route = { kind: "playlist", id: "VLPL8" } as const;
-    await browse.settledPage(route);
-    browse.playlistChanged("PL8");
-    await browse.settledPage(route);
-    expect(engine.playlist).toHaveBeenCalledTimes(2);
-  });
-
   it("is fetched again at once while something shows it", async () => {
     const stop = browse.followPlaylist("PL10", () => {});
     await flush();
@@ -442,11 +441,7 @@ describe("songs saved to a playlist from outside its page", () => {
     thumbnails: [],
   } as unknown as PlaylistPage;
 
-  const shown = () => {
-    const state = browse.browseState(route);
-    if (state.status !== "ready" || state.page.kind !== "playlist") throw new Error("not open");
-    return state.page.page;
-  };
+  const shown = () => shownPlaylist("PL20");
 
   beforeEach(async () => {
     engine.playlist.mockResolvedValue({ page: opened, more: null });
@@ -482,13 +477,6 @@ describe("songs saved to a playlist from outside its page", () => {
     ["it opens on a song that explains neither place", saved("z", "c")],
     ["YouTube did not say what it opens on", saved(null, "c")],
     ["YouTube did not name the rows", { ...saved("a"), items: [] }],
-  ])("make it load again when %s", async (_, added) => {
-    browse.playlistGained("PL20", [track("c")], added);
-    await browse.settledPage(route);
-    expect(engine.playlist).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([
     ["the copy is missing songs added elsewhere", { ...saved("a", "c"), count: 5 }],
     ["YouTube did not say how many it holds", { ...saved("a", "c"), count: null }],
   ])("make it load again when %s", async (_, added) => {
@@ -543,11 +531,7 @@ describe("a playlist changed on another device", () => {
     } as unknown as PlaylistPage,
     more,
   });
-  const shown = () => {
-    const state = browse.browseState(route);
-    if (state.status !== "ready" || state.page.kind !== "playlist") throw new Error("not open");
-    return { ...state.page.page, loadingMore: state.loadingMore, resume: state.resume };
-  };
+  const shown = () => shownPlaylist("PL30");
   const rename = (title: string) =>
     browse.patchPage(route, (p) =>
       p.kind === "playlist" ? { ...p, page: { ...p.page, title } } : p,

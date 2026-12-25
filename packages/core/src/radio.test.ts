@@ -145,9 +145,8 @@ describe("parseRadioId", () => {
 describe("isMix", () => {
   it.each([
     ["RDATpYa0tvhb2pE", true],
-    ["VLRDEMrxTesNM2UxWELZx2vsoG2A", true],
+    ["RDEMrxTesNM2UxWELZx2vsoG2A", true],
     ["RDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU", false],
-    ["VLRDCLAK5uy_x", false],
     ["PLabc", false],
     ["LM", false],
   ])("tells %s apart", (id, mix) => {

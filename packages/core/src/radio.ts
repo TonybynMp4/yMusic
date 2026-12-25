@@ -31,10 +31,10 @@ export const defaultTuning: Omit<RadioTuning, "artists" | "songs"> = {
 /**
  * Whether a playlist is a mix or radio, which YouTube fills with other songs
  * each time it is asked. Its own playlists (`RDCLAK…`) share the prefix but
- * keep their songs. `playlistId` may carry the `VL` browse prefix.
+ * keep their songs.
  */
 export function isMix(playlistId: string): boolean {
-  return /^(?:VL)?RD(?!CLAK)/.test(playlistId);
+  return /^RD(?!CLAK)/.test(playlistId);
 }
 
 /** The most seeds YouTube Music's radio builder takes. */

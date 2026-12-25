@@ -42,6 +42,8 @@ import {
   type PlaylistTarget,
 } from "./browse.ts";
 import {
+  addActions,
+  addedFrom,
   coverAction,
   coverOf,
   deletePlaylist,
@@ -51,6 +53,7 @@ import {
   removeActions,
   removeCoverAction,
   uploadCover,
+  type AddedToPlaylist,
   type PlaylistDetails,
   type PlaylistItem,
 } from "./edit.ts";
@@ -294,9 +297,10 @@ export class YouTubeEngine {
     return createPlaylist(await this.#signedIn(), playlist, videoIds);
   }
 
-  async addToPlaylist(playlistId: string, videoIds: VideoId[]): Promise<void> {
-    if (videoIds.length === 0) return;
-    await (await this.#signedIn()).playlist.addVideos(playlistId, videoIds);
+  /** Adds songs, even ones already there, as "Add anyway" does. */
+  async addToPlaylist(playlistId: string, videoIds: VideoId[]): Promise<AddedToPlaylist> {
+    const response = await editPlaylist(await this.#signedIn(), playlistId, addActions(videoIds));
+    return addedFrom(response, videoIds.length);
   }
 
   /** Renames one of your playlists, or changes its description or who can see it. */
@@ -440,6 +444,14 @@ export class YouTubeEngine {
   ): Promise<{ tracks: Track[]; itemIds: (string | null)[]; more: string | null }> {
     const { tracks, itemIds, more } = await this.#fetchMore<PlaylistMore>(handle, "playlist");
     return { tracks, itemIds, more: this.#hold(more) };
+  }
+
+  /**
+   * Lets go of a page `playlist` offered that nobody will ask for, so it does
+   * not push out one a search or another playlist still needs.
+   */
+  releasePlaylistMore(handle: string): void {
+    this.#continuations.delete(handle);
   }
 
   /**

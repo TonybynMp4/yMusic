@@ -105,6 +105,7 @@ import {
   newPlaylistRoute,
   patchPage,
   playlistChanged,
+  playlistGained,
   refreshPage,
   settledPage,
   useBrowse,
@@ -629,7 +630,7 @@ function SongItems({
           Remove from queue
         </DropdownMenuItem>
       )}
-      {videoId && x.signedIn && <SaveToPlaylist videoIds={() => Promise.resolve([videoId])} />}
+      {videoId && x.signedIn && <SaveToPlaylist tracks={() => Promise.resolve([track])} />}
       {onRemoveFromPlaylist && (
         <DropdownMenuItem onClick={onRemoveFromPlaylist}>
           <IconTrash />
@@ -780,9 +781,7 @@ function CollectionItems({ route }: { route: Route }) {
       </DropdownMenuItem>
       {x.signedIn && <Membership route={route} page={page} run={run} />}
       {x.signedIn && route.kind !== "artist" && (
-        <SaveToPlaylist
-          videoIds={async () => videoIdsOf((await tracksOf(await settledPage(route))).tracks)}
-        />
+        <SaveToPlaylist tracks={async () => (await tracksOf(await settledPage(route))).tracks} />
       )}
       <ShareItem shared={route} />
       {x.signedIn && page?.kind === "playlist" && page.page.editable && (
@@ -870,7 +869,7 @@ function Membership({
  * The filter is ours (`filter={null}`) so "New playlist" stays visible while
  * the playlists narrow down.
  */
-function SaveToPlaylist({ videoIds }: { videoIds: () => Promise<VideoId[]> }) {
+function SaveToPlaylist({ tracks }: { tracks: () => Promise<Track[]> }) {
   const [query, setQuery] = useState("");
   return (
     <DropdownMenuFilter filter={null} value={query} onValueChange={setQuery}>
@@ -885,9 +884,9 @@ function SaveToPlaylist({ videoIds }: { videoIds: () => Promise<VideoId[]> }) {
         >
           <DropdownMenuInput placeholder="Search playlists" aria-label="Search playlists" />
           <DropdownMenuList>
-            <NewPlaylistItem videoIds={videoIds} />
+            <NewPlaylistItem videoIds={async () => videoIdsOf(await tracks())} />
             <DropdownMenuSeparator />
-            <PlaylistTargets videoIds={videoIds} query={query} />
+            <PlaylistTargets tracks={tracks} query={query} />
           </DropdownMenuList>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -908,33 +907,31 @@ function playlistTargetsOptions(videoId: VideoId | null) {
   });
 }
 
-function PlaylistTargets({
-  videoIds,
-  query,
-}: {
-  videoIds: () => Promise<VideoId[]>;
-  query: string;
-}) {
+function PlaylistTargets({ tracks, query }: { tracks: () => Promise<Track[]>; query: string }) {
   const x = useInteractions();
   const filter = useDropdownMenuFilter();
-  const [songs, setSongs] = useState<{ ids: VideoId[] } | { error: string } | null>(null);
+  const [songs, setSongs] = useState<Track[] | { error: string } | null>(null);
   // Once per opening: the submenu mounts this when it opens.
-  const [load] = useState(() => videoIds);
+  const [load] = useState(() => tracks);
   useEffect(() => {
     let live = true;
     load().then(
-      (ids) => live && setSongs(ids.length > 0 ? { ids } : { error: "There are no songs to add" }),
+      (loaded) => live && setSongs(loaded),
       (error: unknown) => live && setSongs({ error: errorMessage(error) }),
     );
     return () => {
       live = false;
     };
   }, [load]);
-  const first = songs !== null && "ids" in songs ? songs.ids[0]! : null;
+  const ids = Array.isArray(songs) ? videoIdsOf(songs) : [];
+  const first = ids[0] ?? null;
   const list = useQuery(playlistTargetsOptions(first));
 
   if (songs !== null && "error" in songs) {
     return <DropdownMenuItem disabled>{songs.error}</DropdownMenuItem>;
+  }
+  if (songs !== null && first === null) {
+    return <DropdownMenuItem disabled>There are no songs to add</DropdownMenuItem>;
   }
   // A failed refresh keeps the list already shown; the error shows only with none.
   if (list.isError && list.data === undefined) {
@@ -949,21 +946,20 @@ function PlaylistTargets({
       </DropdownMenuItem>
     );
   }
-  const state = { ids: songs.ids, targets: list.data };
-  if (state.targets.length === 0) {
+  if (list.data.length === 0) {
     return <DropdownMenuItem disabled>You have no playlists yet</DropdownMenuItem>;
   }
   const needle = query.trim();
-  const targets = state.targets.filter((target) => filter.contains(target.title, needle));
+  const targets = list.data.filter((target) => filter.contains(target.title, needle));
   if (targets.length === 0)
     return <DropdownMenuItem disabled>No matching playlists</DropdownMenuItem>;
   return targets.map((target) => (
     <DropdownMenuItem
       key={target.id}
       onClick={() => {
-        engine.addToPlaylist(target.id, state.ids).then(
-          () => {
-            playlistChanged(target.id);
+        engine.addToPlaylist(target.id, ids).then(
+          (added) => {
+            playlistGained(target.id, songs, added);
             void queryClient.invalidateQueries({ queryKey: ["playlist-targets"] });
             x.notify(`Saved to ${target.title}`);
           },

@@ -61,6 +61,7 @@ export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): 
     discography: (id, params) => engine.discography(id, params),
     playlist: (id) => engine.playlist(id),
     playlistMore: (handle) => engine.playlistMore(handle),
+    releasePlaylistMore: (handle) => engine.releasePlaylistMore(handle),
     libraryPlaylists: () => engine.libraryPlaylists(),
     libraryCards: (kind, sort) => engine.libraryCards(kind, sort),
     librarySongs: (sort) => engine.librarySongs(sort),

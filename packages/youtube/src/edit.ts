@@ -1,6 +1,7 @@
 import type { PlaylistPrivacy, Thumbnail } from "@ymusic/core";
 import type { Innertube } from "youtubei.js";
 
+import { countsFrom } from "./browse.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /**
@@ -42,6 +43,38 @@ export function detailsActions(details: PlaylistDetails): EditAction[] {
     actions.push({ action: "ACTION_SET_PLAYLIST_PRIVACY", playlistPrivacy: details.privacy });
   }
   return actions;
+}
+
+/** What adding songs did, for changing a copy of the playlist without fetching it. */
+export interface AddedToPlaylist {
+  /** The new rows, in playlist order. Empty when YouTube did not name every one. */
+  items: PlaylistItem[];
+  /**
+   * The song the playlist now opens on. It tells whether the rows went to the
+   * end or, as a setting of the playlist has it, the top: nothing else in the
+   * answer does.
+   */
+  first: string | null;
+  /**
+   * How many songs the playlist now holds, to tell whether a copy of it has
+   * them all. Right at once, unlike a playlist fetched just after an edit.
+   */
+  count: number | null;
+  /** The cover, which YouTube makes from the songs unless one was uploaded. */
+  thumbnails: Thumbnail[];
+}
+
+/**
+ * `DEDUPE_OPTION_SKIP` skips YouTube's duplicate check, not the duplicates: it
+ * is what the web player's "Add anyway" sends. Without it, one song already
+ * there refuses the whole edit.
+ */
+export function addActions(videoIds: readonly string[]): EditAction[] {
+  return videoIds.map((videoId) => ({
+    action: "ACTION_ADD_VIDEO",
+    addedVideoId: videoId,
+    dedupeOption: "DEDUPE_OPTION_SKIP",
+  }));
 }
 
 export function removeActions(items: readonly PlaylistItem[]): EditAction[] {
@@ -153,25 +186,67 @@ export function removeCoverAction(): EditAction {
   };
 }
 
-/** The cover in the header a cover edit answers with, as YouTube now serves it. */
+/** The cover in the header an edit answers with, as YouTube now serves it. */
 export function coverOf(response: unknown): Thumbnail[] {
-  const header = (response as EditResponse | undefined)?.newHeader
+  return toThumbnails(headerOf(response)?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
+}
+
+/** Reads the answer to adding `asked` songs. */
+export function addedFrom(response: unknown, asked: number): AddedToPlaylist {
+  const answer = response as EditResponse | undefined;
+  const items = (answer?.playlistEditResults ?? []).flatMap((result) => {
+    const { videoId, setVideoId } = result.playlistEditVideoAddedResultData ?? {};
+    return videoId && setVideoId ? [{ videoId, itemId: setVideoId }] : [];
+  });
+  return {
+    items: items.length === asked ? items : [],
+    first: firstSong(answer),
+    count: countsFrom(
+      headerOf(response)
+        ?.secondSubtitle?.runs?.map((run) => run.text ?? "")
+        .join("") ?? null,
+    ).tracks,
+    thumbnails: coverOf(response),
+  };
+}
+
+/** The header's Play button starts the first song, through a command kept beside the header. */
+function firstSong(answer: EditResponse | undefined): string | null {
+  const key = headerOf(answer)?.buttons?.find((button) => button.musicPlayButtonRenderer)
+    ?.musicPlayButtonRenderer?.onTapCommandEntityKey;
+  if (!key) return null;
+  const command = answer?.frameworkUpdates?.entityBatchUpdate?.mutations?.find(
+    (mutation) => mutation.entityKey === key,
+  )?.payload?.commandEntity?.command;
+  return command?.watchEndpoint?.videoId ?? null;
+}
+
+function headerOf(response: unknown): RawEditedHeader | undefined {
+  return (response as EditResponse | undefined)?.newHeader
     ?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicResponsiveHeaderRenderer;
-  return toThumbnails(header?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
+}
+
+interface RawEditedHeader {
+  secondSubtitle?: { runs?: { text?: string }[] };
+  thumbnail?: { musicThumbnailRenderer?: { thumbnail?: { thumbnails?: RawThumbnail[] } } };
+  buttons?: { musicPlayButtonRenderer?: { onTapCommandEntityKey?: string } }[];
 }
 
 interface EditResponse {
+  playlistEditResults?: {
+    playlistEditVideoAddedResultData?: { videoId?: string; setVideoId?: string };
+  }[];
+  frameworkUpdates?: {
+    entityBatchUpdate?: {
+      mutations?: {
+        entityKey?: string;
+        payload?: { commandEntity?: { command?: { watchEndpoint?: { videoId?: string } } } };
+      }[];
+    };
+  };
   newHeader?: {
     musicEditablePlaylistDetailHeaderRenderer?: {
-      header?: {
-        musicResponsiveHeaderRenderer?: {
-          thumbnail?: {
-            musicThumbnailRenderer?: {
-              thumbnail?: { thumbnails?: RawThumbnail[] };
-            };
-          };
-        };
-      };
+      header?: { musicResponsiveHeaderRenderer?: RawEditedHeader };
     };
   };
 }

@@ -57,10 +57,12 @@ export function TrackList(props: Props) {
   const open = useStableHandler((route: Route) => props.onOpen?.(route));
   const onOpen = props.onOpen === undefined ? undefined : open;
   const move = useStableHandler((from: number, to: number) => props.editing?.onMove(from, to));
-  const { drag, startDrag } = useRowDrag(scroller, ROW_HEIGHT, tracks.length, move);
+  const editable = props.editing !== undefined;
+  // Other rows arriving, or the playlist starting to reload, drops a drag.
+  const draggable = editable ? tracks : null;
+  const { drag, startDrag } = useRowDrag(scroller, ROW_HEIGHT, tracks.length, move, draggable);
   const remove = useStableHandler((index: number) => props.editing?.onRemove(index));
   const dragStart = useStableHandler(startDrag);
-  const editable = props.editing !== undefined;
   const onRemove = editable ? remove : undefined;
   const onDragStart = editable ? dragStart : undefined;
   if (tracks.length === 0) return null;

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { VideoId } from "./domain.ts";
-import { defaultTuning, parseRadioId, radioArtist, radioId, type RadioTuning } from "./radio.ts";
+import {
+  defaultTuning,
+  isMix,
+  parseRadioId,
+  radioArtist,
+  radioId,
+  type RadioTuning,
+} from "./radio.ts";
 
 const tuning = (over: Partial<RadioTuning>): RadioTuning => ({
   artists: [],
@@ -132,5 +139,17 @@ describe("parseRadioId", () => {
     ["modifiers out of order", "RDATiXpYa0kr_tE"],
   ])("refuses %s", (_, id) => {
     expect(parseRadioId(id)).toBeNull();
+  });
+});
+
+describe("isMix", () => {
+  it.each([
+    ["RDATpYa0tvhb2pE", true],
+    ["RDEMrxTesNM2UxWELZx2vsoG2A", true],
+    ["RDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU", false],
+    ["PLabc", false],
+    ["LM", false],
+  ])("tells %s apart", (id, mix) => {
+    expect(isMix(id)).toBe(mix);
   });
 });

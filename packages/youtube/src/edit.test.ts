@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Innertube } from "youtubei.js";
 
 import {
+  addActions,
+  addedFrom,
   coverAction,
   coverOf,
   detailsActions,
@@ -24,6 +26,80 @@ describe("detailsActions", () => {
       { action: "ACTION_SET_PLAYLIST_DESCRIPTION", playlistDescription: "" },
       { action: "ACTION_SET_PLAYLIST_PRIVACY", playlistPrivacy: "UNLISTED" },
     ]);
+  });
+});
+
+describe("addActions", () => {
+  it("adds songs even when they are there already", () => {
+    expect(addActions(["aaa"])).toEqual([
+      { action: "ACTION_ADD_VIDEO", addedVideoId: "aaa", dedupeOption: "DEDUPE_OPTION_SKIP" },
+    ]);
+  });
+});
+
+describe("addedFrom", () => {
+  // Cut down from what YouTube answered to two songs added to a test playlist.
+  const added = (videoId: string, setVideoId?: string) => ({
+    playlistEditVideoAddedResultData: { videoId, setVideoId },
+  });
+  const play = (entityKey: string, videoId: string) => ({
+    entityKey,
+    payload: { commandEntity: { command: { watchEndpoint: { videoId } } } },
+  });
+  const response = {
+    status: "STATUS_SUCCEEDED",
+    newHeader: {
+      musicEditablePlaylistDetailHeaderRenderer: {
+        header: {
+          musicResponsiveHeaderRenderer: {
+            secondSubtitle: {
+              runs: [{ text: "7 tracks" }, { text: " • " }, { text: "28 minutes" }],
+            },
+            thumbnail: {
+              musicThumbnailRenderer: {
+                thumbnail: { thumbnails: [{ url: "https://i/cover", width: 60, height: 60 }] },
+              },
+            },
+            buttons: [
+              { buttonRenderer: {} },
+              { musicPlayButtonRenderer: { onTapCommandEntityKey: "play" } },
+            ],
+          },
+        },
+      },
+    },
+    playlistEditResults: [added("aaa", "S1"), added("bbb", "S2")],
+    frameworkUpdates: {
+      entityBatchUpdate: { mutations: [play("shuffle", "zzz"), play("play", "first")] },
+    },
+  };
+
+  it("reads the new rows, the song the playlist opens on, its count and its cover", () => {
+    expect(addedFrom(response, 2)).toEqual({
+      items: [
+        { videoId: "aaa", itemId: "S1" },
+        { videoId: "bbb", itemId: "S2" },
+      ],
+      first: "first",
+      count: 7,
+      thumbnails: [{ url: "https://i/cover", width: 60, height: 60 }],
+    });
+  });
+
+  it("names no rows unless every one is there", () => {
+    expect(addedFrom(response, 3).items).toEqual([]);
+    expect(
+      addedFrom({ ...response, playlistEditResults: [added("aaa", "S1"), added("bbb")] }, 2).items,
+    ).toEqual([]);
+  });
+
+  it("reads an answer with none of it", () => {
+    expect(addedFrom({ status: "STATUS_SUCCEEDED" }, 1)).toEqual({
+      items: [],
+      first: null,
+      count: null,
+      thumbnails: [],
+    });
   });
 });
 

@@ -27,7 +27,7 @@ describe("shareFailure", () => {
   it.each<[string, unknown, boolean, ReturnType<typeof shareFailure>]>([
     ["Linux", "This feature is not supported on this platform", true, "dialog"],
     ["the browser in development", new TypeError("no __TAURI_INTERNALS__"), false, "dialog"],
-    ["closing the sheet on Windows", "Windows API error: Share cancelled", true, "cancelled"],
+    ["closing the sheet on Windows", "Share cancelled", true, "cancelled"],
     ["another Windows error", "Windows API error: access denied", true, "failed"],
     ["a missing window", "Window not found", true, "failed"],
   ])("on %s", (_, error, inTauri, outcome) => {

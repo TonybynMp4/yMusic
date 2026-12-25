@@ -2,8 +2,10 @@ package dev.tony.ymusic.playback
 
 import android.net.Uri
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import dev.tony.ymusic.domain.Artist
 import dev.tony.ymusic.domain.QueueState
 import dev.tony.ymusic.domain.RepeatMode
@@ -52,6 +54,7 @@ object TrackMediaMapper {
         return uri.lastPathSegment?.takeIf { it.isNotBlank() }
     }
 
+    @OptIn(UnstableApi::class)
     fun toMediaItem(track: Track): MediaItem {
         val videoId = track.id.videoId
         val uri = if (videoId != null) virtualUriForVideo(videoId) else Uri.parse(track.id.value)

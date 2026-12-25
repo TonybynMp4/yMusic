@@ -10,8 +10,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ChunkedDataSourceTest {
     private val bytes = ByteArray(25) { it.toByte() }
     private val opened = mutableListOf<Pair<Long, Long>>()

@@ -5,7 +5,7 @@
 #   web=true|false      the web job: oxlint, oxfmt, knip, typecheck, tests, build
 #   format=true|false   the format job: the oxfmt check alone, for a change
 #                       that needs nothing else from web; false when web runs
-#   rust=true|false     the rust job
+#   rust=true|false     the rust and rust-windows jobs
 #   github=true|false   the github job: actionlint, shellcheck, the test of
 #                       this script
 #   package=true|false  the package job: the release build of the .deb, and

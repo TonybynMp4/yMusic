@@ -158,6 +158,79 @@ jobs:
               "$RUNNER_TEMP/live-hashes" - |
             xargs -r rm -rf
 
+  # The same crate on Windows, where different code compiles: WebView2, the
+  # registry, SMTC. Skips rustfmt and machete, which read the source alone.
+  rust-windows:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      # mpv's own Windows builds. Bump the name and the checksum together.
+      MPV_ARCHIVE: mpv-dev-x86_64-20261108-git-55d3feb45c.7z
+      MPV_SHA256: 7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          require-lockfile: true
+
+      # Cached, so SourceForge being down only matters after a bump.
+      - uses: actions/cache@v6
+        id: mpv
+        with:
+          path: ${{ runner.temp }}/mpv.7z
+          key: mpv-${{ env.MPV_SHA256 }}
+      - name: Download mpv
+        if: steps.mpv.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/mpv.7z" \
+            "https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/$MPV_ARCHIVE"
+      # libmpv2-sys links `mpv`, which MSVC looks for as mpv.lib. The archive
+      # has MinGW's import library, which MSVC's linker reads too. The tests
+      # load the DLL through PATH.
+      - name: Unpack mpv
+        run: |
+          cd "$RUNNER_TEMP"
+          echo "$MPV_SHA256 *mpv.7z" | sha256sum --check
+          7z x -ompv mpv.7z
+          cp mpv/libmpv.dll.a mpv/mpv.lib
+          dir=$(cygpath -m "$RUNNER_TEMP/mpv")
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=-L native=$dir" >> "$GITHUB_ENV"
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+
+      - name: Read the Rust toolchain
+        id: toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"\r\?$/\1/p' apps/desktop/src-tauri/rust-toolchain.toml)
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: apps/desktop/src-tauri
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # generate_context! embeds apps/desktop/dist, as in the rust job.
+      - run: pnpm --filter @ymusic/desktop build
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: apps/desktop/src-tauri
+      # Runs even when Clippy fails, and past the first failing suite, so one
+      # run shows everything that breaks on Windows.
+      - run: cargo test --locked --no-fail-fast
+        if: ${{ !cancelled() }}
+        working-directory: apps/desktop/src-tauri
+        env:
+          INSTA_UPDATE: "no"
+
   # The workflows and the scripts beside them. actionlint checks every
   # workflow, and the shell in their run steps through the shellcheck its
   # image bundles. The test pins which jobs each kind of change runs.
@@ -217,7 +290,7 @@ jobs:
   # pass quietly. pr-title is needed on pull requests only.
   ci-ok:
     if: always()
-    needs: [changes, web, format, rust, github, package, pr-title]
+    needs: [changes, web, format, rust, rust-windows, github, package, pr-title]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -229,6 +302,7 @@ jobs:
           FORMAT_NEEDED: ${{ needs.changes.outputs.format }}
           RUST: ${{ needs.rust.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
+          RUST_WINDOWS: ${{ needs.rust-windows.result }}
           # Not GITHUB and GITHUB_NEEDED, after the job as the others are:
           # GitHub reserves the GITHUB_ prefix for its own variables.
           WORKFLOWS: ${{ needs.github.result }}
@@ -257,6 +331,7 @@ jobs:
           check web "$WEB" "$WEB_NEEDED"
           check format "$FORMAT" "$FORMAT_NEEDED"
           check rust "$RUST" "$RUST_NEEDED"
+          check rust-windows "$RUST_WINDOWS" "$RUST_NEEDED"
           check github "$WORKFLOWS" "$WORKFLOWS_NEEDED"
           check package "$PACKAGE" "$PACKAGE_NEEDED"
           check pr-title "$PR_TITLE" "$PR_TITLE_NEEDED"

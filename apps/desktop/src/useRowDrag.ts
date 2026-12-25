@@ -1,4 +1,10 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 /** How close to the list's top or bottom edge a drag starts scrolling it. */
 const SCROLL_EDGE = 40;
@@ -36,18 +42,25 @@ export function positionOf(source: number, drag: Drag | null): number {
  * the drag alive when its row is re-rendered elsewhere or scrolled out of the
  * list. Escape drops it where it started.
  *
- * `rows` is how many of the list's rows can be dragged, from the top.
+ * `rows` is how many of the list's rows can be dragged, from the top. `list`
+ * is what they are drawn from: when it changes, a drag in progress is dropped,
+ * since its places were counted in the old rows. Leave it out for a list whose
+ * changes a drag can live through.
  */
 export function useRowDrag(
   scroller: HTMLElement | null,
   rowHeight: number,
   rows: number,
   onMove: (from: number, to: number) => void,
+  list?: unknown,
 ): { drag: Drag | null; startDrag: (from: number, event: ReactPointerEvent) => void } {
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [drag, setDrag] = useState<(Drag & { list: unknown }) | null>(null);
   /** Ends the drag in progress without moving anything. */
   const cancelDrag = useRef<() => void>(() => {});
   useEffect(() => () => cancelDrag.current(), []);
+  useLayoutEffect(() => {
+    if (drag !== null && drag.list !== list) cancelDrag.current();
+  }, [drag, list]);
 
   const startDrag = (from: number, event: ReactPointerEvent) => {
     if (event.button !== 0 || !scroller) return;
@@ -59,7 +72,7 @@ export function useRowDrag(
     const update = () => {
       const offset = pointer + scroller.scrollTop - start;
       to = Math.min(last, Math.max(0, from + Math.round(offset / rowHeight)));
-      setDrag((previous) => (previous?.to === to ? previous : { from, to }));
+      setDrag((previous) => (previous?.to === to ? previous : { from, to, list }));
     };
     // Held near an edge, the list scrolls that way, faster the closer it gets.
     let frame = 0;
@@ -104,9 +117,10 @@ export function useRowDrag(
     window.addEventListener("keydown", onKeyDown);
     document.body.style.cursor = "grabbing";
     cancelDrag.current = stop;
-    setDrag({ from, to });
+    setDrag({ from, to, list });
     frame = requestAnimationFrame(scroll);
   };
 
-  return { drag, startDrag };
+  // The render that brings new rows comes before the effect that ends the drag.
+  return { drag: drag !== null && drag.list === list ? drag : null, startDrag };
 }

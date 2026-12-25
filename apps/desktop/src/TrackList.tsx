@@ -7,7 +7,7 @@ import { VirtualList } from "@/components/VirtualList";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "./format.ts";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
-import { ReorderArea, ReorderHandle, rowKeys, sourceOf, useRowReorder } from "./rowReorder.tsx";
+import { ReorderArea, ReorderHandle, sourceOf, useRowReorder } from "./rowReorder.tsx";
 import { useScrollParent } from "./scroll.ts";
 import type { Route } from "./useBrowse.ts";
 import { UnavailableBadge } from "./UnavailableBadge.tsx";
@@ -52,11 +52,11 @@ export function TrackList(props: Props) {
   const open = useStableHandler((route: Route) => props.onOpen?.(route));
   const onOpen = props.onOpen === undefined ? undefined : open;
   const move = useStableHandler((from: number, to: number) => props.editing?.onMove(from, to));
-  const { drag, area } = useRowReorder(scroller, tracks.length, move);
+  const ids = useMemo(() => tracks.map((track) => track.id), [tracks]);
+  const { drag, keys, events } = useRowReorder(scroller, ids, move);
   const remove = useStableHandler((index: number) => props.editing?.onRemove(index));
   const editable = props.editing !== undefined;
   const onRemove = editable ? remove : undefined;
-  const keys = useMemo(() => rowKeys(tracks.map((track) => track.id)), [tracks]);
   if (tracks.length === 0) return null;
 
   // While a row is dragged, the rows draw in the order it would leave them.
@@ -76,7 +76,6 @@ export function TrackList(props: Props) {
         hideAlbum={hideAlbum}
         onRemove={onRemove}
         moveId={editable ? keys[index] : undefined}
-        position={position}
         lifted={lifted}
         placeholder={!lifted && drag?.from === index}
       />
@@ -87,7 +86,7 @@ export function TrackList(props: Props) {
   const className = drag ? "pointer-events-none" : undefined;
 
   return (
-    <ReorderArea area={area} lifted={drag && row(drag.to, true)}>
+    <ReorderArea events={events} lifted={drag && row(drag.to, true)}>
       {scroller && tracks.length >= VIRTUAL_FROM ? (
         <VirtualList
           count={tracks.length}
@@ -124,8 +123,6 @@ interface RowProps {
   /** Set on your own playlist's rows, which can be removed and moved. */
   onRemove: ((index: number) => void) | undefined;
   moveId: string | undefined;
-  /** Where the row is drawn, which a drag changes. */
-  position: number;
   /** The copy that follows the pointer while the row is dragged. */
   lifted: boolean;
   /** The dragged row's place in the list, left empty for it to land in. */
@@ -143,7 +140,6 @@ const Row = memo(function Row({
   hideAlbum,
   onRemove,
   moveId,
-  position,
   lifted,
   placeholder,
 }: RowProps) {
@@ -178,7 +174,6 @@ const Row = memo(function Row({
       {moveId && (
         <ReorderHandle
           id={moveId}
-          position={position}
           label={track.title}
           className={cn("-mr-2", lifted && "opacity-100")}
         />

@@ -14,14 +14,7 @@ import { VirtualList } from "@/components/VirtualList";
 import { cn } from "@/lib/utils";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
 import { EditRadio, RadioChips } from "./RadioChips.tsx";
-import {
-  positionOf,
-  ReorderArea,
-  ReorderHandle,
-  rowKeys,
-  sourceOf,
-  useRowReorder,
-} from "./rowReorder.tsx";
+import { positionOf, ReorderArea, ReorderHandle, sourceOf, useRowReorder } from "./rowReorder.tsx";
 import { Artwork } from "./TrackList.tsx";
 import type { RadioEdit } from "./usePlayer.ts";
 import { useStableHandler } from "./useStableHandler.ts";
@@ -180,7 +173,9 @@ export function Queue({
   const current = currentItemIndex(queue);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const queued = queue.order.length;
-  const { drag, area } = useRowReorder(viewport, queued, onMove);
+  const { items, order } = queue;
+  const ids = useMemo(() => order.map((item) => items[item]?.id ?? `${item}`), [items, order]);
+  const { drag, keys, events } = useRowReorder(viewport, ids, onMove);
   const playing = useFollowPlaying(
     viewport,
     queue.cursor === null ? null : positionOf(queue.cursor, drag),
@@ -190,11 +185,6 @@ export function Queue({
   // memoized row re-renders only when its own song or state does.
   const jump = useStableHandler(onJump);
   const remove = useStableHandler(onRemove);
-  const { items, order } = queue;
-  const keys = useMemo(
-    () => rowKeys(order.map((item) => items[item]?.id ?? `${item}`)),
-    [items, order],
-  );
 
   if (queue.items.length === 0) {
     return (
@@ -221,7 +211,6 @@ export function Queue({
         onJump={jump}
         onRemove={remove}
         moveId={keys[source]}
-        position={position}
         lifted={lifted}
         placeholder={!lifted && drag?.from === source}
       />
@@ -283,7 +272,7 @@ export function Queue({
           {/* Queue order, not library order: `order` is the permutation that
               shuffle rewrites, so rendering it directly keeps the list honest. */}
           {viewport && (
-            <ReorderArea area={area} lifted={drag && queuedRow(drag.to, true)}>
+            <ReorderArea events={events} lifted={drag && queuedRow(drag.to, true)}>
               <VirtualList
                 count={count}
                 scroller={viewport}
@@ -345,7 +334,6 @@ const Row = memo(function Row({
   onJump,
   onRemove,
   moveId,
-  position = 0,
   lifted = false,
   placeholder = false,
   suggestion = false,
@@ -356,8 +344,6 @@ const Row = memo(function Row({
   onRemove?: (id: TrackId) => void;
   /** The row's key, on a row that can be moved. */
   moveId?: string | undefined;
-  /** Where the row is drawn, which a drag changes. */
-  position?: number;
   /** The copy that follows the pointer while the row is dragged. */
   lifted?: boolean;
   /** The dragged row's place in the list, left empty for it to land in. */
@@ -382,7 +368,6 @@ const Row = memo(function Row({
       {moveId && (
         <ReorderHandle
           id={moveId}
-          position={position}
           label={track.title}
           className={cn("-mx-1", lifted && "opacity-100")}
         />

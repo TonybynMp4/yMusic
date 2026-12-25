@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Track, TrackId } from "@ymusic/core";
-import { type ComponentProps, StrictMode, useState } from "react";
+import { type ComponentProps, StrictMode, useEffect, useState } from "react";
 
 import { InteractionsProvider } from "./Interactions.tsx";
 import { queryClient } from "./query.ts";
@@ -86,16 +86,23 @@ const interactions = { ratingOf: () => null } as unknown as ComponentProps<
 >["value"];
 
 const onMove = vi.fn<(from: number, to: number) => void>();
+/** Changes the list from outside, as a shuffle or a reload does. */
+let change: (songs: number[] | null) => void;
 
 function Playlist({ count, editable }: { count: number; editable: boolean }) {
   const [tracks, setTracks] = useState(() => Array.from({ length: count }, (_, i) => track(i)));
+  const [open, setOpen] = useState(true);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    change = (songs) =>
+      act(() => (songs ? setTracks(songs.map((song) => track(song - 1))) : setOpen(false)));
+  }, []);
   return (
     <QueryClientProvider client={queryClient}>
       <InteractionsProvider value={interactions}>
         <div ref={setScroller} data-testid="scroller" style={{ overflowY: "auto" }}>
           <ScrollParent value={scroller}>
-            {scroller && (
+            {scroller && open && (
               <TrackList
                 tracks={tracks}
                 currentId={null}
@@ -147,7 +154,7 @@ const said = () => document.querySelector("[role=status]")?.textContent;
 
 async function press(code: string, repeat = false) {
   const target = document.activeElement ?? document.body;
-  fireEvent.keyDown(target, { code, key: code, repeat });
+  fireEvent.keyDown(target, { code, key: code === "Space" ? " " : code, repeat });
   await settle();
 }
 async function pickUp(song: number) {
@@ -288,6 +295,75 @@ describe("reordering from the keyboard", () => {
     await press("Escape");
   });
 
+  it("counts presses made right before the drop", async () => {
+    show(8);
+    await pickUp(1);
+    for (const code of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "Space"])
+      fireEvent.keyDown(handle(1), { code, key: code === "Space" ? " " : code });
+    await settle();
+    expect(onMove.mock.calls).toEqual([[0, 4]]);
+  });
+
+  it("holds on to the song when the key that picked it up stays down", async () => {
+    show(4);
+    await pickUp(2);
+    await press("Space", true);
+    await press("ArrowDown");
+    expect(order()).toEqual([1, 3, 2, 4]);
+    await press("Space");
+    await press("Space", true);
+    expect(onMove.mock.calls).toEqual([[1, 2]]);
+    expect(said()).toBe("Dropped Song 2 at position 3 of 4.");
+  });
+
+  it("moves the song even when it was scrolled out of the list", async () => {
+    show(200);
+    await pickUp(5);
+    const scroller = screen.getByTestId("scroller");
+    act(() => {
+      scroller.scrollTop = 100 * ROW;
+      fireEvent.scroll(scroller);
+    });
+    await settle();
+    await press("ArrowDown");
+    await press("Space");
+    expect(onMove.mock.calls).toEqual([[4, 5]]);
+    expect(scroller.scrollTop).toBe(5 * ROW);
+  });
+
+  it("moves the same song when the list changes under it", async () => {
+    show(5);
+    await pickUp(2);
+    await press("ArrowDown");
+    change([4, 1, 5, 2, 3]);
+    await press("Space");
+    expect(onMove.mock.calls).toEqual([[3, 2]]);
+  });
+
+  it("lets go when the song leaves the list", async () => {
+    show(6);
+    await pickUp(6);
+    change([1, 2, 3]);
+    await settle();
+    expect(order()).toEqual([1, 2, 3]);
+    expect(said()).toBe("Move cancelled.");
+    await press("Space");
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("keeps the focus on the copy that moved past another", async () => {
+    show(4);
+    change([1, 2, 1, 4]);
+    const second = document.querySelectorAll<HTMLElement>("li button[aria-label^=Move]")[2]!;
+    act(() => second.focus());
+    await settle();
+    for (const key of ["Space", "ArrowUp", "ArrowUp", "Space"]) await press(key);
+    expect(onMove.mock.calls).toEqual([[2, 0]]);
+    expect(order()).toEqual([1, 1, 2, 4]);
+    expect(document.activeElement).toBe(document.querySelector("li button[aria-label^=Move]"));
+    expect(document.activeElement).toBe(second);
+  });
+
   it("leaves the song where it was when the list closes mid-move", async () => {
     show(6);
     await pickUp(2);
@@ -368,6 +444,27 @@ describe("reordering with the pointer", () => {
     await release(VIEW - 3);
     const landed = 4 + Math.round((VIEW - 3 + scroller.scrollTop - y) / ROW);
     expect(onMove.mock.calls).toEqual([[4, landed]]);
+  });
+
+  it("lands under the pointer when flicked and let go at once", async () => {
+    show(6);
+    const y = await grab(2);
+    fireEvent.pointerMove(document, { ...pointer, clientY: y + 2 * ROW });
+    await release(y + 2 * ROW);
+    expect(onMove.mock.calls).toEqual([[1, 3]]);
+    expect(said()).toBe("Dropped Song 2 at position 4 of 6.");
+  });
+
+  it("stops scrolling when the list closes mid-drag", async () => {
+    show(200);
+    const scroller = screen.getByTestId("scroller");
+    await grab(5);
+    await dragTo(VIEW - 3);
+    change(null);
+    const scrolled = vi.spyOn(scroller, "scrollTop", "set").mockClear();
+    await settle(200);
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(onMove).not.toHaveBeenCalled();
   });
 
   it("carries on when its row is scrolled out of the list", async () => {

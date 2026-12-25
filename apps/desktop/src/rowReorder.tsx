@@ -5,22 +5,20 @@ import {
   type DragDropManager,
   type DragEndEvent,
   type DragMoveEvent,
-  type DragOverEvent,
   type DragStartEvent,
   Feedback,
   KeyboardSensor,
   PointerSensor,
   PreventSelection,
-  Scroller,
 } from "@dnd-kit/dom";
-import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { DragDropProvider, DragOverlay, useDraggable } from "@dnd-kit/react";
 import { IconGripVertical } from "@tabler/icons-react";
 import {
   createContext,
   type ReactNode,
   type RefObject,
   use,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -72,43 +70,40 @@ export function rowKeys(ids: readonly string[]): string[] {
   });
 }
 
-/**
- * dnd-kit's own sortable plugins are left out, since a virtualized list mounts
- * only some of its rows. Its optimistic sorting numbers the mounted rows from
- * zero, and its keyboard moves stop at the last row in view when an arrow key
- * is held. The list reorders itself from `Drag`, and `stepTo` moves a row
- * from the keyboard.
- */
-const SORTABLE_PLUGINS: [] = [];
 /** How close to the list's top or bottom edge a drag starts scrolling it. */
 const SCROLL_EDGE = 40;
-/**
- * No row collides with the one dragged. dnd-kit measures the rows now and then,
- * so in a list that scrolls its answer can be many rows behind the pointer.
- */
-const noCollision = () => null;
 const MODIFIERS = [RestrictToVerticalAxis];
 
-const labelOf = (source: { data: { label?: string } }) => source.data.label ?? "Song";
+const move = <T,>(list: readonly T[], { from, to }: Drag): T[] =>
+  list.toSpliced(from, 1).toSpliced(to, 0, list[from]!);
+const same = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id, index) => id === b[index]);
 
-function createPlugins(rows: () => number, landed: () => Drag | null) {
-  const place = (position: number) => `position ${position + 1} of ${rows()}`;
+/** `landed` says where the row held would go, given the event that let it go, if one did. */
+function createPlugins(keys: () => readonly string[], landed: (release?: Event) => Drag | null) {
+  const place = (position: number) => `position ${position + 1} of ${keys().length}`;
+  const label = ({ source }: { source: { data: { label?: string } } | null }) =>
+    source?.data.label ?? "Song";
   return [
     Accessibility.configure({
       announcements: {
-        dragstart({ operation: { source } }: DragStartEvent) {
-          if (!isSortable(source)) return;
-          return `Picked up ${labelOf(source)}, ${place(source.index)}.`;
+        dragstart({ operation }: DragStartEvent) {
+          const at = keys().indexOf(String(operation.source?.id));
+          return at < 0 ? undefined : `Picked up ${label(operation)}, ${place(at)}.`;
         },
-        dragover({ operation: { source, target } }: DragOverEvent) {
-          if (!isSortable(source) || !isSortable(target) || source.id === target.id) return;
-          return `${labelOf(source)} moved to ${place(target.index)}.`;
+        dragmove({ operation, nativeEvent }: DragMoveEvent) {
+          const drag = landed();
+          // The pointer's own moves come with an event. The rest are from `show`.
+          return drag && !nativeEvent
+            ? `${label(operation)} moved to ${place(drag.to)}.`
+            : undefined;
         },
-        dragend({ operation: { source }, canceled }: DragEndEvent) {
-          if (!isSortable(source)) return;
+        dragend({ operation, nativeEvent, canceled }: DragEndEvent) {
+          const drag = landed(nativeEvent);
+          if (!drag) return "Move cancelled.";
           return canceled
-            ? `Move cancelled. ${labelOf(source)} is back at ${place(source.initialIndex)}.`
-            : `Dropped ${labelOf(source)} at ${place(landed()?.to ?? source.index)}.`;
+            ? `Move cancelled. ${label(operation)} is back at ${place(drag.from)}.`
+            : `Dropped ${label(operation)} at ${place(drag.to)}.`;
         },
       },
     }),
@@ -119,78 +114,50 @@ function createPlugins(rows: () => number, landed: () => Drag | null) {
   ];
 }
 
-/**
- * dnd-kit scrolls a row into view when the keyboard picks it up, going by its
- * `offsetTop`. A virtualized row is placed with a transform, so that is always
- * zero, and the list jumped to its top. The row has focus, so it is in view.
- */
-function createSensors(scroller: () => HTMLElement | null) {
+/** The pointer sensor, and a keyboard one that moves the row held by whole rows. */
+function createSensors(scroller: () => HTMLElement | null, step: (by: 1 | -1) => void) {
   class RowKeyboardSensor extends KeyboardSensor {
     protected override handleStart(...start: Parameters<KeyboardSensor["handleStart"]>) {
+      const [event] = start;
+      // Still down from the press that dropped the row.
+      if (event.repeat) return event.preventDefault();
+      // dnd-kit scrolls the row into view, going by its `offsetTop`. A
+      // virtualized row is placed with a transform, so that is always zero, and
+      // the list jumped to its top. The row has focus, so it is in view.
       const list = scroller();
       const top = list?.scrollTop ?? 0;
       super.handleStart(...start);
       if (list) list.scrollTop = top;
     }
+
+    protected override handleKeyDown(...press: Parameters<KeyboardSensor["handleKeyDown"]>) {
+      const [event] = press;
+      // Still down from the press that picked the row up.
+      if (event.repeat && (event.key === " " || event.key === "Enter")) {
+        return event.preventDefault();
+      }
+      super.handleKeyDown(...press);
+    }
+
+    protected override handleMove(...[direction, event]: Parameters<KeyboardSensor["handleMove"]>) {
+      event.preventDefault();
+      if (direction === "up") step(-1);
+      if (direction === "down") step(1);
+    }
   }
   return [PointerSensor, RowKeyboardSensor];
 }
 
-/** Puts the row being dragged at `to`, once that row is there to swap with. */
-async function moveTo({ actions, dragOperation, registry }: DragDropManager, to: number) {
-  const next = [...registry.droppables].find((row) => isSortable(row) && row.index === to);
-  if (!next) return;
-  // Resolves once the list has rendered in its new order.
-  await actions.setDropTarget(next.id);
-  // So that going back onto the same row counts as a new target.
-  if (dragOperation.source) await actions.setDropTarget(dragOperation.source.id);
-}
-
-/** Moves the row held by the keyboard to `to`, and keeps it in view. */
-async function stepTo(manager: DragDropManager, to: number) {
-  // The other rows are only there once the start of the drag has rendered.
-  await manager.renderer.rendering;
-  await moveTo(manager, to);
-  const { source, shape } = manager.dragOperation;
-  if (!source?.element || !shape) return;
-  source.element.scrollIntoView({ block: "nearest" });
-  const { top } = source.element.getBoundingClientRect();
-  const by = { x: 0, y: top - shape.current.boundingRectangle.top };
-  manager.actions.move({ by, propagate: false });
-}
-
-/**
- * Keeps the row being dragged under the pointer, and scrolls the list while the
- * pointer is held near its top or bottom edge or past it, faster the further it
- * goes. Returns what says where the pointer is, in rows moved.
- */
-function followPointer(
-  manager: DragDropManager,
-  scroller: HTMLElement,
-  rowHeight: number,
-  onRow: (moved: number) => Promise<void> | undefined,
-): () => number {
-  const { status, position } = manager.dragOperation;
-  const start = position.initial.y + scroller.scrollTop;
-  const moved = () => Math.round((position.current.y + scroller.scrollTop - start) / rowHeight);
-  let settled = true;
-  const step = () => {
-    if (!status.dragging || !scroller.isConnected) return;
-    const { top, bottom } = scroller.getBoundingClientRect();
-    const pointer = position.current.y;
-    const past =
-      Math.min(0, pointer - (top + SCROLL_EDGE)) + Math.max(0, pointer - (bottom - SCROLL_EDGE));
-    if (past !== 0) scroller.scrollTop += past / 3;
-    if (settled) {
-      settled = false;
-      void Promise.resolve(onRow(moved())).finally(() => {
-        settled = true;
-      });
-    }
-    requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-  return moved;
+/** What a drag needs until it ends, besides the row it holds. */
+interface Grab {
+  manager: DragDropManager;
+  row: Element;
+  /** Where the row was in the window. */
+  top: number;
+  /** Where the row lands with the pointer at `y`. Not there for the keyboard. */
+  landing?: (y: number) => number;
+  /** The frame that next follows the pointer. */
+  frame?: number;
 }
 
 /**
@@ -198,104 +165,121 @@ function followPointer(
  * and for your own playlists. The rows reorder as the drag goes, and the move
  * happens once, on release. Escape puts the row back.
  *
- * The list draws its rows in the order `drag` asks for (`sourceOf`), inside a
- * `ReorderArea`, with a `ReorderHandle` in each row that can move. `rows` is
- * how many can, from the top.
+ * The list draws its rows in the order `drag` asks for (`sourceOf`), keyed by
+ * `keys`, inside a `ReorderArea`, with a `ReorderHandle` in each row that can
+ * move. `ids` are the songs that can, from the top.
  */
 export function useRowReorder(
   scroller: HTMLElement | null,
-  rows: number,
+  ids: readonly string[],
   onMove: (from: number, to: number) => void,
 ) {
-  const [drag, setDrag] = useState<Drag | null>(null);
-  // The same drag, for a release that comes before its last step has rendered.
-  const latest = useRef<Drag | null>(null);
-  const count = useStableHandler(() => rows);
-  // How many rows the pointer has gone, or null when the keyboard drags.
-  const pointed = useRef<(() => number) | null>(null);
-  // The keyboard steps still to finish, taken one at a time.
-  const steps = useRef({ waiting: 0, last: Promise.resolve() });
+  // Held by its key, so it is the same song that moves if the list changes.
+  const [held, setHeld] = useState<{ key: string; to: number } | null>(null);
+  // The keys as the last move left them. Numbered afresh, two copies of a song
+  // would swap keys on passing each other, and the focus would change rows.
+  const [arranged, setArranged] = useState<{ ids: string[]; keys: string[] } | null>(null);
+  const keys = useMemo(
+    () => (arranged && same(arranged.ids, ids) ? arranged.keys : rowKeys(ids)),
+    [arranged, ids],
+  );
+  const from = held ? keys.indexOf(held.key) : -1;
+  const drag = held && from >= 0 ? { from, to: Math.min(held.to, keys.length - 1) } : null;
+  const grab = useRef<Grab | null>(null);
+  const within = (to: number) => Math.min(keys.length - 1, Math.max(0, to));
 
-  const update = (next: Drag | null) => {
-    latest.current = next;
-    setDrag(next);
-  };
-  /** Where `from` lands after `moved` rows, among the rows that can move. */
-  const landing = (from: number, moved: number) => Math.min(count() - 1, Math.max(0, from + moved));
-  /** Where a release would drop the row. The rows may not have caught up with the pointer yet. */
-  const landed = useStableHandler((): Drag | null => {
-    const held = latest.current;
-    return held && pointed.current
-      ? { from: held.from, to: landing(held.from, pointed.current()) }
-      : held;
+  /** Draws the row held at `to`, or as near as the list goes. */
+  const show = useStableHandler((to: number) => {
+    const next = within(to);
+    if (!held || !drag || !grab.current || next === drag.to) return;
+    // At once, so the next key press or a release counts from here.
+    flushSync(() => setHeld({ ...held, to: next }));
+    const { manager, row, top, landing } = grab.current;
+    const { initial, current } = manager.dragOperation.position;
+    if (landing) return manager.actions.move({ to: current });
+    row.scrollIntoView({ block: "nearest" });
+    const y = initial.y + row.getBoundingClientRect().top - top;
+    manager.actions.move({ to: { x: initial.x, y } });
   });
-  const [plugins] = useState(() => createPlugins(count, landed));
+  /** Where a release would drop the row. The list may not have caught up with the pointer yet. */
+  const landed = useStableHandler((release?: Event): Drag | null => {
+    const landing = grab.current?.landing;
+    if (!drag || !landing || !(release instanceof MouseEvent)) return drag;
+    return {
+      from: drag.from,
+      to: within(landing(release.clientY)),
+    };
+  });
+  const step = useStableHandler((by: 1 | -1) => {
+    if (drag) show(drag.to + by);
+  });
+  const latestKeys = useStableHandler(() => keys);
   const list = useStableHandler(() => scroller);
-  const [sensors] = useState(() => createSensors(list));
+  const [plugins] = useState(() => createPlugins(latestKeys, landed));
+  const [sensors] = useState(() => createSensors(list, step));
+
+  // The list can go away mid-drag, while what it scrolls stays.
+  useEffect(() => () => cancelAnimationFrame(grab.current?.frame ?? 0), []);
+  const lost = held !== null && drag === null;
+  useEffect(() => {
+    if (lost) grab.current?.manager.actions.stop({ canceled: true });
+  }, [lost]);
+
+  /**
+   * Keeps the row held under the pointer, and scrolls the list while the
+   * pointer is near its top or bottom edge or past it, faster the further it
+   * goes.
+   */
+  const follow = (current: Grab, view: HTMLElement, start: number, rowHeight: number) => {
+    const { position } = current.manager.dragOperation;
+    const origin = position.initial.y + view.scrollTop;
+    const landing = (y: number) => start + Math.round((y + view.scrollTop - origin) / rowHeight);
+    const next = () => {
+      const { top, bottom } = view.getBoundingClientRect();
+      const { y } = position.current;
+      const past = Math.min(0, y - (top + SCROLL_EDGE)) + Math.max(0, y - (bottom - SCROLL_EDGE));
+      if (past !== 0) view.scrollTop += past / 3;
+      show(landing(y));
+      current.frame = requestAnimationFrame(next);
+    };
+    current.landing = landing;
+    current.frame = requestAnimationFrame(next);
+  };
 
   const events = {
     onDragStart: (
       { operation: { source, activatorEvent } }: DragStartEvent,
       manager: DragDropManager,
     ) => {
-      if (!isSortable(source)) return;
-      const from = source.index;
-      update({ from, to: from });
-      // dnd-kit always has this one, and it would answer an arrow key by
-      // scrolling the list instead of moving the row.
-      manager.registry.plugins.get(Scroller)?.disable();
-      pointed.current = null;
-      if (activatorEvent instanceof KeyboardEvent || !scroller || !source.element) return;
-      pointed.current = followPointer(
-        manager,
-        scroller,
-        source.element.getBoundingClientRect().height,
-        (moved) => {
-          const to = landing(from, moved);
-          return to === latest.current?.to ? undefined : moveTo(manager, to);
-        },
-      );
-    },
-    onDragMove: (event: DragMoveEvent, manager: DragDropManager) => {
-      const key = event.nativeEvent;
-      if (!(key instanceof KeyboardEvent)) return;
-      event.preventDefault();
-      const step = Math.sign(event.by?.y ?? 0);
-      const queue = steps.current;
-      // A held key repeats faster than a slow render, and must not run on
-      // after it is let go. Separate presses all count.
-      if (step === 0 || (key.repeat && queue.waiting > 0)) return;
-      queue.waiting += 1;
-      queue.last = queue.last
-        .then(() => {
-          const held = latest.current;
-          return held ? stepTo(manager, held.to + step) : undefined;
-        })
-        .finally(() => {
-          queue.waiting -= 1;
-        });
-    },
-    onDragOver: ({ operation: { target } }: DragOverEvent) => {
-      const held = latest.current;
-      if (held && isSortable(target) && target.index !== held.to) {
-        update({ from: held.from, to: target.index });
+      const key = String(source?.id);
+      const start = keys.indexOf(key);
+      if (!source?.element || !scroller || start < 0) return;
+      const { top, height } = source.element.getBoundingClientRect();
+      grab.current = { manager, row: source.element, top };
+      setHeld({ key, to: start });
+      if (!(activatorEvent instanceof KeyboardEvent)) {
+        follow(grab.current, scroller, start, height);
       }
     },
-    onDragEnd: ({ canceled }: DragEndEvent) => {
-      const held = landed();
+    onDragEnd: ({ nativeEvent, canceled }: DragEndEvent) => {
+      const end = landed(nativeEvent);
+      cancelAnimationFrame(grab.current?.frame ?? 0);
+      grab.current = null;
+      if (canceled || !end || end.from === end.to) return setHeld(null);
       // Together and at once: dnd-kit calls this in a transition, which React
       // may render after the move, and the list would show it applied twice.
       flushSync(() => {
-        update(null);
-        if (held && !canceled && held.to !== held.from) onMove(held.from, held.to);
+        setHeld(null);
+        setArranged({ ids: move(ids, end), keys: move(keys, end) });
+        onMove(end.from, end.to);
       });
     },
   };
-  return { drag, area: { dragging: drag !== null, events: { plugins, sensors, ...events } } };
+  return { drag, keys, events: { plugins, sensors, ...events } };
 }
 
-/** Whether a row is being dragged, and the id of the text that says how to do it. */
-const Reordering = createContext({ dragging: false, help: "" });
+/** The id of the text that says how to move a row. */
+const Help = createContext("");
 
 /**
  * Holds a list whose rows can move. `lifted` draws the row picked up, which
@@ -303,20 +287,18 @@ const Reordering = createContext({ dragging: false, help: "" });
  * place, so the drag outlives anything the list does to it.
  */
 export function ReorderArea({
-  area,
+  events,
   lifted,
   children,
 }: {
-  area: ReturnType<typeof useRowReorder>["area"];
+  events: ReturnType<typeof useRowReorder>["events"];
   lifted: ReactNode;
   children: ReactNode;
 }) {
-  const { dragging, events } = area;
   const help = useId();
-  const reordering = useMemo(() => ({ dragging, help }), [dragging, help]);
   return (
     <DragDropProvider {...events} modifiers={MODIFIERS}>
-      <Reordering value={reordering}>{children}</Reordering>
+      <Help value={help}>{children}</Help>
       <p id={help} hidden>
         Press Space or Enter to pick up the song, then the up and down arrow keys to move it. Press
         Space or Enter again to drop it, or Escape to put it back.
@@ -330,30 +312,20 @@ export function ReorderArea({
   );
 }
 
-interface SortableProps {
-  /** The row's key, from `rowKeys`. */
+interface HandleProps {
+  /** The row's key, from `useRowReorder`. */
   id: string;
-  /** Where the row is drawn now, which a drag changes. */
-  position: number;
   /** The song's title, for screen readers. */
   label: string;
 }
 
 /** Tells dnd-kit about a row. Draws nothing, so it can come and go around the handle. */
-function SortableRow({
+function DraggableRow({
   id,
-  position,
   label,
   handle,
-}: SortableProps & { handle: RefObject<HTMLButtonElement | null> }) {
-  const { ref, handleRef } = useSortable({
-    id,
-    index: position,
-    data: { label },
-    collisionDetector: noCollision,
-    plugins: SORTABLE_PLUGINS,
-    transition: null,
-  });
+}: HandleProps & { handle: RefObject<HTMLButtonElement | null> }) {
+  const { ref, handleRef } = useDraggable({ id, data: { label } });
   useLayoutEffect(() => {
     handleRef(handle.current);
     ref(handle.current?.closest("li") ?? null);
@@ -365,15 +337,15 @@ function SortableRow({
  * The grip that drags its row, which is the list item around it. A button, so
  * the keyboard reaches it.
  *
- * dnd-kit hears about the row once its grip is hovered or focused, and about
- * the others while a drag lasts. Mounting a row it knows costs more than the
- * row itself, which a fast scroll through a long playlist can't afford.
+ * dnd-kit hears about the row once its grip is hovered or focused. Mounting a
+ * row it knows costs more than the row itself, which a fast scroll through a
+ * long playlist can't afford.
  */
 export function ReorderHandle({
   className,
   ...row
-}: SortableProps & { className?: string | undefined }) {
-  const { dragging, help } = use(Reordering);
+}: HandleProps & { className?: string | undefined }) {
+  const help = use(Help);
   const handle = useRef<HTMLButtonElement>(null);
   const [reached, setReached] = useState(false);
   const reach = () => setReached(true);
@@ -397,7 +369,7 @@ export function ReorderHandle({
       >
         <IconGripVertical size={14} stroke={1.75} />
       </button>
-      {(reached || dragging) && <SortableRow {...row} handle={handle} />}
+      {reached && <DraggableRow {...row} handle={handle} />}
     </>
   );
 }

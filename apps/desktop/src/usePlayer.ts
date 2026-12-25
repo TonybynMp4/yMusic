@@ -502,16 +502,16 @@ export function usePlayer(
       source.current = { playlistId: from.id, ids };
       // Whatever the page had when it was clicked is queued already; each
       // later page is added as it arrives, shuffled in if shuffle is on.
-      let known = tracks.length;
+      // Songs are told apart by id, not position: a playlist reloaded while
+      // it plays (Liked Music after a like) can gain a song at the top.
       let done = false;
       let stop = () => {};
       const follow = (all: readonly Track[], loading: boolean) => {
         if (done) return;
-        if (all.length > known) {
-          const added = all.slice(known);
+        const added = all.filter((t) => !ids.has(t.id));
+        if (added.length > 0) {
           for (const t of added) ids.add(t.id);
           dispatch({ type: "extend", tracks: added.filter(isPlayable) });
-          known = all.length;
         }
         setFilling(loading);
         if (!loading) {
@@ -797,6 +797,7 @@ export function usePlayer(
     setRepeat,
     setShuffle,
     ratingOf: ratings.ratingOf,
+    syncLiked: ratings.syncLiked,
     rate,
   };
 }

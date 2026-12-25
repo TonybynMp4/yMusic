@@ -3,16 +3,25 @@ import {
   hashKey,
   QueryObserver,
   queryOptions,
+  skipToken,
   useQuery,
   type Query,
   type QueryKey,
   type QueryObserverResult,
   type QueryState,
 } from "@tanstack/react-query";
-import type { AlbumPage, ArtistPage, PlaylistPage, Track } from "@ymusic/core";
+import {
+  videoIdFromTrackId,
+  type AlbumPage,
+  type ArtistPage,
+  type PlaylistPage,
+  type Track,
+  type VideoId,
+} from "@ymusic/core";
 
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
+import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 import { capQueries, queryClient } from "./query.ts";
 
 /** A browse page, by what opens it. The app's navigation stack holds these. */
@@ -431,6 +440,50 @@ const pending: Snapshot = {
   error: null,
 };
 
+const EMPTY_TRACKS: readonly Track[] = [];
+
+/** Where `usePlaylistTracks` points while it has no playlist: outside "browse", so it takes no slot there. */
+const NO_PLAYLIST = ["no-playlist"] as const;
+
+export interface PlaylistTracks {
+  /** Every track so far, or empty while nothing has arrived. */
+  tracks: readonly Track[];
+  /** Whether the whole playlist has arrived: no page is loading and none is left. */
+  complete: boolean;
+  /** Fetches the rest of a playlist that stopped short, or null when none did. */
+  resume: (() => void) | null;
+}
+
+/**
+ * A playlist's tracks as they stream in, for reading it without showing its
+ * page. Shares the browse cache with `useBrowse`, so opening the playlist
+ * reuses what arrived here and vice versa. Unlike its page, a copy marked out
+ * of date is not fetched again when this mounts: the page does that when it
+ * next opens.
+ */
+export function usePlaylistTracks(id: string | null): PlaylistTracks {
+  const route: Route | null = id === null ? null : { kind: "playlist", id };
+  if (route !== null) touch(route);
+  const { data, status, fetchStatus } = useQuery<Loaded, Error, Loaded, QueryKey>({
+    queryKey: route === null ? NO_PLAYLIST : keyOf(route),
+    queryFn: route === null ? skipToken : () => load(route),
+    // As `browseOptions`: dropped by `capQueries`, not by time.
+    gcTime: Infinity,
+    refetchOnMount: false,
+  });
+  return useMemo(() => {
+    const tracks = data?.page.kind === "playlist" ? data.page.page.tracks : EMPTY_TRACKS;
+    const idle = fetchStatus === "idle";
+    const stopped = id !== null && idle && (data?.more != null || status === "error");
+    return {
+      tracks,
+      complete:
+        id !== null && idle && data !== undefined && data.more === null && status !== "error",
+      resume: stopped ? () => retry({ kind: "playlist", id }) : null,
+    };
+  }, [id, data, status, fetchStatus]);
+}
+
 export function useBrowse(route: Route): BrowseState {
   touch(route);
   const { data, status, fetchStatus, error } = useQuery(browseOptions(route));
@@ -527,6 +580,36 @@ export function refreshPage(route: Route): void {
 export function playlistChanged(id: string): void {
   const bare = id.startsWith("VL") ? id.slice(2) : id;
   for (const key of [bare, `VL${bare}`]) refreshPage({ kind: "playlist", id: key });
+}
+
+/**
+ * Puts a like or unlike into the copy of Liked Music here, as YouTube does: a
+ * liked song goes to the top and an unliked one leaves. Nothing is fetched,
+ * since search keeps Liked Music loaded and a refetch would download every row
+ * for each like. A copy still loading takes the change too, as the rows still
+ * to come were listed before it. With no copy here there is nothing to change.
+ */
+export function likedMusicChanged(track: Track, videoId: VideoId, liked: boolean): void {
+  const same = (row: Track) => videoIdFromTrackId(row.id) === videoId;
+  for (const id of [LIKED_MUSIC, `VL${LIKED_MUSIC}`])
+    patchPage({ kind: "playlist", id }, (p) => {
+      if (p.kind !== "playlist") return p;
+      const page = p.page;
+      const kept = page.tracks.map((row, i) => [row, page.itemIds[i] ?? null] as const);
+      const rest = kept.filter(([row]) => !same(row));
+      const rows: (readonly [Track, string | null])[] = liked ? [[track, null], ...rest] : rest;
+      const change = rows.length - page.tracks.length;
+      if (change === 0 && !liked) return p;
+      return {
+        ...p,
+        page: {
+          ...page,
+          tracks: rows.map(([row]) => row),
+          itemIds: rows.map(([, itemId]) => itemId),
+          trackCount: page.trackCount === null ? null : Math.max(0, page.trackCount + change),
+        },
+      };
+    });
 }
 
 /** Drops a page that no longer exists, such as a playlist just deleted. */

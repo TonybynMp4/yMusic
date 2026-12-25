@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import { formatDuration } from "./format.ts";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
 import { useScrollParent } from "./scroll.ts";
+import type { SongLibraryStatus, SongStatusOf } from "./searchLibrary.ts";
+import { SongLibraryBadge } from "./SongLibraryBadge.tsx";
 import type { Route } from "./useBrowse.ts";
 import { UnavailableBadge } from "./UnavailableBadge.tsx";
 import { sourceOf, useRowDrag } from "./useRowDrag.ts";
@@ -31,6 +33,8 @@ interface Props {
   onOpen?: ((route: Route) => void) | undefined;
   /** Leave the album out of the byline, as on the album's own page. */
   hideAlbum?: boolean;
+  /** Signed-in library status per row, when a list shows liked/library badges. */
+  libraryStatus?: SongStatusOf | undefined;
   /** Set on your own playlist: rows can be removed, and reordered by dragging. */
   editing?:
     | { onRemove: (index: number) => void; onMove: (from: number, to: number) => void }
@@ -49,7 +53,7 @@ const OVERSCAN = 25;
 
 export function TrackList(props: Props) {
   const scroller = useScrollParent();
-  const { tracks, currentId, playing, hideAlbum } = props;
+  const { tracks, currentId, playing, hideAlbum, libraryStatus } = props;
   // Rows get handlers that never change and call the latest props, so a
   // memoized row re-renders only when its own song or state does.
   const onPlay = useStableHandler(props.onPlay);
@@ -80,6 +84,7 @@ export function TrackList(props: Props) {
         onToggle={onToggle}
         onOpen={onOpen}
         hideAlbum={hideAlbum}
+        libraryStatus={libraryStatus?.(track)}
         onRemove={onRemove}
         onDragStart={onDragStart}
         dragging={drag?.from === index}
@@ -120,6 +125,7 @@ interface RowProps {
   onToggle: () => void;
   onOpen: ((route: Route) => void) | undefined;
   hideAlbum: boolean | undefined;
+  libraryStatus: SongLibraryStatus | undefined;
   /** Where the row is in the list, for removing or dragging it. */
   index: number;
   /** Set on your own playlist's rows, which can be removed and dragged. */
@@ -140,6 +146,7 @@ const Row = memo(function Row({
   onToggle,
   onOpen,
   hideAlbum,
+  libraryStatus,
   onRemove,
   onDragStart,
   dragging,
@@ -215,6 +222,7 @@ const Row = memo(function Row({
         subject={subject}
         className="text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
       />
+      {libraryStatus !== undefined && <SongLibraryBadge status={libraryStatus} />}
       <span className="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
         {formatDuration(track.durationMs)}
       </span>

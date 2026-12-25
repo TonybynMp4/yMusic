@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, type InfiniteData } from "@tanstack/react-query";
 import type { SearchFilter, SearchResults } from "@ymusic/core";
 
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
 import { queryClient } from "./query.ts";
+import { combineSearchPages } from "./searchLibrary.ts";
 
 export interface YouTubeSearchState {
   /** The results for `filter`, or null before the first arrive. */
   results: SearchResults | null;
+  /** The text `results` answer, which trails what is typed. */
+  query: string;
+  /** Each fetched page on its own, so filtered views can prioritize per page. */
+  pages: readonly SearchResults[];
   loading: boolean;
   error: string | null;
   /** The selected chip, null for everything. A new query clears it. */
@@ -41,14 +46,15 @@ interface Page {
 
 type Pages = InfiniteData<Page, string | null>;
 
+const EMPTY_PAGES: readonly SearchResults[] = [];
+
 function searchKey(signedIn: boolean, query: string, filter: SearchFilter | null) {
   return ["search", signedIn, query, filter ?? "all"] as const;
 }
 
 /** Every page of a chip so far, as one answer. */
 function combined(data: Pages): SearchResults {
-  const [first, ...rest] = data.pages;
-  return rest.reduce((results, page) => appended(results, page.results), first!.results);
+  return combineSearchPages(data.pages.map((page) => page.results))!;
 }
 
 /**
@@ -116,7 +122,6 @@ export function useYouTubeSearch(
         : engine.searchMore(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.more,
-    select: combined,
     enabled: enabled && asked !== "",
     // Dropped below when the query changes, not by time.
     gcTime: Infinity,
@@ -160,7 +165,14 @@ export function useYouTubeSearch(
     [onAccount],
   );
 
-  const results = asked === "" ? null : (search.data ?? null);
+  const pages = useMemo(
+    () =>
+      asked === "" || search.data === undefined
+        ? EMPTY_PAGES
+        : search.data.pages.map((page) => page.results),
+    [asked, search.data],
+  );
+  const results = useMemo(() => combineSearchPages(pages), [pages]);
   const hasMore = filter !== null && search.hasNextPage && !search.isFetchNextPageError;
   // YouTube Music loads a chip's next rows as the list's end scrolls into view.
   const { fetchNextPage, isFetchingNextPage } = search;
@@ -185,6 +197,8 @@ export function useYouTubeSearch(
   const filters = unfiltered?.filters ?? (chips.text === asked ? chips.filters : []);
   return {
     results,
+    query: asked,
+    pages,
     loading:
       asked !== trimmed || search.isPlaceholderData || (search.isFetching && !isFetchingNextPage),
     error: search.isError && search.data === undefined ? describe(search.error) : null,
@@ -201,22 +215,6 @@ export function useYouTubeSearch(
 
 function combinedOrNull(data: Pages | undefined): SearchResults | null {
   return data ? combined(data) : null;
-}
-
-/** `next` page's rows after `results`', shelf by shelf. */
-function appended(results: SearchResults, next: SearchResults): SearchResults {
-  const shelves = results.shelves.map((shelf) => {
-    const more = next.shelves.find((s) => s.filter === shelf.filter);
-    if (shelf.kind === "tracks" && more?.kind === "tracks") {
-      return { ...shelf, tracks: [...shelf.tracks, ...more.tracks] };
-    }
-    if (shelf.kind === "cards" && more?.kind === "cards") {
-      return { ...shelf, cards: [...shelf.cards, ...more.cards] };
-    }
-    return shelf;
-  });
-  const added = next.shelves.filter((s) => !results.shelves.some((r) => r.filter === s.filter));
-  return { ...results, shelves: [...shelves, ...added] };
 }
 
 function describe(error: unknown): string {

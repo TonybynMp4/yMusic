@@ -56,6 +56,7 @@ pub async fn rotate(cookie: &str) -> Result<Option<String>, String> {
 
 /// Its own client, not the engine's: that one keeps a cookie jar, which must
 /// not pick up the signed-in cookies this answer sets.
+#[expect(clippy::disallowed_methods, reason = "the answer is only headers")]
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {

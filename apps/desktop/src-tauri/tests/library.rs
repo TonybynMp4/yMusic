@@ -5,6 +5,11 @@
 //! art and one with no tags at all, because the interesting behaviour is in how
 //! the scanner handles the untidy cases.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the bans are about what users run"
+)]
+
 use std::path::{Path, PathBuf};
 
 use ymusic_lib::library::{Library, LibraryError, ResolveError};

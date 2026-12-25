@@ -7,6 +7,11 @@
 //! it: render a full-scale tone through `ao=pcm` at several volumes and compare
 //! the RMS of what comes out against the cubic curve `@ymusic/core` assumes.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the bans are about what users run"
+)]
+
 use libmpv2::{events::Event, Mpv};
 use std::path::{Path, PathBuf};
 use ymusic_lib::playback::{

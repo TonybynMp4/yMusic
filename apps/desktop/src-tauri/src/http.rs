@@ -70,6 +70,10 @@ impl Default for Http {
 }
 
 impl Http {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "API answers are small, so a slow one is a stuck one"
+    )]
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)

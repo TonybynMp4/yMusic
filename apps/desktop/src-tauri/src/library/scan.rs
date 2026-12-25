@@ -359,7 +359,7 @@ pub(super) fn folder_cover(library: &Library, folder: &Path) -> Result<Option<Co
         return Ok(None);
     };
     let out = library.art_dir().join(file);
-    if !out.exists() {
+    if !out.try_exists()? {
         std::fs::write(&out, &data)?;
     }
     let (width, height) = image_dimensions(&data).unwrap_or((0, 0));

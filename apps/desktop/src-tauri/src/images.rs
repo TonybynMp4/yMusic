@@ -72,6 +72,10 @@ struct Store {
 }
 
 impl Images {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "images are small, so a slow one is a stuck one"
+    )]
     pub fn new(dir: PathBuf) -> Self {
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)

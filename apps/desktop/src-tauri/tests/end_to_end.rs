@@ -6,6 +6,11 @@
 //! builds is one mpv will open, which no amount of schema agreement
 //! guarantees.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the bans are about what users run"
+)]
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,

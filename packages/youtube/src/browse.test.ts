@@ -32,8 +32,9 @@ const art = (size: number) => ({
 const BOC = "UCidyEq0ZC6rcqZmwKt_g_2g";
 const boc = { payload: { browseId: BOC } };
 
-/** A real `ToggleButton` built from YouTube's renderer JSON, as `MusicResponsiveHeader` parses it. */
-function shuffleToggle(isToggled = false) {
+// Real `ToggleButton`s built from YouTube's renderer JSON, as `MusicResponsiveHeader` parses them.
+
+function shuffleToggle(isToggled: boolean) {
   return new YTNodes.ToggleButton({
     isToggled,
     defaultIcon: { iconType: "MUSIC_SHUFFLE" },
@@ -46,10 +47,10 @@ function shuffleToggle(isToggled = false) {
   });
 }
 
-function bookmarkToggle(isToggled: boolean, playlistId: string, iconType = "BOOKMARK_BORDER") {
+function bookmarkToggle(isToggled: boolean, playlistId: string) {
   return new YTNodes.ToggleButton({
     isToggled,
-    defaultIcon: { iconType },
+    defaultIcon: { iconType: "BOOKMARK_BORDER" },
     defaultServiceEndpoint: {
       likeEndpoint: { status: "LIKE", target: { playlistId } },
     },
@@ -141,7 +142,7 @@ describe("albumFrom", () => {
       header: {
         ...raw.header,
         buttons: [
-          bookmarkToggle(false, "OLAK5uy_x", "LIBRARY_ADD"),
+          bookmarkToggle(false, "OLAK5uy_x"),
           { type: "MusicPlayButton", endpoint: { payload: { playlistId: "OLAK5uy_x" } } },
         ],
       },
@@ -406,7 +407,7 @@ describe("playlistFrom", () => {
     const ownWithShuffleOnly = {
       buttons: [
         { type: "MusicPlayButton", endpoint: { payload: { playlistId: "PLx" } } },
-        shuffleToggle(false),
+        shuffleToggle(true),
         { type: "Menu" },
       ],
     };

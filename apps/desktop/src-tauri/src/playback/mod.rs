@@ -12,11 +12,17 @@
 //! lands on the one still playing.
 
 mod event;
+mod event_thread;
+mod loudness;
+mod stats;
 
 pub use event::{PlaybackEvent, PlaybackStatus, Position};
+pub use loudness::{has_limiter, stable_volume_filter, stable_volume_gain, MAX_BOOST_DB};
+pub use stats::{limiter_reduction, measured_filter, AudioStats};
 
-use event::seconds_to_ms;
-use libmpv2::{events::Event, Format, Mpv};
+use event_thread::{emit, read_position, spawn_event_thread};
+use libmpv2::{Format, Mpv};
+use loudness::Loudness;
 use serde::{Deserialize, Serialize};
 
 use crate::settings::StableVolume;
@@ -92,28 +98,6 @@ pub struct LoadRequest {
 pub struct AudioDevice {
     pub name: String,
     pub description: String,
-}
-
-/// Stable volume's state: whether it is on, and the loudness of the track
-/// playing, kept so switching it mid-song applies to that song.
-#[derive(Default)]
-struct Loudness {
-    stable: StableVolume,
-    track_db: Option<f64>,
-    /// Stats for nerds: measure the audio either side of the gain.
-    measure: bool,
-}
-
-impl Loudness {
-    /// The `af` for a track this loud, meters included when they are on.
-    fn filter(&self, track_db: Option<f64>) -> String {
-        let gain = stable_volume_filter(self.stable, track_db);
-        if self.measure {
-            measured_filter(&gain)
-        } else {
-            gain
-        }
-    }
 }
 
 /// An option value for `loadfile`, which splits its options at commas: a
@@ -491,56 +475,7 @@ impl Player {
 
     /// What stats for nerds shows. The meters read nothing while it is off.
     pub fn stats(&self) -> AudioStats {
-        let (stable, track_db) = {
-            let loudness = self.state.loudness.lock().expect("loudness mutex");
-            (loudness.stable, loudness.track_db)
-        };
-        let gain_db = stable_volume_gain(stable, track_db);
-
-        let string = |name: &str| self.mpv.get_property::<String>(name).ok();
-        let params: Option<serde_json::Value> =
-            string("audio-params").and_then(|json| serde_json::from_str(&json).ok());
-        let input = string("af-metadata/in").and_then(|json| Meter::parse(&json));
-        let output = string("af-metadata/out").and_then(|json| Meter::parse(&json));
-        let peak_db = input.as_ref().and_then(|m| m.peak_db);
-        let output_peak_db = output.as_ref().and_then(|m| m.peak_db);
-        // mpv applies a local file's ReplayGain after the `af` chain, where
-        // neither meter sees it.
-        let replaygain_db = if stable == StableVolume::Off {
-            None
-        } else {
-            self.mpv
-                .get_property::<f64>("current-tracks/audio/replaygain-track-gain")
-                .ok()
-        };
-
-        AudioStats {
-            codec: string("audio-codec-name"),
-            sample_rate: params.as_ref().and_then(|p| p.get("samplerate")?.as_u64()),
-            channels: params
-                .as_ref()
-                .and_then(|p| Some(p.get("hr-channels")?.as_str()?.to_string())),
-            bitrate: self.mpv.get_property::<i64>("audio-bitrate").ok(),
-            youtube_loudness_db: track_db,
-            gain_db,
-            replaygain_db,
-            integrated_lufs: input.as_ref().and_then(|m| m.integrated),
-            momentary_lufs: input.as_ref().and_then(|m| m.momentary),
-            peak_db,
-            // With no gain there is no `out` meter, and nothing between the
-            // two: the output peak is the input's, unless ReplayGain moved it.
-            output_peak_db: match (gain_db, replaygain_db) {
-                (Some(_), _) => output_peak_db,
-                (None, None) => peak_db,
-                (None, Some(_)) => None,
-            },
-            limiter_db: match (gain_db, peak_db, output_peak_db) {
-                (Some(gain), Some(peak), Some(out)) if has_limiter(gain) => {
-                    Some(limiter_reduction(peak, gain, out))
-                }
-                _ => None,
-            },
-        }
+        stats::read(&self.mpv, &self.state.loudness)
     }
 
     /// The outputs to offer, on the audio backend mpv would pick by itself.
@@ -652,125 +587,6 @@ impl Player {
     }
 }
 
-/// The most a quiet track is turned up. Past this the limiter would be
-/// flattening a dynamic track's loudest moments by more than it is worth.
-pub const MAX_BOOST_DB: f64 = 6.0;
-
-/// The `af` value that plays a track `loudness_db` above YouTube's reference
-/// (below it, when negative) at the reference instead. Empty, so no filter,
-/// when there is nothing to change.
-///
-/// A boost goes through a limiter holding peaks at -1 dBFS: a quiet track can
-/// still have peaks at full scale, which a plain gain would clip. It leaves
-/// everything under that ceiling untouched.
-pub fn stable_volume_filter(mode: StableVolume, loudness_db: Option<f64>) -> String {
-    match stable_volume_gain(mode, loudness_db) {
-        None => String::new(),
-        Some(gain) if has_limiter(gain) => {
-            format!("lavfi=[volume={gain:.2}dB,alimiter=limit=0.891:level=disabled]")
-        }
-        Some(gain) => format!("lavfi=[volume={gain:.2}dB]"),
-    }
-}
-
-/// Whether stable volume puts `gain_db` through the limiter: a boost can
-/// clip, a cut cannot.
-pub fn has_limiter(gain_db: f64) -> bool {
-    gain_db > 0.0
-}
-
-/// The gain stable volume applies, in dB: negative turns a loud track down,
-/// positive turns a quiet one up. None when it leaves the track alone.
-pub fn stable_volume_gain(mode: StableVolume, loudness_db: Option<f64>) -> Option<f64> {
-    match (mode, loudness_db) {
-        (StableVolume::Off, _) | (_, None) => None,
-        (_, Some(db)) if db > 0.0 => Some(-db),
-        (StableVolume::On, Some(db)) if db < 0.0 => Some((-db).min(MAX_BOOST_DB)),
-        _ => None,
-    }
-}
-
-/// The meter ffmpeg's `ebur128` filter runs, publishing through mpv's
-/// `af-metadata/<label>`: loudness per EBU R128, and the true peak so far.
-/// It converts samples to doubles but keeps their rate, so it changes nothing
-/// that plays.
-const METER: &str = "lavfi=[ebur128=metadata=1:peak=true]";
-
-/// `gain` between two meters, `in` before it and `out` after it. With no gain
-/// there is nothing to compare, and one meter is enough.
-pub fn measured_filter(gain: &str) -> String {
-    if gain.is_empty() {
-        format!("@in:{METER}")
-    } else {
-        format!("@in:{METER},{gain},@out:{METER}")
-    }
-}
-
-/// How far the limiter pulled the loudest peak down, in dB. The gain is
-/// linear, so without the limiter the output peak would be the input's plus
-/// the gain exactly; measurement noise under 0.05 dB reads as none.
-pub fn limiter_reduction(peak_db: f64, gain_db: f64, output_peak_db: f64) -> f64 {
-    let reduction = peak_db + gain_db - output_peak_db;
-    if reduction < 0.05 {
-        0.0
-    } else {
-        reduction
-    }
-}
-
-/// Stats for nerds, for the song playing. Each is None when mpv or the meters
-/// have nothing to say yet.
-#[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioStats {
-    pub codec: Option<String>,
-    pub sample_rate: Option<u64>,
-    pub channels: Option<String>,
-    /// Bits per second, as mpv estimates it from the stream.
-    pub bitrate: Option<i64>,
-    /// How far YouTube measured the track above its reference level.
-    pub youtube_loudness_db: Option<f64>,
-    /// Stable volume's gain; None when it leaves the track alone.
-    pub gain_db: Option<f64>,
-    /// The ReplayGain tag mpv applies to a local file with stable volume on.
-    pub replaygain_db: Option<f64>,
-    /// Loudness over the song so far, in LUFS: its average level.
-    pub integrated_lufs: Option<f64>,
-    /// Loudness over the last 400 ms.
-    pub momentary_lufs: Option<f64>,
-    /// The track's loudest true peak so far, before the gain, in dBTP.
-    pub peak_db: Option<f64>,
-    /// The loudest true peak after the gain and limiter. None under
-    /// ReplayGain, which no meter sees.
-    pub output_peak_db: Option<f64>,
-    /// How far the limiter pulled peaks down; None when there is no limiter.
-    pub limiter_db: Option<f64>,
-}
-
-/// One `ebur128` meter's readings.
-struct Meter {
-    integrated: Option<f64>,
-    momentary: Option<f64>,
-    peak_db: Option<f64>,
-}
-
-impl Meter {
-    /// mpv gives filter metadata as a JSON object of strings.
-    fn parse(json: &str) -> Option<Self> {
-        let values: HashMap<String, String> = serde_json::from_str(json).ok()?;
-        let number = |key: &str| values.get(key)?.parse::<f64>().ok();
-        // ebur128 reports silence as -70 LUFS or below; that is no reading.
-        let loudness = |key: &str| number(key).filter(|lufs| *lufs > -70.0);
-        Some(Self {
-            integrated: loudness("lavfi.r128.I"),
-            momentary: loudness("lavfi.r128.M"),
-            peak_db: number("lavfi.r128.true_peak")
-                .filter(|linear| *linear > 0.0)
-                .map(|linear| 20.0 * linear.log10()),
-        })
-    }
-}
-
 /// Leaves out mpv's own `auto` entry: the settings page offers it as "System
 /// default" itself, and would otherwise list it twice.
 fn preferred_devices(devices: Vec<AudioDevice>) -> Vec<AudioDevice> {
@@ -788,283 +604,6 @@ fn preferred_devices(devices: Vec<AudioDevice>) -> Vec<AudioDevice> {
         devices
     } else {
         preferred
-    }
-}
-
-fn spawn_event_thread(mpv: Arc<Mpv>, sink: Sink, state: State) {
-    thread::Builder::new()
-        .name("mpv-events".into())
-        .spawn(move || {
-            // Every line from this thread names the track it is about, as a
-            // field, since the thread outlives any one song.
-            let _span = tracing::info_span!("mpv_events").entered();
-            let mut duration_ms: Option<u64> = None;
-            // Set on a restart, so the next `time-pos` reaches the page too.
-            let mut page_wants_position = false;
-
-            loop {
-                let Some(event) = mpv.wait_event(0.5) else {
-                    continue;
-                };
-                let track = || state.current_track.lock().expect("track mutex").clone();
-
-                // libmpv2 hands an `END_FILE` that carries an error back as
-                // this `Err`, never as `EndFile(Error)`. Nothing here makes
-                // async requests, so the error is a file that failed to load,
-                // and the queue has to hear about it to retry on the fallback
-                // client rather than sit there loading.
-                let event = match event {
-                    Ok(event) => event,
-                    Err(error) => {
-                        report_refused(&sink, track(), Some(&error));
-                        continue;
-                    }
-                };
-
-                match event {
-                    Event::StartFile => {
-                        duration_ms = None;
-                        match advance(&mpv, &state) {
-                            Advance::None => emit(
-                                &sink,
-                                PlaybackEvent::Status {
-                                    status: PlaybackStatus::Loading,
-                                },
-                            ),
-                            // No loading status: the song changes with no
-                            // gap, and the player bar shouldn't blink.
-                            Advance::Joined(track_id) => {
-                                emit(&sink, PlaybackEvent::Advanced { track_id })
-                            }
-                            Advance::Missed(previous) => {
-                                emit(
-                                    &sink,
-                                    PlaybackEvent::Status {
-                                        status: PlaybackStatus::Ended,
-                                    },
-                                );
-                                emit(&sink, PlaybackEvent::Ended { track_id: previous });
-                            }
-                        }
-                        release_freed_memory();
-                    }
-                    // mpv restarts playback after every seek too, including a
-                    // seek while paused, so "playing" has to be checked rather
-                    // than assumed or a paused scrub flips the UI to playing.
-                    Event::PlaybackRestart => {
-                        // mpv reports `time-pos` many times a second, and each
-                        // message runs a script in the page and updates its
-                        // state. At that rate the web process held about 80 MB
-                        // more by the end of a session, so the page asks for
-                        // the position itself (`Player::progress`) while a
-                        // song plays. It only hears it from here when a song
-                        // starts or after a seek, which also covers a scrub
-                        // while paused, when the page is not asking.
-                        //
-                        // `time-pos` can still fall short of the seek target
-                        // here and only settle in the next change, which mpv
-                        // may also have queued before this event. So the page
-                        // gets both what mpv reads now and that next change.
-                        page_wants_position = true;
-                        if let Some(Position {
-                            position_ms,
-                            duration_ms,
-                        }) = read_position(&mpv)
-                        {
-                            emit(
-                                &sink,
-                                PlaybackEvent::Position {
-                                    position_ms,
-                                    duration_ms,
-                                },
-                            );
-                        }
-                        let paused = mpv.get_property::<bool>("pause").unwrap_or(false);
-                        let status = if paused {
-                            PlaybackStatus::Paused
-                        } else {
-                            PlaybackStatus::Playing
-                        };
-                        emit(&sink, PlaybackEvent::Status { status });
-                    }
-                    Event::EndFile(reason) => match reason {
-                        libmpv2::mpv_end_file_reason::Eof => {
-                            // With a track appended, mpv goes straight on to
-                            // it, and `StartFile` reports the change.
-                            let mut gapless = state.gapless.lock().expect("gapless mutex");
-                            if gapless.next.is_some() {
-                                gapless.advancing = true;
-                                continue;
-                            }
-                            drop(gapless);
-                            emit(
-                                &sink,
-                                PlaybackEvent::Status {
-                                    status: PlaybackStatus::Ended,
-                                },
-                            );
-                            emit(&sink, PlaybackEvent::Ended { track_id: track() });
-                        }
-                        // Unreachable through libmpv2 today (see above), and
-                        // kept in case a release starts sending it.
-                        libmpv2::mpv_end_file_reason::Error => {
-                            report_refused(&sink, track(), None);
-                        }
-                        // Stop and Quit are our own doing; a redirect is mpv
-                        // resolving the URL, not the end of anything.
-                        _ => {}
-                    },
-                    Event::PropertyChange {
-                        change,
-                        reply_userdata,
-                        ..
-                    } => match reply_userdata {
-                        OBSERVE_TIME_POS => {
-                            if let libmpv2::events::PropertyData::Double(seconds) = change {
-                                let event = PlaybackEvent::Position {
-                                    position_ms: seconds_to_ms(seconds),
-                                    duration_ms,
-                                };
-                                if page_wants_position {
-                                    page_wants_position = false;
-                                    emit(&sink, event);
-                                } else {
-                                    emit_to_observers(&sink, event);
-                                }
-                            }
-                        }
-                        // mpv reports `None` once the file unloads, so a
-                        // finished track's duration never outlives it.
-                        OBSERVE_DURATION => match change {
-                            libmpv2::events::PropertyData::Double(seconds) => {
-                                duration_ms = Some(seconds_to_ms(seconds));
-                            }
-                            libmpv2::events::PropertyData::None => duration_ms = None,
-                            _ => {}
-                        },
-                        OBSERVE_PAUSE => {
-                            if let libmpv2::events::PropertyData::Flag(paused) = change {
-                                emit(
-                                    &sink,
-                                    PlaybackEvent::Status {
-                                        status: if paused {
-                                            PlaybackStatus::Paused
-                                        } else {
-                                            PlaybackStatus::Playing
-                                        },
-                                    },
-                                );
-                            }
-                        }
-                        OBSERVE_VOLUME => {
-                            if let libmpv2::events::PropertyData::Double(volume) = change {
-                                if let Some(send) =
-                                    state.volume_changes.lock().expect("volume mutex").as_ref()
-                                {
-                                    let _ = send.send(volume / 100.0);
-                                }
-                            }
-                        }
-                        _ => {}
-                    },
-                    Event::Shutdown => break,
-                    _ => {}
-                }
-            }
-        })
-        .expect("spawning the mpv event thread");
-}
-
-/// Hands memory freed by the last song, mostly mpv's demuxer cache, back to
-/// the system. glibc only returns what sits at the top of the heap on its own,
-/// so without this a song's buffers stay in the process after it ends. Called
-/// as the next file starts, after the UI has heard about it.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn release_freed_memory() {
-    // SAFETY: malloc_trim only walks glibc's own arenas, under their locks.
-    unsafe {
-        libc::malloc_trim(0);
-    }
-}
-
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn release_freed_memory() {}
-
-/// What a file starting means for the queue.
-enum Advance {
-    /// A song we loaded.
-    None,
-    /// The appended track, which is now the current one.
-    Joined(String),
-    /// The playing song ended into something that is not the appended track.
-    /// Not expected, and reported as a plain end so the queue still moves on.
-    Missed(Option<String>),
-}
-
-fn advance(mpv: &Mpv, state: &State) -> Advance {
-    let mut gapless = state.gapless.lock().expect("gapless mutex");
-    if !gapless.advancing {
-        return Advance::None;
-    }
-    gapless.advancing = false;
-    let next = gapless.next.take().expect("advancing has a next track");
-    let mut current = state.current_track.lock().expect("track mutex");
-    let path = mpv.get_property::<String>("path").ok();
-    // The path is a stream URL with its signature in, so it stays out of the
-    // log: the track ids say what went wrong.
-    if path.as_deref() != Some(next.url.as_str()) {
-        tracing::warn!(
-            track_id = current.as_deref(),
-            expected = %next.track_id,
-            "mpv went on to something other than the appended track"
-        );
-        return Advance::Missed(current.clone());
-    }
-    tracing::info!(track_id = %next.track_id, "went on with no gap");
-    *current = Some(next.track_id.clone());
-    state.loudness.lock().expect("loudness mutex").track_db = next.loudness_db;
-    Advance::Joined(next.track_id)
-}
-
-fn read_position(mpv: &Mpv) -> Option<Position> {
-    let position_ms = mpv.get_property::<f64>("time-pos").ok()?;
-    let duration_ms = mpv.get_property::<f64>("duration").ok();
-    Some(Position {
-        position_ms: seconds_to_ms(position_ms),
-        duration_ms: duration_ms.map(seconds_to_ms),
-    })
-}
-
-fn emit_to_observers(sink: &Sink, event: PlaybackEvent) {
-    for observer in sink.observers.lock().expect("observer mutex").iter() {
-        observer.send(event.clone());
-    }
-}
-
-/// mpv could not play the stream: logged, and sent to the queue, which retries
-/// on another player client.
-fn report_refused(sink: &Sink, track_id: Option<String>, error: Option<&dyn std::fmt::Display>) {
-    tracing::warn!(
-        track_id = track_id.as_deref(),
-        error = error.map(tracing::field::display),
-        "mpv could not play the stream"
-    );
-    let detail = error.map(|error| format!(" ({error})")).unwrap_or_default();
-    emit(
-        sink,
-        PlaybackEvent::Error {
-            track_id,
-            message: format!(
-                "playback failed: the stream may have expired or been rejected{detail}"
-            ),
-        },
-    );
-}
-
-fn emit(sink: &Sink, event: PlaybackEvent) {
-    emit_to_observers(sink, event.clone());
-    if let Some(frontend) = sink.frontend.lock().expect("sink mutex").as_ref() {
-        frontend.send(event);
     }
 }
 
@@ -1098,28 +637,6 @@ mod tests {
     }
 
     #[test]
-    fn a_meter_reads_loudness_and_converts_the_peak_to_db() {
-        let meter = Meter::parse(
-            r#"{"lavfi.r128.I":"-14.2","lavfi.r128.M":"-70.0","lavfi.r128.true_peak":"0.5"}"#,
-        )
-        .expect("a reading");
-        assert_eq!(meter.integrated, Some(-14.2));
-        assert_eq!(meter.momentary, None, "silence is no reading");
-        let peak = meter.peak_db.expect("a peak");
-        assert!(
-            (peak + 6.02).abs() < 0.01,
-            "half scale is -6 dB, got {peak}"
-        );
-    }
-
-    #[test]
-    fn a_silent_meter_has_no_peak() {
-        let meter = Meter::parse(r#"{"lavfi.r128.true_peak":"0"}"#).expect("a reading");
-        assert_eq!(meter.peak_db, None);
-        assert!(Meter::parse("not json").is_none());
-    }
-
-    #[test]
     fn reads_the_mpv_version_from_release_and_git_builds() {
         let table: Vec<_> = [
             "mpv v0.41.0",
@@ -1130,20 +647,6 @@ mod tests {
         .iter()
         .map(|v| format!("{v} -> {:?}", mpv_version(v)))
         .collect();
-        insta::assert_snapshot!(table.join("\n"));
-    }
-
-    /// The `af` string mpv gets for each mode and YouTube loudness: positive
-    /// is louder than the reference, negative quieter.
-    #[test]
-    fn stable_volume_filter_for_each_mode_and_loudness() {
-        let mut table = Vec::new();
-        for mode in [StableVolume::Off, StableVolume::On, StableVolume::LoudOnly] {
-            for loudness in [None, Some(6.0), Some(0.0), Some(-3.0), Some(-20.0)] {
-                let filter = stable_volume_filter(mode, loudness);
-                table.push(format!("{mode:?} {loudness:?} -> {filter:?}"));
-            }
-        }
         insta::assert_snapshot!(table.join("\n"));
     }
 

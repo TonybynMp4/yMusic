@@ -29,6 +29,7 @@ export interface RawText {
 }
 
 export interface RawEndpoint {
+  name?: unknown;
   payload?: {
     browseId?: unknown;
     playlistId?: unknown;
@@ -138,7 +139,7 @@ export function albumFrom(
     artists,
     thumbnails,
     tracks,
-    audioPlaylistId: playlistOf(button(header, "MusicPlayButton")),
+    audioPlaylistId: playlistOf(header.buttons?.find((b) => b.type === "MusicPlayButton")),
     saved: savedIn(header),
     shelves: (raw.sections ?? []).flatMap((section) => shelfOf(section) ?? []),
   });
@@ -767,13 +768,16 @@ export function artistsFromRuns(raw: RawText | null | undefined): Artist[] {
   return name ? [{ name, channelId: null }] : [];
 }
 
-function button(header: RawHeader, type: string): RawButton | null {
-  return header.buttons?.find((b) => b.type === type) ?? null;
-}
-
-/** The library toggle, a bookmark on albums and playlists. Your own playlists have none. */
+/**
+ * Whether the library toggle, a bookmark on albums and playlists, is on. A
+ * playlist can have a shuffle toggle before it, so its `likeEndpoint` tells it
+ * apart. Null on your own playlists, which have none, and signed out, where it
+ * opens a sign-in prompt and youtubei.js leaves its `endpoint` empty.
+ */
 function savedIn(header: RawHeader): boolean | null {
-  const toggle = button(header, "ToggleButton");
+  const toggle = header.buttons?.find(
+    (b) => b.type === "ToggleButton" && b.endpoint?.name === "likeEndpoint",
+  );
   return typeof toggle?.is_toggled === "boolean" ? toggle.is_toggled : null;
 }
 

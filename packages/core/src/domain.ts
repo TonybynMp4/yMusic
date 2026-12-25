@@ -144,7 +144,10 @@ export const PlaylistPage = z.object({
    * song can be in a playlist twice. Null where YouTube gave none.
    */
   itemIds: z.array(z.string().nullable()).default([]),
-  /** Whether it is in the library. Null for your own playlists, which cannot be saved. */
+  /**
+   * Whether it is in the library. Null for your own playlists, which cannot be
+   * saved, and when YouTube does not say (signed out).
+   */
   saved: z.boolean().nullable().default(null),
   /** Who made it. `channelId` is null when the name links nowhere. */
   owner: Artist.nullable().default(null),

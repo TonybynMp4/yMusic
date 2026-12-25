@@ -1,0 +1,190 @@
+name: Android release
+
+# Run by hand from the Actions tab, for one app at a time: the phone and TV
+# apps each have their own version, tag and GitHub release, apart from the
+# desktop app's (release.yml). Builds the APK without a signature, signs it in
+# a job that runs no repository code, then publishes it.
+#
+# The tags are the only record of a version (scripts/android-version.mjs), so
+# nothing is committed to main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "The app to release"
+        type: choice
+        options: [mobile, tv]
+        required: true
+      version:
+        description: "patch, minor, major, or an exact version such as 0.1.0 or 0.1.0-beta.1"
+        required: true
+        default: patch
+      dry_run:
+        description: "Build, sign and leave a draft release, without tagging"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - name: Check the branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run releases from main, not ${GITHUB_REF#refs/heads/}"
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Work out the version
+        id: version
+        env:
+          APP: ${{ inputs.app }}
+          INPUT: ${{ inputs.version }}
+        run: |
+          set -o pipefail
+          node scripts/android-version.mjs "$APP" "$INPUT" | tee -a "$GITHUB_OUTPUT"
+
+  # The same checks as every push, on the commit being released.
+  ci:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP: ${{ inputs.app }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-android
+        with:
+          cache-read-only: true
+      - name: Build the APK
+        working-directory: apps/android
+        run: |
+          ./gradlew ":app-$APP:assembleRelease" \
+            "-Pymusic.versionName=$VERSION" "-Pymusic.versionCode=$VERSION_CODE"
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp "app-$APP/build/outputs/apk/release/app-$APP-release-unsigned.apk" "$RUNNER_TEMP/apk/unsigned.apk"
+      # The version comes from Gradle properties, which default when misspelt.
+      - name: Check the APK's name and version
+        run: |
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$RUNNER_TEMP/apk/unsigned.apk" | head -1)
+          echo "$badging"
+          [[ $badging == *"name='dev.tony.ymusic.$APP' versionCode='$VERSION_CODE' versionName='$VERSION'"* ]] || {
+            echo "::error::The APK is not dev.tony.ymusic.$APP $VERSION ($VERSION_CODE)"
+            exit 1
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/apk/unsigned.apk
+          if-no-files-found: error
+
+  # Android installs an update only when it has the same signature as the
+  # installed app. The keystore and its password are secrets of the release
+  # environment, which only main can deploy to, and this job is the only one
+  # that sees them: it runs apksigner from the runner's SDK and nothing from
+  # the repository.
+  sign:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+      - name: Sign the APK
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          APK: ymusic-${{ inputs.app }}-${{ needs.prepare.outputs.version }}.apk
+        run: |
+          if [[ -z "$KEYSTORE" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Set ANDROID_KEYSTORE (base64) and ANDROID_KEYSTORE_PASSWORD in the release environment"
+            exit 1
+          fi
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          keystore="$RUNNER_TEMP/keystore.p12"
+          trap 'rm -f "$keystore"' EXIT
+          (umask 077; base64 -d <<<"$KEYSTORE" > "$keystore")
+          mkdir dist
+          "$apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out "dist/$APK" unsigned.apk
+          "$apksigner" verify --print-certs "dist/$APK"
+          cd dist
+          sha256sum -- "$APK" > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, ci, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      APP: ${{ inputs.app }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: dist
+      - uses: actions/attest-build-provenance@v4.2.2
+        if: ${{ !inputs.dry_run }}
+        with:
+          subject-path: dist/*.apk
+      # A draft first, published last, as in release.yml. Publishing creates
+      # the tag, on the built commit. Never the latest release: that stays the
+      # desktop app's.
+      - name: Publish the release
+        run: |
+          # Clear out a draft left by an earlier dry run of this version.
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
+            gh release delete "$TAG" --yes
+          fi
+          node scripts/release-notes.mjs "$TAG" "$GITHUB_SHA" > notes.md
+          title="Android phone $VERSION"
+          if [[ "$APP" == tv ]]; then title="Android TV $VERSION"; fi
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --latest=false \
+            --title "$title" --notes-file notes.md "${prerelease[@]}"
+          if [[ "$DRY_RUN" != true ]]; then
+            gh release edit "$TAG" --draft=false --latest=false
+          fi

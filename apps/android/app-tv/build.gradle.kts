@@ -12,8 +12,9 @@ android {
         applicationId = "dev.tony.ymusic.tv"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // The Android release workflow sets both, from the app's tags.
+        versionCode = providers.gradleProperty("ymusic.versionCode").map(String::toInt).getOrElse(1)
+        versionName = providers.gradleProperty("ymusic.versionName").getOrElse("0.0.0-dev")
     }
 
     buildTypes {

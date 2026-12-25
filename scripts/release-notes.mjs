@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 // Prints a release's notes: `node scripts/release-notes.mjs v0.2.0 [commit]`.
 //
+// The tag's prefix says which app it releases: v0.2.0 is the desktop app,
+// android-mobile-v0.1.0 the phone app and android-tv-v0.1.0 the TV app. Each
+// counts from its own previous tag and leaves out commits that only touch the
+// others.
+//
 // Every commit since the previous tag, grouped by its Conventional Commits
 // type, as "**subject** by @author in #pull" (or the short hash when the commit
 // has no pull request). Authors and pull requests come from GitHub's API when
@@ -36,16 +41,27 @@ if (!tag) {
   console.error("Usage: node scripts/release-notes.mjs <tag> [commit]");
   process.exit(1);
 }
-const prerelease = tag.includes("-");
+
+const APPS = {
+  "android-mobile-v": ["apps/android", ":(exclude)apps/android/app-tv"],
+  "android-tv-v": ["apps/android", ":(exclude)apps/android/app-mobile"],
+  v: [".", ":(exclude)apps/android"],
+};
+const [prefix, paths] = Object.entries(APPS).find(([p]) => tag.startsWith(p)) ?? [];
+if (!prefix) {
+  console.error(`Not a release tag: ${tag}`);
+  process.exit(1);
+}
+const prerelease = tag.slice(prefix.length).includes("-");
 const previous = (() => {
   try {
-    const exclude = prerelease ? [] : ["--exclude", "*-*"];
+    const exclude = prerelease ? [] : ["--exclude", `${prefix}*-*`];
     return git(
       "describe",
       "--tags",
       "--abbrev=0",
       "--match",
-      "v*",
+      `${prefix}*`,
       "--exclude",
       tag,
       ...exclude,
@@ -64,6 +80,8 @@ const commits = git(
   "--reverse",
   "--format=%H%x1f%s%x1f%an",
   previous ? `${previous}..${head}` : head,
+  "--",
+  ...paths,
 )
   .split("\n")
   .filter(Boolean)

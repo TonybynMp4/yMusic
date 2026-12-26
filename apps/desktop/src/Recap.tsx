@@ -143,13 +143,14 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
             blurred: a blur that large streaks in WebKit. Grain dithers the
             8-bit steps a gradient this dark and wide would show. Gradients
             don't animate, so the layer's opacity does, and each song gets a
-            layer of its own to fade in.
+            layer of its own to fade in. The grain is inside it: beside it, WebKit
+            drops the grain's blend until the fade ends, then darkens the card.
           */}
           <div
             key={track.id}
             aria-hidden
             className={cn(
-              "absolute inset-0 transition-opacity duration-500",
+              "absolute inset-0 isolate transition-opacity duration-500",
               tint ? "opacity-100" : "opacity-0",
             )}
             style={
@@ -159,8 +160,9 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
                   }
                 : undefined
             }
-          />
-          <div aria-hidden className="grain absolute inset-0" />
+          >
+            <div className="grain absolute inset-0" />
+          </div>
           <div className="relative flex items-center gap-4 p-4 @md:gap-5">
             <button
               type="button"

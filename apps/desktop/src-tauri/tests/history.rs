@@ -802,9 +802,8 @@ fn manual_link_and_unlink_update_review_and_recap() {
 #[test]
 fn takeout_import_dedups_estimates_skips_and_undoes_cleanly() {
     let history = History::open_in_memory().unwrap();
-    let dir = std::env::temp_dir().join(format!("ymusic-takeout-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("watch-history.json");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("watch-history.json");
 
     // Record one native play in yMusic at 2026-11-15T14:22:00Z (1794752520s).
     let native_time_ms = 1_794_752_520_000i64;
@@ -906,8 +905,6 @@ fn takeout_import_dedups_estimates_skips_and_undoes_cleanly() {
     assert_eq!(recap.songs, 1);
     assert_eq!(recap.artists, 1);
     assert_eq!(recap.top_songs[0].song.id, "yt:6S3JP3OTimA");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

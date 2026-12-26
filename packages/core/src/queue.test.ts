@@ -377,6 +377,42 @@ describe("fewer repeats", () => {
     expect(means.get("b")!).toBeGreaterThan(8);
   });
 
+  it("draws the first song by weight too when nothing was picked", () => {
+    const shuffleOn = { ...emptyQueue, shuffle: true };
+    const firstPicks = (weighting?: typeof weight) => {
+      let b = 0;
+      for (let seed = 1; seed <= RUNS; seed++) {
+        const queue = queueReducer(shuffleOn, {
+          type: "setQueue",
+          tracks: ten,
+          startIndex: "any",
+          rng: seeded(seed),
+          ...(weighting ? { weight: weighting } : {}),
+        });
+        expect(queue.cursor).toBe(0);
+        expect(new Set(queue.order).size).toBe(ten.length);
+        if (currentTrack(queue)?.id === "local:b") b++;
+      }
+      return b / RUNS;
+    };
+    // One song in ten, or its share of the total weight.
+    expect(firstPicks()).toBeCloseTo(0.1, 1);
+    expect(firstPicks(weight)).toBeLessThan(0.02);
+  });
+
+  it("starts at the first track when nothing was picked and shuffle is off", () => {
+    const queue = queueReducer(emptyQueue, { type: "setQueue", tracks: ten, startIndex: "any" });
+    expect(queue.order).toEqual(ten.map((_, i) => i));
+    expect(queue.cursor).toBe(0);
+  });
+
+  it("weighs the song in the player as just played, whatever the history has", () => {
+    const [a, b] = ten;
+    const heard = playHistoryWeight({ "local:a": NOW - 40 * 24 * 3600_000 }, NOW, a!.id);
+    expect(heard(a!)).toBeCloseTo(0.05);
+    expect(heard(b!)).toBe(1);
+  });
+
   it("puts recently played tracks later when they arrive after the queue started", () => {
     const shuffleOn = { ...emptyQueue, shuffle: true };
     const firstPage = ten.slice(0, 5);

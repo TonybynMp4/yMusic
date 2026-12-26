@@ -1,4 +1,4 @@
-import type { Track } from "./domain.ts";
+import type { Track, TrackId } from "./domain.ts";
 
 /**
  * "Fewer repeats": shuffle still picks a random order, but songs played
@@ -31,9 +31,17 @@ export function recencyWeight(lastPlayedMs: number | undefined, nowMs: number): 
   return 1 - (1 - JUST_PLAYED) * Math.exp(-age / RECOVERY_MS);
 }
 
-/** A weighting for the queue from the play history, as of `nowMs`. */
-export function playHistoryWeight(history: PlayHistory, nowMs: number): TrackWeight {
-  return (track) => recencyWeight(history[track.id], nowMs);
+/**
+ * A weighting for the queue from the play history, as of `nowMs`. `heardId`,
+ * the song in the player, weighs as just played: its play is still going on,
+ * so the history may not have it yet.
+ */
+export function playHistoryWeight(
+  history: PlayHistory,
+  nowMs: number,
+  heardId: TrackId | null = null,
+): TrackWeight {
+  return (track) => recencyWeight(track.id === heardId ? nowMs : history[track.id], nowMs);
 }
 
 /**

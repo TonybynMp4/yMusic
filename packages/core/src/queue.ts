@@ -44,7 +44,11 @@ export type QueueAction =
   | {
       type: "setQueue";
       tracks: readonly Track[];
-      startIndex?: number;
+      /**
+       * Where to start, the first track by default. "any" leaves the first
+       * song to the shuffle as well, or is the first track with shuffle off.
+       */
+      startIndex?: number | "any";
       rng?: () => number;
       weight?: TrackWeight;
     }
@@ -88,6 +92,7 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
       const items = [...action.tracks];
       const identity = items.map((_, i) => i);
       const startIndex = action.startIndex ?? 0;
+      const first = startIndex === "any" ? null : startIndex;
       const weight = action.weight;
       if (items.length === 0) {
         return { ...state, items: [], order: [], cursor: null, suggestions: [] };
@@ -95,12 +100,12 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
       const order = state.shuffle
         ? shuffledOrderStartingAt(
             identity,
-            startIndex,
+            first,
             action.rng ?? Math.random,
             weight && ((i) => weight(items[i]!)),
           )
         : identity;
-      const cursor = order.indexOf(startIndex);
+      const cursor = first === null ? 0 : order.indexOf(first);
       return { ...state, items, order, cursor, suggestions: [] };
     }
 
@@ -351,17 +356,19 @@ export function peekNext(state: QueueState): Track | null {
 
 /**
  * Fisher-Yates over everything except the current track, which is moved to the
- * front so enabling shuffle never interrupts what is already playing. With
- * `weightOf`, a weighted random order instead (fewer repeats).
+ * front so enabling shuffle never interrupts what is already playing. With no
+ * `first`, everything is shuffled. With `weightOf`, a weighted random order
+ * instead (fewer repeats).
  */
 function shuffledOrderStartingAt(
   indices: readonly number[],
-  first: number,
+  first: number | null,
   rng: () => number,
   weightOf?: (index: number) => number,
 ): number[] {
   const rest = indices.filter((i) => i !== first);
-  const withFirst = (order: number[]) => (indices.includes(first) ? [first, ...order] : order);
+  const withFirst = (order: number[]) =>
+    first !== null && indices.includes(first) ? [first, ...order] : order;
   if (weightOf) return withFirst(weightedOrder(rest, weightOf, rng));
   for (let i = rest.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));

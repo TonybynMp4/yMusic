@@ -220,13 +220,6 @@ export function usePlayer(
     return from?.ids.has(id) ? from.playlistId : null;
   }, []);
   useWatchHistory(trackId, state.status, position, settings.pauseWatchHistory, playlistOf);
-  const lastPlayed = useLastPlayed();
-  /** For actions that shuffle: adds the listening history's weighting under fewer repeats. */
-  const shuffled = useStableHandler((action: ShuffleAction): QueueAction =>
-    settings.fewerRepeats && settings.keepListeningHistory
-      ? { ...action, weight: playHistoryWeight(lastPlayed, Date.now()) }
-      : action,
-  );
 
   /**
    * Which track we last asked mpv to load. Without it, any re-render that
@@ -268,6 +261,13 @@ export function usePlayer(
     state.durationMs,
     position,
     settings.keepListeningHistory,
+  );
+  const lastPlayed = useLastPlayed();
+  /** For actions that shuffle: adds the listening history's weighting under fewer repeats. */
+  const shuffled = useStableHandler((action: ShuffleAction): QueueAction =>
+    settings.fewerRepeats && settings.keepListeningHistory
+      ? { ...action, weight: playHistoryWeight(lastPlayed, Date.now(), heardId) }
+      : action,
   );
   /** The lease mpv is playing, for the degraded badge and stats for nerds. */
   const [streaming, setStreaming] = useState<StreamLease | null>(null);
@@ -482,8 +482,12 @@ export function usePlayer(
     [stopFollowing, shuffled],
   );
 
+  /**
+   * Plays `tracks` from the song `id`. With a null `id` shuffle goes on and
+   * picks the first song too, so fewer repeats weighs it like the rest.
+   */
   const playTrack = useCallback(
-    (tracks: Track[], id: TrackId, from?: PlayFrom) => {
+    (tracks: Track[], id: TrackId | null, from?: PlayFrom) => {
       if (from?.kind === "radio") {
         const seed = tracks.find((t) => t.id === id);
         const videoId = seed ? videoIdFromTrackId(seed.id) : null;
@@ -511,13 +515,20 @@ export function usePlayer(
       // Songs YouTube Music greys out stay on the page but out of the queue.
       // Play on an album that opens with one starts at the first song after it.
       const playable = tracks.filter(isPlayable);
-      const clicked = Math.max(
-        0,
-        tracks.findIndex((t) => t.id === id),
-      );
-      const start = tracks.slice(clicked).find(isPlayable) ?? playable[0];
-      if (start === undefined) return;
-      send({ type: "setQueue", tracks: playable, startIndex: playable.indexOf(start) });
+      if (id === null) {
+        if (playable.length === 0) return;
+        // Shuffle first, so the queue is laid down shuffled.
+        dispatch({ type: "setShuffle", shuffle: true });
+        send({ type: "setQueue", tracks: playable, startIndex: "any" });
+      } else {
+        const clicked = Math.max(
+          0,
+          tracks.findIndex((t) => t.id === id),
+        );
+        const start = tracks.slice(clicked).find(isPlayable) ?? playable[0];
+        if (start === undefined) return;
+        send({ type: "setQueue", tracks: playable, startIndex: playable.indexOf(start) });
+      }
       if (from?.kind === "playlist" || from?.kind === "list") {
         setPlayingFrom({
           title: from.title,

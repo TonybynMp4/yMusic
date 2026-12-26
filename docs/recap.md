@@ -40,7 +40,7 @@ Five tables:
 
 Times are stored in whole seconds. The rest of the app counts in milliseconds, and `history/mod.rs` converts on the way in and out. Whether a play counts is decided before rounding.
 
-Two artists are the same one when their channel ids match, or their names (case ignored) when there is no channel. Albums match on browse id, or on title and artist for local files. Unique indexes on those keys enforce it.
+Two artists are the same one when their channel ids match, or their names (case ignored) when there is no channel. Albums match on browse id, or on title and first artist for local files. Unique indexes on those keys enforce it.
 
 An artist or album heard both on YouTube and from local files is one row, whichever came first. The local copy has no YouTube id, so it is matched by name (by title and artist for an album), and the row gets the id once YouTube supplies it. If two channels share a name, the local files stay apart from both.
 
@@ -57,8 +57,9 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 `history_recap` returns, for the range:
 
 - Minutes listened, plays, and how many songs and artists were played.
-- The top ten songs, artists and albums, ranked by plays, then by time. Artists with a channel id group by it, and the rest group by name with case ignored. Albums group by album id, or by title and first artist for local files. An artist's picture is the art of their most played song, since the history has no artist images.
-  The page is a grid of cards: the top song, which plays from its cover or its Play button, beside the top artist, then the totals, the chart, the top songs beside the top artists, and the top albums. It lays out by its own width through container queries rather than the window's, since the sidebar takes part of it. Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page.
+- The top ten songs, artists and albums, ranked by plays, then by time. An artist's picture is the art of their most played song, since the history has no artist images.
+
+The page is a grid of cards: the top song, which plays from its cover or its Play button, beside the top artist, then the totals, the chart, the top songs beside the top artists, and the top albums. It lays out by its own width through container queries rather than the window's, since the sidebar takes part of it. Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page.
 
 The top song's card glows in its cover's colour from one corner. `coverColor.ts` draws the cover onto an 8 by 8 canvas, averages the pixels weighted by how vivid each is, then lifts the result to a set brightness so a mostly dark cover still shows its hue. Black and white art glows grey. The glow fades in once the colour is read. The canvas can read the pixels because the `img` scheme answers any origin. A blurred copy of the cover was used before, but WebKit drew it with vertical streaks. A light grain over the gradient hides its 8-bit colour steps.
 

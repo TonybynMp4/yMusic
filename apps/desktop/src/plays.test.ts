@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { PlaybackStatus, Track, TrackId } from "@ymusic/core";
 
-import type { PositionStore } from "./usePlayback.ts";
+import { createPositionStore } from "./usePlayback.ts";
 
 const engine = vi.hoisted(() => ({
   played: vi.fn<(videoId: string, playlistId: string | null) => Promise<string | null>>(
@@ -24,22 +24,6 @@ vi.mock("@ymusic/ipc", () => ({ historyRecord }));
 const { useListenLog } = await import("./useListenLog.ts");
 const { useWatchHistory } = await import("./useWatchHistory.ts");
 
-function positions(): PositionStore & { set(ms: number): void } {
-  let position = 0;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => position,
-    set(ms) {
-      position = ms;
-      for (const listener of listeners) listener();
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
-}
-
 function song(id: string): Track {
   return {
     id: id as TrackId,
@@ -56,7 +40,7 @@ function song(id: string): Track {
 }
 
 /** Plays from the current position to `to`, a second at a time. */
-function playTo(position: ReturnType<typeof positions>, to: number): void {
+function playTo(position: ReturnType<typeof createPositionStore>, to: number): void {
   for (let ms = position.get() + 1000; ms <= to; ms += 1000) position.set(ms);
 }
 
@@ -75,7 +59,7 @@ describe("useListenLog", () => {
   }
 
   function render(enabled = true) {
-    const position = positions();
+    const position = createPositionStore();
     const initialProps: Props = {
       track: song("local:a"),
       status: "loading",
@@ -180,7 +164,7 @@ describe("useListenLog", () => {
 
 describe("useWatchHistory", () => {
   function render(trackId: TrackId) {
-    const position = positions();
+    const position = createPositionStore();
     return renderHook(
       ({ status }: { status: PlaybackStatus }) =>
         useWatchHistory(trackId, status, position, false, () => null),

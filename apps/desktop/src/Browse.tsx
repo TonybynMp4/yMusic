@@ -23,6 +23,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useCallback, useState, type CSSProperties } from "react";
 
 import { Art } from "@/components/Art";
+import { Empty } from "@/components/Empty";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -611,9 +612,7 @@ export function DiscographyPage({
           <p className="text-xs text-muted-foreground">{errorMessage(error)}</p>
         </div>
       ) : data.length === 0 ? (
-        <p className="px-8 py-24 text-center text-sm text-muted-foreground">
-          YouTube returned nothing for this list
-        </p>
+        <Empty text="YouTube returned nothing for this list" />
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-x-4 gap-y-6">
           {data.map((card) => (

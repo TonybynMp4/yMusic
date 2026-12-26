@@ -5,6 +5,7 @@ import { historyRecap, type Recap } from "@ymusic/ipc";
 
 import { Chip } from "@/components/Chip";
 import { Empty } from "@/components/Empty";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -187,10 +188,10 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
                 {formatListens(song.listens)} • {formatMinutes(song.listenedMs)}
               </span>
               <div className="mt-2">
-                <button
-                  type="button"
+                <Button
+                  size="lg"
+                  className="rounded-full bg-foreground px-4 text-background hover:bg-foreground/90"
                   onClick={() => play(track)}
-                  className="inline-flex h-9 items-center gap-2 rounded-full bg-foreground px-4 text-sm font-medium text-background outline-none hover:bg-foreground/90 focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {playing ? (
                     <IconPlayerPauseFilled size={16} />
@@ -198,7 +199,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
                     <IconPlayerPlayFilled size={16} />
                   )}
                   {playing ? "Pause" : "Play"}
-                </button>
+                </Button>
               </div>
             </div>
           </div>

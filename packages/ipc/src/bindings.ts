@@ -533,8 +533,7 @@ export type RecapChart = {
 export type RecapChartRange = {
 	from: number,
 	to: number,
-	/**  Days when left out. */
-	bucket?: Bucket,
+	bucket: Bucket,
 };
 
 /**

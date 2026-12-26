@@ -19,6 +19,7 @@ import { Art } from "@/components/Art";
 import { cn } from "@/lib/utils";
 import type { BrowseActions } from "./Browse.tsx";
 import { formatListens, formatMinutes } from "./recap.ts";
+import { Byline } from "./TrackList.tsx";
 
 /** The top songs as tracks the queue can play, and playing from one of them. */
 export function useTopTracks(recap: Recap, actions: BrowseActions) {
@@ -117,9 +118,7 @@ export function SongRows(props: { recap: Recap; actions: BrowseActions }) {
                 <span className={cn("truncate text-sm", current && "text-primary")}>
                   {track.title}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {track.artists.map((a) => a.name).join(", ")}
-                </span>
+                <Byline track={track} onOpen={undefined} hideAlbum />
               </span>
               <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
                 {formatListens(top.listens)}

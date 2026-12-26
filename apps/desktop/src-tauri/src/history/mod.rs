@@ -12,7 +12,6 @@ mod title;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -94,16 +93,13 @@ pub struct RecapRange {
 pub struct RecapChartRange {
     pub from: i64,
     pub to: i64,
-    /// Days when left out.
-    #[serde(default)]
     pub bucket: Bucket,
 }
 
 /// The stretch of time one bar of the listening chart covers.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Bucket {
-    #[default]
     Day,
     Month,
     Year,
@@ -218,13 +214,18 @@ fn to_seconds(ms: u32) -> u32 {
     ms.saturating_add(500) / 1000
 }
 
+/// What every clone of a `History` shares, behind its one lock.
+struct State {
+    conn: Connection,
+    /// When the history was last cleared, in milliseconds since the Unix epoch.
+    /// Only a play that was under way can start before it and be sent after.
+    cleared_at: i64,
+}
+
 /// Cheap to clone: every clone shares the one connection.
 #[derive(Clone)]
 pub struct History {
-    conn: Arc<Mutex<Connection>>,
-    /// When the history was last cleared, in milliseconds since the Unix epoch.
-    /// Only a play that was under way can start before it and be sent after.
-    cleared_at: Arc<AtomicI64>,
+    state: Arc<Mutex<State>>,
     /// False for a stand-in, used when the file could not be opened.
     saved: bool,
 }
@@ -264,16 +265,18 @@ impl History {
     fn from_connection(mut conn: Connection) -> Result<Self> {
         schema::migrate(&mut conn)?;
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
-            cleared_at: Arc::new(AtomicI64::new(i64::MIN)),
+            state: Arc::new(Mutex::new(State {
+                conn,
+                cleared_at: i64::MIN,
+            })),
             saved: true,
         })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
         // A panic mid-query leaves nothing half-written that the next query
         // could trip on: every write is a single statement or a transaction.
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Keeps a play, marked with whether it `counts` as a listen. One under half
@@ -286,12 +289,11 @@ impl History {
         if to_seconds(listen.listened_ms) == 0 {
             return Ok(());
         }
-        let mut conn = self.conn();
-        // Read under the lock, which `clear` sets it under.
-        if listen.started_at < self.cleared_at.load(Ordering::Relaxed) {
+        let mut state = self.state();
+        if listen.started_at < state.cleared_at {
             return Ok(());
         }
-        let tx = conn.transaction()?;
+        let tx = state.conn.transaction()?;
 
         let mut artists = Vec::with_capacity(song.artists.len());
         for artist in &song.artists {
@@ -363,22 +365,24 @@ impl History {
         if !self.saved {
             return Err(HistoryError::NotSaved);
         }
-        let mut conn = self.conn();
+        let mut state = self.state();
         // Undone when dropped, so a failure can't leave it open and block the
         // plays that come after.
-        let tx = conn.transaction()?;
+        let tx = state.conn.transaction()?;
         tx.execute_batch(
             "DELETE FROM listens; DELETE FROM song_artists; DELETE FROM songs;
              DELETE FROM albums; DELETE FROM artists;",
         )?;
         tx.commit()?;
-        self.cleared_at.store(now, Ordering::Relaxed);
+        state.cleared_at = now;
         // Only shrinks the file. It needs free space for a copy, and the rows
         // are overwritten without it.
-        if let Err(err) = conn.execute_batch("VACUUM") {
+        if let Err(err) = state.conn.execute_batch("VACUUM") {
             tracing::warn!(error = %err, "could not shrink the cleared listening history");
         }
-        let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        let busy: bool = state
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
         if busy {
             return Err(HistoryError::LogInUse);
         }
@@ -390,7 +394,8 @@ impl History {
     /// songs than plays, and only the songs that make a list are looked up.
     /// Plays of a linked version go to the song it is a version of.
     pub fn recap(&self, range: &RecapRange) -> Result<Recap> {
-        let conn = self.conn();
+        let state = self.state();
+        let conn = &state.conn;
         let (from, to) = (range.from / 1000, range.to / 1000);
         let limit = range.limit;
 
@@ -420,7 +425,11 @@ impl History {
             |row| row.get(0),
         )?;
 
-        let mut top_songs = conn
+        let mut artists_of_song = conn.prepare(
+            "SELECT ar.name, ar.channel_id FROM song_artists sa JOIN artists ar ON ar.id = sa.artist
+             WHERE sa.song = ?1 ORDER BY sa.position",
+        )?;
+        let top_songs = conn
             .prepare(
                 "SELECT s.id, s.track_id, s.title, al.title, al.browse_id, s.duration_s * 1000,
                    COALESCE(al.cover, s.cover), h.n, h.s * 1000
@@ -429,41 +438,38 @@ impl History {
                  ORDER BY h.n DESC, h.s DESC, h.song",
             )?
             .query_map([limit], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    RecapSong {
-                        song: HeardSong {
-                            id: row.get(1)?,
-                            title: row.get(2)?,
-                            artists: Vec::new(),
-                            album: row.get(3)?,
-                            album_id: row.get(4)?,
-                            duration_ms: row.get(5)?,
-                            cover: row.get(6)?,
-                        },
-                        listens: row.get(7)?,
-                        listened_ms: row.get(8)?,
+                let artists = artists_of_song
+                    .query_map([row.get::<_, i64>(0)?], |artist| {
+                        Ok(HeardArtist {
+                            name: artist.get(0)?,
+                            channel_id: artist.get(1)?,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(RecapSong {
+                    song: HeardSong {
+                        id: row.get(1)?,
+                        title: row.get(2)?,
+                        artists,
+                        album: row.get(3)?,
+                        album_id: row.get(4)?,
+                        duration_ms: row.get(5)?,
+                        cover: row.get(6)?,
                     },
-                ))
+                    listens: row.get(7)?,
+                    listened_ms: row.get(8)?,
+                })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut artists_of_song = conn.prepare(
-            "SELECT ar.name, ar.channel_id FROM song_artists sa JOIN artists ar ON ar.id = sa.artist
-             WHERE sa.song = ?1 ORDER BY sa.position",
-        )?;
-        for (id, top) in &mut top_songs {
-            top.song.artists = artists_of_song
-                .query_map([*id], |row| {
-                    Ok(HeardArtist {
-                        name: row.get(0)?,
-                        channel_id: row.get(1)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-        }
-        let top_songs = top_songs.into_iter().map(|(_, song)| song).collect();
 
-        let mut top_artists = conn
+        let mut cover_of_artist = conn.prepare(
+            "SELECT COALESCE(al.cover, s.cover) AS art
+             FROM song_artists sa JOIN heard h ON h.song = sa.song
+               JOIN songs s ON s.id = sa.song LEFT JOIN albums al ON al.id = s.album
+             WHERE sa.artist = ?1 AND art IS NOT NULL
+             ORDER BY h.n DESC, h.s DESC, h.song LIMIT 1",
+        )?;
+        let top_artists = conn
             .prepare(
                 "SELECT ar.id, ar.name, ar.channel_id, t.n, t.s * 1000
                  FROM (SELECT sa.artist, SUM(h.n) AS n, SUM(h.s) AS s
@@ -474,31 +480,17 @@ impl History {
                  ORDER BY t.n DESC, t.s DESC, t.artist",
             )?
             .query_map([limit], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    RecapArtist {
-                        name: row.get(1)?,
-                        channel_id: row.get(2)?,
-                        cover: None,
-                        listens: row.get(3)?,
-                        listened_ms: row.get(4)?,
-                    },
-                ))
+                Ok(RecapArtist {
+                    name: row.get(1)?,
+                    channel_id: row.get(2)?,
+                    cover: cover_of_artist
+                        .query_row([row.get::<_, i64>(0)?], |song| song.get(0))
+                        .optional()?,
+                    listens: row.get(3)?,
+                    listened_ms: row.get(4)?,
+                })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut cover_of_artist = conn.prepare(
-            "SELECT COALESCE(al.cover, s.cover) AS art
-             FROM song_artists sa JOIN heard h ON h.song = sa.song
-               JOIN songs s ON s.id = sa.song LEFT JOIN albums al ON al.id = s.album
-             WHERE sa.artist = ?1 AND art IS NOT NULL
-             ORDER BY h.n DESC, h.s DESC, h.song LIMIT 1",
-        )?;
-        for (id, artist) in &mut top_artists {
-            artist.cover = cover_of_artist
-                .query_row([*id], |row| row.get(0))
-                .optional()?;
-        }
-        let top_artists = top_artists.into_iter().map(|(_, artist)| artist).collect();
 
         let top_albums = conn
             .prepare(
@@ -546,7 +538,8 @@ impl History {
     /// totals and the chart, which have separate timeframes, don't each pay
     /// for the other.
     pub fn chart(&self, range: &RecapChartRange) -> Result<RecapChart> {
-        let conn = self.conn();
+        let state = self.state();
+        let conn = &state.conn;
         let (from, to) = (range.from / 1000, range.to / 1000);
         let mut by_bucket = BTreeMap::new();
         let mut hours = vec![0i64; 24];

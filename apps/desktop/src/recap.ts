@@ -6,8 +6,21 @@ import {
   type RecapChartRange,
   type RecapRange,
 } from "@ymusic/ipc";
+import { keepPreviousData } from "@tanstack/react-query";
 
 const DAY_MS = 86_400_000;
+
+/** How the page and its chart read the history. */
+export const recapQueryDefaults = {
+  // The last period stays up until the new one is read, so nothing jumps.
+  placeholderData: keepPreviousData,
+  enabled: isTauri,
+  // A period read once stays good while the page is open: the end of a play
+  // and clearing the history invalidate "recap". Opening the page again
+  // reads afresh, since its `now` has moved on.
+  staleTime: Infinity,
+  refetchOnMount: "always",
+} as const;
 
 /** Whether the history is kept in its file. Settled when the app starts. */
 export const savedQuery = {
@@ -123,7 +136,7 @@ const MONTHS_BEFORE_YEARS = 24;
  * more than two years of months. Before the start of the history is known,
  * all time goes by month.
  */
-export function chartBucket(range: ChartRange, now: Date, firstListenAt: number | null): Bucket {
+function chartBucket(range: ChartRange, now: Date, firstListenAt: number | null): Bucket {
   switch (range) {
     case "week":
     case "month":

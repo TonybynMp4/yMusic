@@ -1,8 +1,9 @@
 import { type ReactNode, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { IconChevronRight, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
-import { historyRecap, isTauri, type Recap } from "@ymusic/ipc";
+import { historyRecap, type Recap } from "@ymusic/ipc";
 
+import { Chip } from "@/components/Chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ import {
   periodLabel,
   periods,
   rangeOf,
+  recapQueryDefaults,
   savedQuery,
 } from "./recap.ts";
 import { type ChartControls, DEFAULT_CHART, RecapChart } from "./RecapChart.tsx";
@@ -31,6 +33,7 @@ import {
   useDelayed,
   useTopTracks,
 } from "./RecapParts.tsx";
+import { Byline } from "./TrackList.tsx";
 
 /** How many songs, artists and albums each top list holds. */
 const TOP = 10;
@@ -48,16 +51,9 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   // Fixed for the page's life, so the ranges and chart agree with each other.
   const [now] = useState(() => new Date());
   const recap = useQuery({
+    ...recapQueryDefaults,
     queryKey: ["recap", periodKey(period)],
     queryFn: async () => ({ period, summary: await historyRecap(rangeOf(period, now, TOP)) }),
-    // The last period stays up until the new one is read, so nothing jumps.
-    placeholderData: keepPreviousData,
-    enabled: isTauri,
-    // A period read once stays good while the page is open: the end of a play
-    // and clearing the history invalidate "recap". Opening the page again
-    // reads afresh, since its `now` has moved on.
-    staleTime: Infinity,
-    refetchOnMount: "always",
   });
   const saved = useQuery(savedQuery).data ?? true;
   const data = recap.data?.summary;
@@ -65,7 +61,17 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   const shown = recap.data?.period ?? period;
   const choices = periods(now, data?.firstListenAt ?? null);
   const loading = useDelayed(recap.isPlaceholderData, LOADING_AFTER_MS);
+  const pending = data === undefined || loading;
   const empty = data !== undefined && data.listens === 0 && data.listenedMs === 0;
+  const chartCard = (
+    <RecapChart
+      controls={chart}
+      onControls={setChart}
+      now={now}
+      firstListenAt={data?.firstListenAt ?? null}
+      className="col-span-12"
+    />
+  );
 
   return (
     <div className="@container flex flex-col gap-6 px-3 pt-2 pb-6">
@@ -76,21 +82,10 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
             const key = periodKey(choice);
             const active = key === periodKey(period);
             return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setPeriod(choice)}
-                className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                  active
-                    ? "bg-foreground text-background"
-                    : "bg-secondary text-foreground hover:bg-accent",
-                )}
-              >
+              <Chip key={key} selected={active} onClick={() => setPeriod(choice)}>
                 {active && loading && <Spinner size={14} label="Loading" />}
                 {periodLabel(choice)}
-              </button>
+              </Chip>
             );
           })}
         </div>
@@ -116,34 +111,13 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
             text={`Nothing heard ${shown.kind === "all" ? "yet" : "in this time"}. A song counts once you have heard half of it, or four minutes.`}
           />
           {/* The chart has its own timeframe, which may well have plays. */}
-          {shown.kind !== "all" && (
-            <RecapChart
-              controls={chart}
-              onControls={setChart}
-              now={now}
-              firstListenAt={data.firstListenAt}
-            />
-          )}
+          {shown.kind !== "all" && chartCard}
         </>
       ) : (
-        <div aria-busy={data === undefined || loading} className="grid grid-cols-12 gap-3">
-          {data === undefined || loading ? (
-            <TopSkeleton />
-          ) : (
-            <Tops recap={data} period={shown} actions={props.actions} />
-          )}
-          <RecapChart
-            controls={chart}
-            onControls={setChart}
-            now={now}
-            firstListenAt={data?.firstListenAt ?? null}
-            className="col-span-12"
-          />
-          {data === undefined || loading ? (
-            <ListsSkeleton />
-          ) : (
-            <Lists recap={data} actions={props.actions} />
-          )}
+        <div aria-busy={pending} className="grid grid-cols-12 gap-3">
+          {pending ? <TopSkeleton /> : <Tops recap={data} period={shown} actions={props.actions} />}
+          {chartCard}
+          {pending ? <ListsSkeleton /> : <Lists recap={data} actions={props.actions} />}
         </div>
       )}
     </div>
@@ -216,9 +190,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
               <h2 className="line-clamp-2 text-xl font-bold @md:text-2xl @xl:text-3xl">
                 {track.title}
               </h2>
-              <span className="truncate text-sm text-muted-foreground">
-                {track.artists.map((a) => a.name).join(", ")}
-              </span>
+              <Byline track={track} onOpen={undefined} hideAlbum className="text-sm" />
               <span className="text-xs text-muted-foreground tabular-nums">
                 {formatListens(song.listens)} • {formatMinutes(song.listenedMs)}
               </span>

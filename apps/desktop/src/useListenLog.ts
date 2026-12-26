@@ -114,10 +114,9 @@ export function useListenLog(
   );
 
   useEffect(() => {
-    const onUnload = () => finish();
-    window.addEventListener("beforeunload", onUnload);
+    window.addEventListener("beforeunload", finish);
     return () => {
-      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("beforeunload", finish);
       finish();
     };
   }, [finish]);

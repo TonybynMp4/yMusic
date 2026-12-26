@@ -1,7 +1,7 @@
-import { type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { type KeyboardEvent, type ReactNode, useMemo, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { IconChartArea, IconChartBar } from "@tabler/icons-react";
-import { historyChart, isTauri } from "@ymusic/ipc";
+import { historyChart } from "@ymusic/ipc";
 import {
   Area,
   AreaChart,
@@ -28,11 +28,12 @@ import {
   type ChartRange,
   chartBars,
   chartRangeOf,
-  chartBucket,
   formatMinutes,
   hourBars,
+  recapQueryDefaults,
 } from "./recap.ts";
 import { LOADING_AFTER_MS, useDelayed } from "./RecapParts.tsx";
+import { useMediaQuery } from "./useMediaQuery.ts";
 
 /** What the chart shows, kept by the page so a new period doesn't reset it. */
 export interface ChartControls {
@@ -63,26 +64,27 @@ export function RecapChart(props: {
   className?: string | undefined;
 }) {
   const { controls, now, firstListenAt } = props;
-  const bucket = chartBucket(controls.range, now, firstListenAt);
   const set = (change: Partial<ChartControls>) => props.onControls({ ...controls, ...change });
   const read = useQuery({
-    queryKey: ["recap", "chart", controls.range, bucket],
-    queryFn: () => historyChart(chartRangeOf(controls.range, now, firstListenAt)),
-    placeholderData: keepPreviousData,
-    enabled: isTauri,
-    staleTime: Infinity,
-    refetchOnMount: "always",
+    ...recapQueryDefaults,
+    // Only all time depends on when the history starts.
+    queryKey: ["recap", "chart", controls.range, controls.range === "all" ? firstListenAt : null],
+    queryFn: async () => ({
+      range: controls.range,
+      firstListenAt,
+      chart: await historyChart(chartRangeOf(controls.range, now, firstListenAt)),
+    }),
   });
   const loading = useDelayed(read.isPlaceholderData, LOADING_AFTER_MS);
   const data = read.data;
+  // Laid out by the range the data is for, which lags the one picked while the
+  // next loads.
   const bars = useMemo(() => {
-    // While the next range loads, the plot keeps the bars it last drew.
-    if (data === undefined || read.isPlaceholderData) return null;
+    if (data === undefined) return null;
     return controls.series === "hours"
-      ? hourBars(data.hours)
-      : chartBars(controls.range, data.buckets, now, firstListenAt);
-  }, [data, read.isPlaceholderData, controls.range, controls.series, now, firstListenAt]);
-  const shown = useLastDefined(bars);
+      ? hourBars(data.chart.hours)
+      : chartBars(data.range, data.chart.buckets, now, data.firstListenAt);
+  }, [data, controls.series, now]);
 
   return (
     <section
@@ -105,7 +107,7 @@ export function RecapChart(props: {
             value={controls.range}
             onChange={(range) => set({ range })}
             busy={loading}
-            options={CHART_RANGES.map((r) => ({ value: r.value, label: r.label }))}
+            options={CHART_RANGES}
           />
           <Segmented
             label="Chart style"
@@ -122,24 +124,17 @@ export function RecapChart(props: {
         <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">
           The chart could not be read.
         </p>
-      ) : shown === null ? (
+      ) : bars === null ? (
         <Skeleton className="h-56 w-full rounded-lg bg-background/60" />
-      ) : shown.every((bar) => bar.listenedMs === 0) ? (
+      ) : bars.every((bar) => bar.listenedMs === 0) ? (
         <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">
           Nothing heard in this time.
         </p>
       ) : (
-        <Plot bars={shown} style={controls.style} />
+        <Plot bars={bars} style={controls.style} />
       )}
     </section>
   );
-}
-
-/** `value`, or the last one that wasn't null, so the plot never blanks. */
-function useLastDefined<T>(value: T | null): T | null {
-  const [last, setLast] = useState<T | null>(value);
-  if (value !== null && value !== last) setLast(value);
-  return value ?? last;
 }
 
 function tooltipValue(value: unknown): ReactNode {
@@ -151,7 +146,7 @@ function Plot(props: { bars: readonly Bar[]; style: ChartControls["style"] }) {
     () => axisFor(props.bars.reduce((most, b) => Math.max(most, b.listenedMs), 0)),
     [props.bars],
   );
-  const reduced = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const data = props.bars.map((bar, index) => ({ ...bar, index }));
   const label = (index: number) => props.bars[index]?.label ?? "";
   const common = {
@@ -251,7 +246,7 @@ function Segmented<T extends string>(props: {
   label: string;
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; label: ReactNode; title?: string }[];
+  options: readonly { value: T; label: ReactNode; title?: string }[];
   /** Shows a spinner in the picked option while its data loads. */
   busy?: boolean;
 }) {

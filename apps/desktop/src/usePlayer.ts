@@ -240,6 +240,11 @@ export function usePlayer(
    * the queue moves at once, while mpv plays on until the next lease resolves.
    */
   const [heardId, setHeardId] = useState<TrackId | null>(null);
+  /** The only way to move `inMpv`, so the ref and the state never part. */
+  const setInMpv = useCallback((id: TrackId | null) => {
+    inMpv.current = id;
+    setHeardId(id);
+  }, []);
   useListenLog(
     track,
     heardId,
@@ -274,8 +279,7 @@ export function usePlayer(
       // is both pointless and, outside the Tauri webview, an error.
       if (loadedId.current !== null) {
         loadedId.current = null;
-        inMpv.current = null;
-        setHeardId(null);
+        setInMpv(null);
         setStreaming(null);
         void engine.stop().catch(logPlaybackFailure);
       }
@@ -305,8 +309,7 @@ export function usePlayer(
       const paused = wantsPaused.current;
       queued.current = null;
       await load(lease, paused, resumeAt.current?.ms);
-      inMpv.current = trackId;
-      setHeardId(trackId);
+      setInMpv(trackId);
       setStreaming(lease);
       if (!paused) await engine.play();
     })().catch((error: unknown) => {
@@ -321,7 +324,7 @@ export function usePlayer(
       cancelled = true;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- attempt reloads the track on Retry
-  }, [trackId, attempt, engine, load, leaseFor]);
+  }, [trackId, attempt, engine, load, leaseFor, setInMpv]);
 
   // Hand mpv the next track while this one plays, so it opens it ahead of
   // time and goes on to it with no gap. Only once playing, so resolving it
@@ -396,8 +399,7 @@ export function usePlayer(
           queued.current = null;
           const startMs = resumeAt.current?.trackId === failed ? resumeAt.current.ms : undefined;
           await load(lease, paused, startMs, RETRY_ATTEMPT);
-          inMpv.current = failed;
-          setHeardId(failed);
+          setInMpv(failed);
           setStreaming(lease);
           if (!paused) await engine.play();
         })().catch((error: unknown) => {
@@ -405,7 +407,7 @@ export function usePlayer(
           else logPlaybackFailure(error);
         });
       }),
-    [engine, load],
+    [engine, load, setInMpv],
   );
 
   // Auto-advance. `trackEnded` rather than `user` so repeat-one holds here and
@@ -432,8 +434,7 @@ export function usePlayer(
         // The user picked another song while mpv was finishing this one. Its
         // load replaces what mpv started, so the queue stays on it.
         if (inMpv.current !== currentId()) return;
-        inMpv.current = event.trackId;
-        setHeardId(event.trackId);
+        setInMpv(event.trackId);
         loadedId.current = event.trackId;
         setStreaming(
           queryClient.getQueryData<StreamLease>(leaseKey(quality.current, event.trackId)) ?? null,
@@ -443,7 +444,7 @@ export function usePlayer(
         cameUp.current = true;
         dispatch({ type: "next", reason: "trackEnded" });
       }),
-    [engine],
+    [engine, setInMpv],
   );
 
   const stopFollowing = useCallback(() => {

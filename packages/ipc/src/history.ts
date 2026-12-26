@@ -1,4 +1,4 @@
-import { type Thumbnail, type Track, TrackId } from "@ymusic/core";
+import { type PlayHistory, type Thumbnail, type Track, TrackId } from "@ymusic/core";
 
 import type { HeardSong, Recap, RecapChart, RecapChartRange, RecapRange } from "./bindings.ts";
 import { call, isTauri } from "./tauri.ts";
@@ -89,6 +89,15 @@ export async function historyChart(range: RecapChartRange): Promise<RecapChart> 
  */
 export async function historySaved(): Promise<boolean> {
   return call("historySaved");
+}
+
+/**
+ * When each song last counted as a listen since `since`, both in ms since the
+ * epoch, keyed by track id. Empty outside Tauri.
+ */
+export async function historyLastPlayed(since: number): Promise<PlayHistory> {
+  if (!isTauri) return {};
+  return call("historyLastPlayed", Math.round(since));
 }
 
 /** Forgets every listen on this device. */

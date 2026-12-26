@@ -10,7 +10,7 @@
 mod schema;
 mod title;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -353,6 +353,21 @@ impl History {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// When each song, by queue id, last counted as a listen since `since`
+    /// (milliseconds since the Unix epoch), in the same unit. Shuffle's fewer
+    /// repeats reads this: a skim that did not count is no reason to hold a
+    /// song back.
+    pub fn last_played(&self, since: i64) -> Result<HashMap<String, i64>> {
+        let state = self.state();
+        let mut statement = state.conn.prepare(
+            "SELECT s.track_id, MAX(l.started_at) * 1000 FROM listens l
+             JOIN songs s ON s.id = l.song
+             WHERE l.counted = 1 AND l.started_at >= ?1 GROUP BY l.song",
+        )?;
+        let rows = statement.query_map([since / 1000], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Forgets every play that started before `now`, in milliseconds since the

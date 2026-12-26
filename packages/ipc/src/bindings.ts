@@ -129,6 +129,8 @@ export const commands = {
 	historyRecord: (listen: Listen) => __TAURI_INVOKE<null>("history_record", { listen }),
 	historyRecap: (range: RecapRange) => __TAURI_INVOKE<Recap>("history_recap", { range }),
 	historyChart: (range: RecapChartRange) => __TAURI_INVOKE<RecapChart>("history_chart", { range }),
+	/**  When each song last counted as a listen, for shuffle's fewer repeats. */
+	historyLastPlayed: (since: number) => __TAURI_INVOKE<{ [key in string]: number }>("history_last_played", { since }),
 	historyClear: () => __TAURI_INVOKE<null>("history_clear"),
 	/**
 	 *  Whether the listening history is kept in its file. False when the file could
@@ -215,7 +217,7 @@ export const commands = {
 };
 
 /* Constants */
-export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
+export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"fewerRepeats":true,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
 /* Types */
 /**
@@ -617,6 +619,8 @@ export type Settings = {
 	/**  An mpv `audio-device` name. `auto` follows the system's default output. */
 	audioDevice: string,
 	skipDisliked: boolean,
+	/**  Local shuffle puts songs played recently on this device later. */
+	fewerRepeats: boolean,
 	pauseWatchHistory: boolean,
 	/**  Every song heard, YouTube or local, kept on this device for Recap. */
 	keepListeningHistory: boolean,
@@ -640,6 +644,7 @@ export type SettingsPatch = {
 	stableVolume?: StableVolume,
 	audioDevice?: string,
 	skipDisliked?: boolean,
+	fewerRepeats?: boolean,
 	pauseWatchHistory?: boolean,
 	keepListeningHistory?: boolean,
 	searchHistory?: SearchHistory,

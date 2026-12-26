@@ -60,6 +60,11 @@ export function useTrackLoader(options: LoaderOptions) {
    * produces the same current track would reload and restart it.
    */
   const loadedId = useRef<TrackId | null>(null);
+  /**
+   * A load is on its way to replace what mpv plays. Until it lands, mpv ending
+   * the old song or going on to its next one must not move the queue.
+   */
+  const loading = useRef(false);
   /** The track already given its fallback retry, so a second failure sticks. */
   const retried = useRef<TrackId | null>(null);
   /**
@@ -110,6 +115,7 @@ export function useTrackLoader(options: LoaderOptions) {
 
   useEffect(() => {
     if (trackId === null) {
+      loading.current = false;
       // Only stop if something was actually playing. Stopping an idle player
       // is both pointless and, outside the Tauri webview, an error.
       if (loadedId.current !== null) {
@@ -123,6 +129,7 @@ export function useTrackLoader(options: LoaderOptions) {
     if (loadedId.current === trackId) return;
     if (passesOver(trackId)) return;
     loadedId.current = trackId;
+    loading.current = true;
     retried.current = null;
     wantsPaused.current = cued.current === trackId;
     cued.current = null;
@@ -138,14 +145,16 @@ export function useTrackLoader(options: LoaderOptions) {
       const paused = wantsPaused.current;
       queued.current = null;
       await load(lease, paused, resumeAt.current?.ms);
+      if (!cancelled) loading.current = false;
       setInMpv(trackId);
       setStreaming(lease);
       if (!paused) await engine.play();
     })().catch((error: unknown) => {
       // Resolution happens before mpv is involved, so its failures have no
       // event stream to arrive on. Put them where the player's errors go.
-      if (!cancelled) fail(trackId, error);
-      else logPlaybackFailure(error);
+      if (cancelled) return logPlaybackFailure(error);
+      loading.current = false;
+      fail(trackId, error);
     });
 
     return () => {
@@ -238,7 +247,7 @@ export function useTrackLoader(options: LoaderOptions) {
   useEffect(
     () =>
       engine.subscribe((event) => {
-        if (event.type !== "ended") return;
+        if (event.type !== "ended" || loading.current) return;
         // The same song can come next: repeat-one, a queue of one on repeat, or
         // a song queued twice in a row. The load effect only runs for a new id
         // or attempt.
@@ -259,7 +268,7 @@ export function useTrackLoader(options: LoaderOptions) {
         if (event.type !== "advanced") return;
         // The user picked another song while mpv was finishing this one. Its
         // load replaces what mpv started, so the queue stays on it.
-        if (inMpv.current !== currentId()) return;
+        if (loading.current || inMpv.current !== currentId()) return;
         setInMpv(event.trackId);
         loadedId.current = event.trackId;
         setStreaming(

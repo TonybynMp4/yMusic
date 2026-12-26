@@ -195,6 +195,20 @@ describe("loading songs", () => {
     expect(loads()).toEqual([id(1), id(1), id(1)]);
   });
 
+  it("reports a new play when the song playing is picked again", async () => {
+    const { player } = render({ pauseWatchHistory: false });
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await playing();
+    expect(youtube.played).toHaveBeenCalledTimes(1);
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await playing();
+    expect(youtube.played).toHaveBeenCalledTimes(2);
+    await run(() => player().pause());
+    await emit({ type: "status", status: "paused" });
+    await playing();
+    expect(youtube.played).toHaveBeenCalledTimes(2);
+  });
+
   it("drops a stream that resolves after the user moved on", async () => {
     let answer: (value: StreamLease) => void = () => {};
     youtube.resolve.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
@@ -300,6 +314,38 @@ describe("the next song", () => {
     await run(() => player().dispatch({ type: "jumpTo", trackId: id(3) }));
     await emit({ type: "advanced", trackId: id(2) });
     expect(player().track?.id).toBe(id(3));
+  });
+
+  it.each(["advanced", "ended"] as const)(
+    "does not take over the current song picked again just before mpv %s",
+    async (type) => {
+      const { player } = render();
+      await run(() => player().playTrack(songs(1, 2), id(1)));
+      await playing();
+      queryClient.clear();
+      youtube.resolve.mockImplementation(
+        (videoId) => new Promise((resolve) => setTimeout(() => resolve(lease(videoId)), 1000)),
+      );
+      await run(() => player().dispatch({ type: "jumpTo", trackId: id(1) }));
+      await emit({ type, trackId: type === "advanced" ? id(2) : id(1) });
+      expect(player().track?.id).toBe(id(1));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(loads()).toEqual([id(1), id(1)]);
+      await emit({ type: "ended", trackId: id(1) });
+      expect(player().track?.id).toBe(id(2));
+    },
+  );
+
+  it("follows on again after a picked song fails to load", async () => {
+    const { player } = render();
+    await run(() => player().playTrack(songs(1, 2, 3), id(1)));
+    await playing();
+    youtube.resolve.mockRejectedValueOnce(new Error("no stream"));
+    await run(() => player().dispatch({ type: "jumpTo", trackId: id(3) }));
+    expect(player().failure?.trackId).toBe(id(3));
+    await run(() => player().dispatch({ type: "jumpTo", trackId: id(1) }));
+    await emit({ type: "ended", trackId: id(1) });
+    expect(player().track?.id).toBe(id(2));
   });
 
   it("loads when the current one ends", async () => {

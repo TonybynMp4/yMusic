@@ -16,6 +16,8 @@ function reportDelay(reports: number): number {
 /** One play of one YouTube song, from its first moment playing to its final report. */
 interface Play {
   trackId: TrackId;
+  /** The {@link useWatchHistory} `picks` it started under. */
+  picks: number;
   /** Null until it first plays, and when YouTube gave nothing to report to. */
   handle: Promise<string | null> | null;
   listened: Listened;
@@ -36,7 +38,9 @@ function logFailure(error: unknown): void {
  *
  * A play is keyed by the queue's track id, never by what the stream turns out
  * to be, so a YouTube song played from a local copy still counts as that
- * YouTube song. The local listening history (`useListenLog`) is separate.
+ * YouTube song. `picks` goes up whenever a song is picked, so picking the one
+ * playing again is a new play. The local listening history (`useListenLog`) is
+ * separate.
  */
 export function useWatchHistory(
   trackId: TrackId | null,
@@ -44,6 +48,7 @@ export function useWatchHistory(
   position: PositionStore,
   paused: boolean,
   playlistOf: (id: TrackId) => string | null,
+  picks = 0,
 ): void {
   const play = useRef<Play | null>(null);
   const playing = useRef(false);
@@ -77,10 +82,12 @@ export function useWatchHistory(
     play.current = null;
   }, [report]);
 
-  // A different track ends the old play. The next one starts once it plays,
-  // not when it is queued up or still loading.
+  // A different track, or the same one picked again, ends the old play. The
+  // next one starts once it plays, not when it is queued up or still loading.
   useEffect(() => {
-    if (play.current && play.current.trackId !== trackId) finish();
+    if (play.current && (play.current.trackId !== trackId || play.current.picks !== picks)) {
+      finish();
+    }
     playing.current = status === "playing";
     if (status === "ended") {
       finish();
@@ -91,6 +98,7 @@ export function useWatchHistory(
     if (status === "playing" && play.current === null && !paused) {
       play.current = {
         trackId,
+        picks,
         handle: youtube.played(videoId, playlistOf(trackId)).catch((error: unknown) => {
           logFailure(error);
           return null;
@@ -107,7 +115,7 @@ export function useWatchHistory(
       current.listened.pause();
       report(current, false);
     }
-  }, [trackId, status, paused, report, finish, playlistOf]);
+  }, [trackId, status, paused, report, finish, playlistOf, picks]);
 
   useEffect(
     () =>

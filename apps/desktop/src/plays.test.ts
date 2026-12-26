@@ -56,6 +56,7 @@ describe("useListenLog", () => {
     durationMs?: number | null;
     /** The song mpv has. The queue's track when left out. */
     heardId?: TrackId | null;
+    picks?: number;
   }
 
   function render(enabled = true) {
@@ -65,8 +66,8 @@ describe("useListenLog", () => {
       status: "loading",
     };
     const view = renderHook(
-      ({ track, status, durationMs = null, heardId = track?.id ?? null }: Props) =>
-        useListenLog(track, heardId, status, durationMs, position, enabled),
+      ({ track, status, durationMs = null, heardId = track?.id ?? null, picks }: Props) =>
+        useListenLog(track, heardId, status, durationMs, position, enabled, picks),
       { initialProps },
     );
     return { position, ...view };
@@ -151,6 +152,29 @@ describe("useListenLog", () => {
     expect(next.id).toBe("yt:b");
     expect(next.durationMs).toBe(180_000);
     expect(heard).toBe(9000);
+  });
+
+  it("starts a new play when the song you hear is picked again", () => {
+    vi.useFakeTimers();
+    const { position, rerender } = render();
+    const a = song("yt:a");
+    rerender({ track: a, status: "playing", picks: 1 });
+    playTo(position, 20_000);
+    vi.advanceTimersByTime(5000);
+
+    // Picking another song leaves the play going while mpv still plays this one.
+    const b = song("yt:b");
+    rerender({ track: b, heardId: a.id, status: "playing", picks: 2 });
+    expect(historyRecord).not.toHaveBeenCalled();
+
+    rerender({ track: a, status: "playing", picks: 3 });
+    expect(historyRecord.mock.calls.map(([, , heard]) => heard)).toEqual([19_000]);
+    position.set(0);
+    playTo(position, 10_000);
+    rerender({ track: null, status: "ended", picks: 3 });
+    const starts = new Set(historyRecord.mock.calls.map(([, startedAt]) => startedAt));
+    expect(starts.size).toBe(2);
+    expect(historyRecord.mock.lastCall![2]).toBe(10_000);
   });
 
   it("records nothing while turned off", () => {

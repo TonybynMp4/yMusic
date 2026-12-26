@@ -70,6 +70,8 @@ export function usePlayer(
    * being disliked: a song you chose yourself plays.
    */
   const cameUp = useRef(false);
+  /** Counts songs picked, so one picked again while it plays starts a new play in the histories. */
+  const [picks, setPicks] = useState(0);
   const ratings = useRatings(account);
   /** Tracks skipped in a row, so a queue of only disliked songs stops after one pass. */
   const skipped = useRef(0);
@@ -189,6 +191,7 @@ export function usePlayer(
     (action: QueueAction) => {
       if (action.type === "setQueue" || action.type === "jumpTo") {
         cameUp.current = false;
+        setPicks((n) => n + 1);
         startOver();
       }
       dispatch(action);
@@ -207,7 +210,7 @@ export function usePlayer(
     cue: cueSource,
     restore: restoreSource,
   } = useQueueSource(queue, dispatchPicks, shuffled, settings.shuffleWith);
-  useWatchHistory(trackId, state.status, position, settings.pauseWatchHistory, playlistOf);
+  useWatchHistory(trackId, state.status, position, settings.pauseWatchHistory, playlistOf, picks);
 
   useListenLog(
     track,
@@ -216,6 +219,7 @@ export function usePlayer(
     state.durationMs,
     position,
     settings.keepListeningHistory,
+    picks,
   );
   const [shared, setShared] = useShareQueue(
     trackId,

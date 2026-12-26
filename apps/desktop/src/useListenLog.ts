@@ -11,6 +11,8 @@ const SAVE_EVERY_MS = 10_000;
 /** One play of one song, from its first moment playing to when it ends. */
 interface Play {
   track: Track;
+  /** The {@link useListenLog} `picks` it started under. */
+  picks: number;
   /** From the player, for a song YouTube listed without its length. */
   durationMs: number | null;
   startedAt: number;
@@ -42,7 +44,8 @@ async function save(play: Play): Promise<void> {
  * with no warning. Only the time actually heard is sent, and Rust decides
  * whether that is enough to count as a listen. Search results come without a
  * length, which that depends on, so `durationMs` is the one the player found.
- * While `enabled` is off no new play starts.
+ * While `enabled` is off no new play starts. `picks` goes up whenever a song is
+ * picked: picking the one you hear again ends its play and starts another.
  *
  * A play follows `heardId`, the song mpv has, not the queue's `track`. Picking
  * another song moves the queue at once, but mpv plays on, with the old song's
@@ -56,6 +59,7 @@ export function useListenLog(
   durationMs: number | null,
   position: PositionStore,
   enabled: boolean,
+  picks = 0,
 ): void {
   const play = useRef<Play | null>(null);
   const playing = useRef(false);
@@ -69,7 +73,11 @@ export function useListenLog(
   }, []);
 
   useEffect(() => {
-    if (play.current && play.current.track.id !== heardId) finish();
+    if (play.current) {
+      // Another song picked does not end the play yet: mpv still plays the old one.
+      const pickedAgain = play.current.picks !== picks && track?.id === heardId;
+      if (play.current.track.id !== heardId || pickedAgain) finish();
+    }
     playing.current = status === "playing";
     if (status === "ended") {
       finish();
@@ -93,6 +101,7 @@ export function useListenLog(
       const now = Date.now();
       play.current = {
         track,
+        picks,
         durationMs,
         startedAt: now,
         listened: new Listened(),
@@ -100,7 +109,7 @@ export function useListenLog(
         nextSaveAt: now + SAVE_EVERY_MS,
       };
     }
-  }, [track, heardId, status, durationMs, enabled, finish]);
+  }, [track, heardId, status, durationMs, enabled, picks, finish]);
 
   useEffect(
     () =>

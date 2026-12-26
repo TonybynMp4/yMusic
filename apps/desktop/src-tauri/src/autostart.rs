@@ -83,11 +83,12 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// Whether an entry's binary no longer exists. Only an absolute path can
-/// tell: a bare name such as `ymusic` is found through `PATH` at login, and
-/// checking it against the working directory would read it as missing.
+/// Whether an entry's binary no longer exists. One that can't be checked, such
+/// as on a share not answering, is not gone. Only an absolute path can tell: a
+/// bare name such as `ymusic` is found through `PATH` at login, and checking it
+/// against the working directory would read it as missing.
 fn is_gone(path: &Path) -> bool {
-    path.is_absolute() && !path.exists()
+    path.is_absolute() && matches!(path.try_exists(), Ok(false))
 }
 
 /// The path that starts this app. An AppImage runs from a mount that changes

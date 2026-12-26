@@ -2,6 +2,11 @@
 //! a mock runtime, so an argument name or payload shape that only the webview
 //! would exercise cannot drift unnoticed.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the bans are about what users run"
+)]
+
 use tauri::{
     ipc::{CallbackFn, InvokeBody},
     test::{get_ipc_response, mock_builder, INVOKE_KEY},

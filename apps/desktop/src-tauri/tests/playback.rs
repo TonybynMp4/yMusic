@@ -2,6 +2,11 @@
 //! filesystem and over HTTPS, and asserts the event stream the queue is
 //! written against. `ao=null` keeps it runnable without a sound card.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "the bans are about what users run"
+)]
+
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},

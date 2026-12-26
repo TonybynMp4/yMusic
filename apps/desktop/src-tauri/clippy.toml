@@ -1,0 +1,18 @@
+# Calls that have caused bugs here, or nearly did. Where one is right, say so
+# with `#[expect(clippy::disallowed_methods, reason = "...")]`.
+
+[[disallowed-methods]]
+path = "std::path::Path::exists"
+reason = "it answers false for a path it could not check, such as on a network share not answering; `try_exists` gives the error"
+
+[[disallowed-methods]]
+path = "reqwest::ClientBuilder::timeout"
+reason = "it covers the whole body, so a slow download fails; use `connect_timeout` and `read_timeout`"
+
+[[disallowed-methods]]
+path = "reqwest::RequestBuilder::timeout"
+reason = "it covers the whole body, so a slow download fails; use the client's `connect_timeout` and `read_timeout`"
+
+[[disallowed-methods]]
+path = "std::env::temp_dir"
+reason = "a name another program can guess, left behind after a crash; use the `tempfile` crate"

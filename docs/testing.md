@@ -7,6 +7,22 @@
   - Plain `cargo test` fails on a mismatch and, locally, also leaves the `.snap.new` to review. CI sets `INSTA_UPDATE=no`, so it only compares and fails on a missing or different snapshot without writing anything.
 - Network tests are opt-in: `YMUSIC_NETWORK_TESTS=1 pnpm --filter @ymusic/youtube test`. They cover search, browse, radio, stream resolution, the requests mpv really makes, and the PO-token path (the frame's `frame.js` in jsdom, asserting 206 with a token and 403 without). When the player endpoint answers with its bot check, the stream tests skip instead of failing. YouTube asks that of many datacenter addresses, GitHub's runners among them, so the nightly run covers search, browse and radio, and stream resolution needs a run from a home connection.
 
+## Code that deletes user data
+
+A library scan removes songs whose files are gone, saving a session replaces the last one, and trimming a cache removes files. A failure these mistake for "nothing there" loses something the user can't get back, so code like this has a test for each of these that can happen to it:
+
+- A folder or file that exists but can't be read (`chmod 000`). Root reads it anyway, and CI runs as root, so the test must pass there too, and only a local run proves it.
+- A drive or folder that is missing for now, such as a USB disk that is unplugged.
+- A file name that is not valid UTF-8, or has characters that mean something in a URL or a SQL pattern (`#`, `%`, `_`).
+- A write that fails halfway: the old file is still there and still opens.
+- An empty or damaged file where a saved one should be.
+
+Each test checks that what was there before is still there, not only that an error came back.
+
+## Banned calls
+
+`apps/desktop/src-tauri/clippy.toml` lists the standard library and reqwest calls Clippy refuses, each with what to use instead. Where one is right, `#[expect(clippy::disallowed_methods, reason = "...")]` on the function says why, and Clippy reports it once the call is gone. Tests are exempt. When a bug comes from a call that is easy to get wrong, add it to the list in the fix.
+
 ## Dead code checks
 
 - `pnpm knip` runs [knip](https://knip.dev) across the workspace and fails on unused files, exports and dependencies, and on imports a package doesn't declare. Its settings are in `knip.jsonc`. The Vite and Vitest plugins supply most entry points (`index.html`, test files), each package's `exports` adds the rest, and the config lists the workers and `scripts/*.mjs`. When a finding is a false positive, add it to an ignore list in `knip.jsonc` with a comment saying why. Exports in `components/ui` are ignored on purpose: shadcn components keep their full upstream API.

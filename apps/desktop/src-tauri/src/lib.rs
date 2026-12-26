@@ -1,3 +1,11 @@
+#![cfg_attr(
+    test,
+    allow(
+        clippy::disallowed_methods,
+        reason = "the bans are about what users run"
+    )
+)]
+
 pub mod account;
 mod autostart;
 pub mod botguard;
@@ -334,6 +342,10 @@ fn open_library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Library {
     Library::open_in_memory(art_dir).expect("an in-memory library cannot fail to open")
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only without a cache directory, and losing it costs a download"
+)]
 fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> std::path::PathBuf {
     app.path()
         .app_cache_dir()
@@ -372,6 +384,10 @@ fn open_volume<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> VolumeStore {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "only without a data directory, and the file is encrypted"
+)]
 fn open_account<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Account {
     let dir = app.path().app_data_dir().unwrap_or_else(|err| {
         tracing::error!(error = %err, "no app data directory, the session will not persist");

@@ -272,7 +272,10 @@ pub async fn library_open_folder(library: State<'_, Library>, path: String) -> R
 #[specta::specta]
 pub async fn library_reveal(library: State<'_, Library>, id: String) -> Result<(), String> {
     let track = library.track(&id).map_err(|e| e.to_string())?;
-    if !std::path::Path::new(&track.path).exists() {
+    let exists = std::path::Path::new(&track.path)
+        .try_exists()
+        .map_err(|e| format!("Could not look for the file: {e}"))?;
+    if !exists {
         return Err("The file is no longer there".into());
     }
     tauri_plugin_opener::reveal_item_in_dir(&track.path).map_err(|e| e.to_string())

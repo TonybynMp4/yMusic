@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StreamLease, TrackId } from "@ymusic/core";
 
-import { degradedReason } from "./engine.ts";
+import { degradedReason } from "./stream-resolver.ts";
 
 const lease: StreamLease = {
   trackId: "yt:SM4tQcUt_mQ" as TrackId,

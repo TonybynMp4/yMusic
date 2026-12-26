@@ -8,6 +8,7 @@ export * from "./po-token.ts";
 export * from "./search.ts";
 export * from "./search-history.ts";
 export * from "./stream.ts";
+export * from "./stream-resolver.ts";
 export * from "./thumbnails.ts";
 export * from "./radio.ts";
 export * from "./rating.ts";

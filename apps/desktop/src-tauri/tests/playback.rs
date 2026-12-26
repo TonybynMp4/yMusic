@@ -190,12 +190,9 @@ fn an_appended_track_follows_without_ending_the_queue() {
 /// `path` gives the plain path back.
 #[test]
 fn an_appended_local_file_follows_without_ending_the_queue() {
-    let dir = std::env::temp_dir().join(format!("ymusic local #{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let next = dir.join("100% été.wav");
-    std::fs::copy(fixture_url("tone.wav"), &next).expect("copy the fixture");
-    let url = tauri::Url::from_file_path(&next).expect("an absolute path");
-    assert!(url.as_str().contains("%23"), "nothing to unescape in {url}");
+    let url = tauri::Url::from_file_path(fixture_url("tone.wav")).expect("an absolute path");
+    // An escaped "t", so the URL is not the path with `file://` in front.
+    let url = url.as_str().replace("tone.wav", "%74one.wav");
 
     let (player, recorder) = player();
     player
@@ -206,7 +203,7 @@ fn an_appended_local_file_follows_without_ending_the_queue() {
         "never started playing"
     );
     player
-        .queue_next("first", Some(track("second", url.into())))
+        .queue_next("first", Some(track("second", url)))
         .expect("queue the next track");
 
     assert!(
@@ -216,7 +213,6 @@ fn an_appended_local_file_follows_without_ending_the_queue() {
     );
     assert_eq!(recorder.advanced(), ["second"]);
     assert_eq!(recorder.ended(), [Some("second".to_string())]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

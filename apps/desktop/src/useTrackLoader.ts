@@ -49,7 +49,7 @@ export function useTrackLoader(options: LoaderOptions) {
   const advance = useEffectEvent(options.onAdvance);
   /** The current track, for events that arrive after it may have changed. */
   const currentId = useEffectEvent(() => trackId);
-  /** Bumped by Retry, so the load effect runs again for the same track. */
+  /** Bumped to run the load effect again for the same track: by Retry, and when a song ends. */
   const [attempt, setAttempt] = useState(0);
   /** A track to load without playing it, as a resumed queue waits in the player bar. */
   const cued = useRef<TrackId | null>(null);
@@ -152,7 +152,7 @@ export function useTrackLoader(options: LoaderOptions) {
       // oxlint-disable-next-line react/immutability -- a local of the effect, never read in render
       cancelled = true;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- attempt reloads the track on Retry
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- attempt loads the same track again
   }, [trackId, attempt, engine, load, leaseFor, setInMpv]);
 
   // Hand mpv the next track while this one plays, so it opens it ahead of
@@ -239,8 +239,11 @@ export function useTrackLoader(options: LoaderOptions) {
     () =>
       engine.subscribe((event) => {
         if (event.type !== "ended") return;
-        // Repeat-one returns the same id, so the load effect would skip it.
+        // The same song can come next: repeat-one, a queue of one on repeat, or
+        // a song queued twice in a row. The load effect only runs for a new id
+        // or attempt.
         loadedId.current = null;
+        setAttempt((n) => n + 1);
         advance();
       }),
     [engine],

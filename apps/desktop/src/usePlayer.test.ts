@@ -289,15 +289,42 @@ describe("the next song", () => {
     expect(player().track?.id).toBe(id(3));
   });
 
-  it("loads when the current one ends, the same one again under repeat-one", async () => {
+  it("loads when the current one ends", async () => {
+    const { player } = render();
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await emit({ type: "ended", trackId: id(1) });
+    expect(loads()).toEqual([id(1), id(2)]);
+  });
+
+  it("is the same one again under repeat-one", async () => {
     const { player } = render();
     await run(() => player().playTrack(songs(1, 2), id(1)));
     await run(() => player().setRepeat("one"));
     await emit({ type: "ended", trackId: id(1) });
-    expect(loads()).toEqual([id(1)]);
+    await emit({ type: "ended", trackId: id(1) });
+    expect(loads()).toEqual([id(1), id(1), id(1)]);
+    expect(mpv.play).toHaveBeenCalledTimes(3);
     await run(() => player().setRepeat("off"));
     await emit({ type: "ended", trackId: id(1) });
-    expect(loads()).toEqual([id(1), id(2)]);
+    expect(loads()).toEqual([id(1), id(1), id(1), id(2)]);
+  });
+
+  it("is the same one again when repeat-all has only one song", async () => {
+    const { player } = render();
+    await run(() => player().playTrack(songs(1), id(1)));
+    await run(() => player().setRepeat("all"));
+    await emit({ type: "ended", trackId: id(1) });
+    expect(loads()).toEqual([id(1), id(1)]);
+  });
+
+  it("is loaded once when the queue holds the same song twice in a row", async () => {
+    const { player } = render();
+    await run(() => player().dispatch({ type: "setQueue", tracks: songs(1, 1), startIndex: 0 }));
+    await emit({ type: "ended", trackId: id(1) });
+    expect(loads()).toEqual([id(1), id(1)]);
+    await emit({ type: "ended", trackId: id(1) });
+    expect(loads()).toEqual([id(1), id(1)]);
+    expect(player().track).toBeNull();
   });
 });
 

@@ -83,7 +83,7 @@ import {
   type Page,
   type Route,
 } from "./useBrowse.ts";
-import type { PlayFrom } from "./usePlayer.ts";
+import type { PlayFrom } from "./useQueueSource.ts";
 import { InteractionsContext, useInteractions, type Context } from "./interactionsContext.ts";
 import { DeletePlaylistDialog, EditPlaylistDialog, NewPlaylistDialog } from "./PlaylistDialogs.tsx";
 import type { RadioSeed } from "./radioSeeds.ts";

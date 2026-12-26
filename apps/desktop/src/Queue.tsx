@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { InteractionArea, InteractionButton, useDisliked } from "./Interactions.tsx";
 import { EditRadio, RadioChips } from "./RadioChips.tsx";
 import { Artwork } from "./TrackList.tsx";
-import type { RadioEdit } from "./usePlayer.ts";
+import type { RadioEdit } from "./useQueueSource.ts";
 import { positionOf, sourceOf, useRowDrag } from "./useRowDrag.ts";
 import { useStableHandler } from "./useStableHandler.ts";
 

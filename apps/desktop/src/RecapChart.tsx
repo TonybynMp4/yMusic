@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useMemo, useRef } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { IconChartArea, IconChartBar } from "@tabler/icons-react";
 import { historyChart } from "@ymusic/ipc";
@@ -53,15 +53,15 @@ const CONFIG = {
  * the page's period: over time or by hour of the day, as bars or an area,
  * with a y axis in minutes or hours and the exact figure on hover. It reads
  * its range through the same "recap" query key as the page, so the end of a
- * play refreshes it too.
+ * play refreshes it too. Memoized, as the app renders again with every step of
+ * the volume and Recharts lays every bar out again.
  */
-export function RecapChart(props: {
+export const RecapChart = memo(function RecapChart(props: {
   controls: ChartControls;
   onControls: (controls: ChartControls) => void;
   now: Date;
   /** When the history starts, which decides whether all time goes by month or by year. */
   firstListenAt: number | null;
-  className?: string | undefined;
 }) {
   const { controls, now, firstListenAt } = props;
   const set = (change: Partial<ChartControls>) => props.onControls({ ...controls, ...change });
@@ -89,7 +89,7 @@ export function RecapChart(props: {
   return (
     <section
       aria-label="Listening over time"
-      className={cn("flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4", props.className)}
+      className="col-span-12 flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented
@@ -135,7 +135,7 @@ export function RecapChart(props: {
       )}
     </section>
   );
-}
+});
 
 function tooltipValue(value: unknown): ReactNode {
   return <span className="font-medium tabular-nums">{formatMinutes(Number(value))}</span>;
@@ -254,17 +254,18 @@ function Segmented<T extends string>(props: {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const count = props.options.length;
     const current = props.options.findIndex((o) => o.value === props.value);
-    const next =
-      event.key === "ArrowRight" || event.key === "ArrowDown"
-        ? (current + 1) % count
-        : event.key === "ArrowLeft" || event.key === "ArrowUp"
-          ? (current - 1 + count) % count
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? count - 1
-              : null;
-    if (next === null) return;
+    const targets: Record<string, number> = {
+      ArrowRight: current + 1,
+      ArrowDown: current + 1,
+      ArrowLeft: current - 1,
+      ArrowUp: current - 1,
+      Home: 0,
+      End: count - 1,
+    };
+    const target = targets[event.key];
+    if (target === undefined) return;
+    // The arrows wrap around at either end.
+    const next = (target + count) % count;
     event.preventDefault();
     props.onChange(props.options[next]!.value);
     buttons.current[next]?.focus();

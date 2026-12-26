@@ -4,6 +4,7 @@ import type { BrowseCard, Thumbnail, Track } from "@ymusic/core";
 import type { LocalTrack } from "@ymusic/ipc";
 
 import { Art } from "@/components/Art";
+import { Empty } from "@/components/Empty";
 import { IconButton } from "@/components/IconButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -419,10 +420,6 @@ function Saved<T>(props: {
     );
   }
   return props.children(state.items, state.loadingMore);
-}
-
-function Empty({ text }: { text: string }) {
-  return <p className="px-3 py-24 text-center text-sm text-muted-foreground">{text}</p>;
 }
 
 function Loading({ layout }: { layout: Layout }) {

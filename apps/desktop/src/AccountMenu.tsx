@@ -94,14 +94,7 @@ export function AccountMenu({
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onRecap}>
-          <IconChartBar />
-          Your recap
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onSettings}>
-          <IconSettings />
-          Settings
-        </DropdownMenuItem>
+        <PageItems onRecap={onRecap} onSettings={onSettings} />
         <DropdownMenuItem onClick={state.signOut}>
           <IconLogout />
           Sign out
@@ -174,16 +167,25 @@ function SignInMenu({
           )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onRecap}>
-          <IconChartBar />
-          Your recap
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onSettings}>
-          <IconSettings />
-          Settings
-        </DropdownMenuItem>
+        <PageItems onRecap={onRecap} onSettings={onSettings} />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The app's own pages, in the menu signed in or not. */
+function PageItems(props: { onRecap: () => void; onSettings: () => void }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={props.onRecap}>
+        <IconChartBar />
+        Your recap
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={props.onSettings}>
+        <IconSettings />
+        Settings
+      </DropdownMenuItem>
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ import {
   type RecapChartRange,
   type RecapRange,
 } from "@ymusic/ipc";
-import { keepPreviousData } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 const DAY_MS = 86_400_000;
 
@@ -22,13 +22,19 @@ export const recapQueryDefaults = {
   refetchOnMount: "always",
 } as const;
 
-/** Whether the history is kept in its file. Settled when the app starts. */
-export const savedQuery = {
-  queryKey: ["history-saved"],
-  queryFn: historySaved,
-  enabled: isTauri,
-  staleTime: Infinity,
-};
+/**
+ * Whether the history is kept in its file, assumed so until Rust answers. It is
+ * settled when the app starts, so it is read once.
+ */
+export function useHistorySaved(): boolean {
+  const saved = useQuery({
+    queryKey: ["history-saved"],
+    queryFn: historySaved,
+    enabled: isTauri,
+    staleTime: Infinity,
+  });
+  return saved.data ?? true;
+}
 
 /** What Recap covers: the last few days, a calendar year, or everything. */
 export type Period =
@@ -204,22 +210,16 @@ export function chartBars(
   // drops labels that would overlap, and it must never drop the year. Februaries
   // stay blank for the same reason: in a narrow window "F" takes the year's room.
   const month = (year: number, index: number, sparse = false): Bar => {
-    const start = Date.UTC(year, index, 1) / DAY_MS;
-    const date = new Date(start * DAY_MS);
+    const date = new Date(Date.UTC(year, index, 1));
     const named = date.getUTCMonth();
+    let label = "";
+    if (named === 0) label = String(date.getUTCFullYear());
+    else if (sparse) label = named === 6 ? ABBR_MONTH.format(date) : "";
+    else if (named !== 1) label = SHORT_MONTH.format(date);
     return {
-      label:
-        named === 0
-          ? String(date.getUTCFullYear())
-          : sparse
-            ? named === 6
-              ? ABBR_MONTH.format(date)
-              : ""
-            : named === 1
-              ? ""
-              : SHORT_MONTH.format(date),
+      label,
       title: LONG_MONTH.format(date),
-      listenedMs: at(start),
+      listenedMs: at(date.getTime() / DAY_MS),
     };
   };
   const thisYear = now.getFullYear();
@@ -292,15 +292,15 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
- * An axis for values up to `most`, with about `count` round steps: 1, 2 or 5
+ * An axis for values up to `most`, with about four round steps: 1, 2 or 5
  * times a power of ten, in minutes or in hours. The top is the first step at
  * or above `most`, so the tallest bar nearly fills the chart.
  */
-export function axisFor(most: number, count = 4): Axis {
+export function axisFor(most: number): Axis {
   const hours = most > 10 * HOUR_MS;
   const unit = hours ? HOUR_MS : MINUTE_MS;
   const span = Math.max(most / unit, 1);
-  const rough = span / count;
+  const rough = span / 4;
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = ([1, 2, 5, 10].find((m) => m * power >= rough) ?? 10) * power;
   const steps = Math.max(1, Math.ceil(span / step - 1e-9));

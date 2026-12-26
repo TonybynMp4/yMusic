@@ -298,10 +298,10 @@ fn the_range_and_time_zone_are_respected() {
 fn the_history_survives_a_restart_and_clears() {
     // Cargo's own scratch directory, fixed at compile time, rather than `TMPDIR`:
     // CodeQL reports a path read from the environment as user input.
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("ymusic-history-{}", std::process::id()));
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    // Not there yet: opening the history makes it.
+    let dir = tmp.path().join("data");
     let path = dir.join("userdata.sqlite3");
-    let _ = std::fs::remove_dir_all(&dir);
     {
         let history = History::open(&path).unwrap();
         let song = song("yt:1", "Private title", ("Band", None), None);
@@ -316,8 +316,6 @@ fn the_history_survives_a_restart_and_clears() {
         assert!(!bytes.windows(13).any(|window| window == b"Private title"));
     }
     assert_eq!(history.recap(&all_time()).unwrap().listens, 0);
-    drop(history);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

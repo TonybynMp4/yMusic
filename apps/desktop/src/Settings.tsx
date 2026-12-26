@@ -41,7 +41,7 @@ import { Art } from "@/components/Art";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ScanSummary } from "./Sidebar.tsx";
-import { savedQuery } from "./recap.ts";
+import { useHistorySaved } from "./recap.ts";
 import type { AccountState } from "./useAccount.ts";
 import { searchHistoryIn } from "./useSearchHistory.ts";
 import type { LocalLibrary } from "./useLocalLibrary.ts";
@@ -463,7 +463,7 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
  * and the second, within a few seconds, clears.
  */
 function ClearListeningHistoryRow() {
-  const saved = useQuery(savedQuery).data ?? true;
+  const saved = useHistorySaved();
   const [armed, setArmed] = useState(false);
   const clear = useMutation({
     mutationFn: historyClear,

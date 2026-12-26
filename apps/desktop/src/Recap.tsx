@@ -4,6 +4,7 @@ import { IconChevronRight, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@
 import { historyRecap, type Recap } from "@ymusic/ipc";
 
 import { Chip } from "@/components/Chip";
+import { Empty } from "@/components/Empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ import {
   periods,
   rangeOf,
   recapQueryDefaults,
-  savedQuery,
+  useHistorySaved,
 } from "./recap.ts";
 import { type ChartControls, DEFAULT_CHART, RecapChart } from "./RecapChart.tsx";
 import {
@@ -55,7 +56,7 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
     queryKey: ["recap", periodKey(period)],
     queryFn: async () => ({ period, summary: await historyRecap(rangeOf(period, now, TOP)) }),
   });
-  const saved = useQuery(savedQuery).data ?? true;
+  const saved = useHistorySaved();
   const data = recap.data?.summary;
   // The period `data` is for, which lags the chip picked while the next loads.
   const shown = recap.data?.period ?? period;
@@ -69,7 +70,6 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
       onControls={setChart}
       now={now}
       firstListenAt={data?.firstListenAt ?? null}
-      className="col-span-12"
     />
   );
 
@@ -239,7 +239,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
           )}
         </button>
       )}
-      <Totals recap={recap} className="col-span-12" />
+      <Totals recap={recap} />
     </>
   );
 }
@@ -303,8 +303,4 @@ function ListsSkeleton() {
       <Skeleton className="col-span-12 h-96 rounded-xl bg-card" />
     </>
   );
-}
-
-function Empty({ text }: { text: string }) {
-  return <p className="px-3 py-24 text-center text-sm text-muted-foreground">{text}</p>;
 }

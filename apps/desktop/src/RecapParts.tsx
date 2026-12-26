@@ -39,10 +39,10 @@ function Stat(props: { label: string; value: string }) {
 }
 
 /** Minutes, plays, songs and artists, as a list of tiles. */
-export function Totals(props: { recap: Recap; className?: string | undefined }) {
+export function Totals(props: { recap: Recap }) {
   const { recap } = props;
   return (
-    <dl className={cn("grid grid-cols-2 gap-3 @xl:grid-cols-4", props.className)}>
+    <dl className="col-span-12 grid grid-cols-2 gap-3 @xl:grid-cols-4">
       <Stat label="Listened" value={formatMinutes(recap.listenedMs)} />
       <Stat label="Plays" value={recap.listens.toLocaleString()} />
       <Stat label="Songs" value={recap.songs.toLocaleString()} />
@@ -133,17 +133,6 @@ export function SongRows(props: { recap: Recap; actions: BrowseActions }) {
   );
 }
 
-function Cards(props: { children: ReactNode }) {
-  return (
-    <ul
-      // Five across fits a top ten in two full rows; two across below that.
-      className="grid grid-cols-2 gap-4 @xl:grid-cols-5"
-    >
-      {props.children}
-    </ul>
-  );
-}
-
 function Card(props: {
   title: string;
   subtitle: string;
@@ -172,10 +161,6 @@ function Card(props: {
       )}
     </li>
   );
-}
-
-function artistKey(artist: RecapArtist): string {
-  return artist.channelId ?? artist.name;
 }
 
 export function openArtist(artist: RecapArtist, onOpen: BrowseActions["onOpen"]) {
@@ -208,7 +193,7 @@ export function ArtistRows(props: {
       {props.artists.map((artist, index) => {
         const open = openArtist(artist, props.onOpen);
         return (
-          <li key={artistKey(artist)}>
+          <li key={artist.channelId ?? artist.name}>
             <button
               type="button"
               disabled={open === null}
@@ -238,7 +223,8 @@ export function AlbumCards(props: {
   onOpen: BrowseActions["onOpen"];
 }) {
   return (
-    <Cards>
+    // Five across fits a top ten in two full rows; two across below that.
+    <ul className="grid grid-cols-2 gap-4 @xl:grid-cols-5">
       {props.albums.map((album) => {
         const albumId = album.albumId;
         return (
@@ -258,7 +244,7 @@ export function AlbumCards(props: {
           />
         );
       })}
-    </Cards>
+    </ul>
   );
 }
 

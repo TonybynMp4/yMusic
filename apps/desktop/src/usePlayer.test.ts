@@ -182,6 +182,19 @@ describe("loading songs", () => {
     expect(player().loadedTrack()).toBe(id(1));
   });
 
+  it("starts the song over when it is picked while already current", async () => {
+    const { player } = render();
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await run(() => player().pause());
+    mpv.play.mockClear();
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    expect(loads()).toEqual([id(1), id(1)]);
+    expect(mpv.load.mock.calls[1]?.[1]).toBe(false);
+    expect(mpv.play).toHaveBeenCalledTimes(1);
+    await run(() => player().dispatch({ type: "jumpTo", trackId: id(1) }));
+    expect(loads()).toEqual([id(1), id(1), id(1)]);
+  });
+
   it("drops a stream that resolves after the user moved on", async () => {
     let answer: (value: StreamLease) => void = () => {};
     youtube.resolve.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
@@ -660,6 +673,26 @@ describe("resuming", () => {
     await playing();
     await run(() => player().retry());
     expect(mpv.load.mock.calls[2]?.[2]).toBeUndefined();
+  });
+
+  it("starts a restored song from the top when it is picked", async () => {
+    const saved = {
+      items: songs(1, 2),
+      order: [0, 1],
+      cursor: 0,
+      repeat: "off",
+      shuffle: false,
+      source: null,
+      from: null,
+      shared: null,
+    } as unknown as SavedQueue;
+    const { player } = render();
+    await run(() => player().restore(saved, { trackId: id(1), positionMs: 90_000 }));
+    expect(mpv.load.mock.calls[0]?.slice(1, 3)).toEqual([true, 90_000]);
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    expect(mpv.load).toHaveBeenCalledTimes(2);
+    expect(mpv.load.mock.calls[1]?.slice(1, 3)).toEqual([false, undefined]);
+    expect(mpv.play).toHaveBeenCalledTimes(1);
   });
 
   it("starts another device's queue from the top, even on a song restored part way in", async () => {

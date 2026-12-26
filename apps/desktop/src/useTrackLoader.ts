@@ -49,7 +49,7 @@ export function useTrackLoader(options: LoaderOptions) {
   const advance = useEffectEvent(options.onAdvance);
   /** The current track, for events that arrive after it may have changed. */
   const currentId = useEffectEvent(() => trackId);
-  /** Bumped to run the load effect again for the same track: by Retry, and when a song ends or mpv goes on. */
+  /** Bumped to run the load effect again for the same track: by Retry, and when a song is picked, a song ends or mpv goes on. */
   const [attempt, setAttempt] = useState(0);
   /** A track to load without playing it, as a resumed queue waits in the player bar. */
   const cued = useRef<TrackId | null>(null);
@@ -279,6 +279,14 @@ export function useTrackLoader(options: LoaderOptions) {
     resumeAt.current = startMs === null ? null : { trackId: id, ms: startMs };
   }, []);
 
+  /** Loads the picked song from the top and plays it, even one that is already current. */
+  const startOver = useCallback(() => {
+    loadedId.current = null;
+    cued.current = null;
+    resumeAt.current = null;
+    setAttempt((n) => n + 1);
+  }, []);
+
   const play = useCallback(() => {
     wantsPaused.current = false;
     void engine.play().catch(logPlaybackFailure);
@@ -308,6 +316,7 @@ export function useTrackLoader(options: LoaderOptions) {
     heardId,
     loadedTrack,
     cue,
+    startOver,
     play,
     pause,
     retry,

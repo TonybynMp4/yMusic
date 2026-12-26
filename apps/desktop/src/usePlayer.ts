@@ -157,6 +157,7 @@ export function usePlayer(
     heardId,
     loadedTrack,
     cue: cueTrack,
+    startOver,
     play,
     pause,
     retry: reload,
@@ -183,11 +184,17 @@ export function usePlayer(
       ? { ...action, weight: playHistoryWeight(lastPlayed, Date.now(), heardId) }
       : action,
   );
-  /** Starting a queue or jumping within it is picking a song. */
-  const dispatchPicks = useCallback((action: QueueAction) => {
-    if (action.type === "setQueue" || action.type === "jumpTo") cameUp.current = false;
-    dispatch(action);
-  }, []);
+  /** Starting a queue or jumping within it is picking a song, which plays from the top. */
+  const dispatchPicks = useCallback(
+    (action: QueueAction) => {
+      if (action.type === "setQueue" || action.type === "jumpTo") {
+        cameUp.current = false;
+        startOver();
+      }
+      dispatch(action);
+    },
+    [startOver],
+  );
   const {
     filling,
     playingFrom,

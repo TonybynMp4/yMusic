@@ -814,10 +814,24 @@ function SubHeading({ children, className }: { children: React.ReactNode; classN
 }
 
 /** A shelf's title, with an action such as "Show all" at the other end. */
-export function ShelfHeader({ title, action }: { title: string; action?: React.ReactNode }) {
+export function ShelfHeader({
+  title,
+  strapline,
+  action,
+}: {
+  title: string;
+  /** A small line over the title, as some of Home's shelves have. */
+  strapline?: string | null;
+  action?: React.ReactNode;
+}) {
   return (
-    <div className="flex items-baseline justify-between px-3">
-      <h2 className="mb-2 text-xl font-semibold">{title}</h2>
+    <div className="flex items-baseline-last justify-between gap-4 px-3">
+      <div className="mb-2 min-w-0">
+        {strapline && (
+          <p className="truncate text-xs text-muted-foreground uppercase">{strapline}</p>
+        )}
+        <h2 className="text-xl font-semibold">{title}</h2>
+      </div>
       {action}
     </div>
   );

@@ -163,7 +163,8 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [ ] Import past plays from Google Takeout's YouTube history
 - [ ] Song and video switch
 - [ ] Window position restored after the tray and restarts (Wayland needs xdg-session-management, see PLAN.md)
-- [ ] Home and Explore pages
+- [x] Home page: YouTube Music's chips and shelves, and where the app opens
+- [ ] Explore page
 - [x] Saved albums and artists in the library
 - [x] "In your library" on artist pages, local files included
 - [ ] Local playlists

@@ -10,6 +10,7 @@ How the parts that are built work, and why they are built that way. Plans for wh
 - [Sign-in](sign-in.md): the cookie session, browser import and why OAuth is out.
 - [The IPC layer](ipc.md): the TypeScript bindings generated from the Rust commands, and where zod still parses.
 - [Settings](settings.md): the settings file, and how each setting reaches mpv, the engine or the window.
+- [Home](home.md): the chips and shelves of YouTube Music's Home, what is left out, and how long it is kept.
 - [Browse pages and long lists](browse.md): album, artist and playlist pages, loading long playlists, and virtualized track lists.
 - [Interactions](interactions.md): the menus on songs, albums, playlists and artists, editing your playlists, liking songs, and the snackbar.
 - [Tuned radios](radio.md): building a radio from artists and songs, its playlist id, the cover YouTube draws for it, and the tuning chips above a mix's queue.

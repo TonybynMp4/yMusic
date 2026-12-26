@@ -29,11 +29,14 @@ export type Route =
 
 /**
  * Anything the main area can show besides search: a YouTube Music page, local
- * files (`id` is a folder path, or empty for all of them), the library page,
- * an artist's discography or library songs, Recap, or the settings.
+ * files (`id` is a folder path, or empty for all of them), Home, what one of
+ * its shelves' More opens, the library page, an artist's discography or
+ * library songs, Recap, or the settings.
  */
 export type View =
   | Route
+  | { kind: "home"; id: "" }
+  | ShelfView
   | { kind: "local"; id: string }
   | { kind: "library"; id: "" }
   | DiscographyView
@@ -60,8 +63,17 @@ export interface DiscographyView {
   title: string;
 }
 
+/** What a Home shelf's More opens: `id` and `params` are YouTube's own. */
+export interface ShelfView {
+  kind: "shelf";
+  id: string;
+  params: string | null;
+  title: string;
+}
+
 export function viewKey(view: View): string {
-  if (view.kind === "discography") return `${view.kind}:${view.id}:${view.params ?? ""}`;
+  if (view.kind === "discography" || view.kind === "shelf")
+    return `${view.kind}:${view.id}:${view.params ?? ""}`;
   return `${view.kind}:${view.id}`;
 }
 
@@ -159,12 +171,24 @@ export function discographyOptions(view: DiscographyView) {
   });
 }
 
+/** What Home's shelves open, kept and capped like discographies. */
+capQueries(["shelf"], CACHE_LIMIT);
+
+export function shelfOptions(view: ShelfView) {
+  return queryOptions({
+    queryKey: ["shelf", view.id, view.params] as const,
+    queryFn: () => engine.shelfPage(view.id, view.params),
+    // Dropped by `capQueries`, not by time.
+    gcTime: Infinity,
+  });
+}
+
 /**
- * Forgets every page and discography nothing shows or follows, so the next
- * visit fetches it again.
+ * Forgets every page, discography and Home nothing shows or follows, so the
+ * next visit fetches it again.
  */
 export function clearBrowseCache(): void {
-  for (const queryKey of [["browse"], ["discography"]]) {
+  for (const queryKey of [["browse"], ["discography"], ["home"], ["shelf"]]) {
     queryClient.removeQueries({
       queryKey,
       predicate: (query) => query.getObserversCount() === 0,

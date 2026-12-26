@@ -5,6 +5,7 @@ import {
   IconFolder,
   IconFolderPlus,
   IconHeart,
+  IconHome,
   IconLibrary,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
@@ -29,6 +30,7 @@ import { viewKey, type View } from "./useBrowse.ts";
 import { folderName } from "./useLocalLibrary.ts";
 import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 
+const HOME: View = { kind: "home", id: "" };
 const LIBRARY: View = { kind: "library", id: "" };
 
 interface Props {
@@ -123,6 +125,14 @@ export function Sidebar(props: Props) {
             <IconLayoutSidebarLeftCollapse size={18} stroke={1.75} />
           )}
         </IconButton>
+        <Item
+          collapsed={collapsed}
+          active={props.current === viewKey(HOME)}
+          onClick={() => props.onNavigate(HOME)}
+          title="Home"
+          art={<IconHome size={18} stroke={1.75} />}
+          plain
+        />
         <Item
           collapsed={collapsed}
           active={props.current === null}
@@ -325,6 +335,8 @@ export function ScanSummary({ report }: { report: ScanReport }) {
 /** A folder opens in the file manager; "Local files" is every folder, so has no menu. */
 function subjectOf(view: View): Subject | null {
   if (
+    view.kind === "home" ||
+    view.kind === "shelf" ||
     view.kind === "settings" ||
     view.kind === "library" ||
     view.kind === "recap" ||

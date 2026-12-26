@@ -35,6 +35,7 @@ import {
 } from "./Browse.tsx";
 import { errorMessage } from "./errors.ts";
 import { FullPlayer } from "./FullPlayer.tsx";
+import { HomeView, ShelfPage } from "./Home.tsx";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
 import { LibraryView } from "./Library.tsx";
 import { LocalView } from "./Local.tsx";
@@ -51,6 +52,7 @@ import { useAccount } from "./useAccount.ts";
 import { forgetPage, viewKey, type View } from "./useBrowse.ts";
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
+import { refreshHome } from "./useHome.ts";
 import { reloadSupermix, useSupermix } from "./useSupermix.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 import { forgetSaved } from "./useSavedLibrary.ts";
@@ -68,6 +70,7 @@ import { useYouTubeSearch, type YouTubeSearchState } from "./useYouTubeSearch.ts
 // quarter of the app's script if it came along at startup.
 const RecapView = lazy(() => import("./Recap.tsx").then((m) => ({ default: m.RecapView })));
 
+const HOME: View = { kind: "home", id: "" };
 const SIDEBAR_KEY = "ymusic.sidebar-collapsed";
 /** How far back Back can go. */
 const HISTORY_LIMIT = 50;
@@ -79,9 +82,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
   const [query, setQuery] = useState("");
   // Where you have been, newest last; `null` is search. Every move pushes,
   // sidebar ones included, so Back always returns to the previous screen.
-  const [history, setHistory] = useState<(View | null)[]>([null]);
+  const [history, setHistory] = useState<(View | null)[]>([HOME]);
   const view = history.at(-1) ?? null;
   const depth = history.length - 1;
+  /** Home's chip, by title. Held here so Back returns to it. */
+  const [homeChip, setHomeChip] = useState<string | null>(null);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   /** Scroll offsets by history depth, so Back lands where you left. */
   const scrolls = useRef<number[]>([]);
@@ -167,7 +172,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
       offsets.push(scrolls.current[i] ?? 0);
     });
     scrolls.current = offsets;
-    setHistory(kept.length > 0 ? kept : [null]);
+    setHistory(kept.length > 0 ? kept : [HOME]);
     playlists.deleted(id);
     forgetSaved("playlists");
     forgetPage({ kind: "playlist", id });
@@ -326,6 +331,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               }}
               onNavigate={(next) => {
                 setNarrowExpanded(false);
+                // As on YouTube Music, Home goes back to the top of all of it.
+                if (next.kind === "home") {
+                  setHomeChip(null);
+                  if (view?.kind === "home") viewport?.scrollTo({ top: 0 });
+                }
                 go(next);
               }}
               playlists={playlists.playlists}
@@ -341,6 +351,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                 playlists.reload();
                 reloadSupermix();
                 forgetSaved();
+                refreshHome();
                 if (library.folders.length > 0) void library.rescan();
               }}
             />
@@ -450,6 +461,17 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                             keepingHistory={settings.settings.keepListeningHistory}
                           />
                         </Suspense>
+                      ) : view?.kind === "home" ? (
+                        <HomeView
+                          account={account.account?.name ?? null}
+                          // Until the session is restored, Home would load signed out.
+                          ready={!account.busy}
+                          chip={homeChip}
+                          onChip={setHomeChip}
+                          actions={browse}
+                        />
+                      ) : view?.kind === "shelf" ? (
+                        <ShelfPage view={view} actions={browse} />
                       ) : view?.kind === "library" ? (
                         <LibraryView
                           account={account.account?.name ?? null}

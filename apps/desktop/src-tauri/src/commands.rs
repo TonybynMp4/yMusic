@@ -168,7 +168,7 @@ pub fn media_set_volume(media: State<'_, MediaSession>, volume: f64) {
 
 // -- Local library -----------------------------------------------------------
 
-use crate::library::{CoverArt, Library, LocalLease, LocalTrack, ScanReport};
+use crate::library::{CoverArt, Library, LocalLease, LocalTrack, ResolveError, ScanReport};
 
 #[tauri::command]
 #[specta::specta]
@@ -246,8 +246,11 @@ pub fn library_search(
 /// resolver will, so the frontend can treat the two interchangeably.
 #[tauri::command]
 #[specta::specta]
-pub fn library_resolve(library: State<'_, Library>, id: String) -> Result<LocalLease, String> {
-    library.resolve(&id).map_err(|e| e.to_string())
+pub fn library_resolve(
+    library: State<'_, Library>,
+    id: String,
+) -> Result<LocalLease, ResolveError> {
+    library.resolve(&id).map_err(ResolveError::from)
 }
 
 /// Opens a library folder in the file manager. Only folders in the library,

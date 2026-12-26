@@ -1,4 +1,8 @@
 import type { TrackId } from "@ymusic/core";
+import { MissingTrackError } from "@ymusic/ipc";
+import { isGone, needsPremium } from "@ymusic/youtube/host";
+
+import { errorMessage } from "./errors.ts";
 
 /**
  * What kind of failure stopped a song, which decides its copy and whether
@@ -22,18 +26,18 @@ export interface PlaybackFailure {
 }
 
 /**
- * Reads a failure from its raw message. Rust's errors arrive as plain strings
- * and the engine's through Comlink, so the text is all there is to go on.
+ * Reads the kind of failure from what was thrown. A request that never left is
+ * known by its text only: Rust's network errors arrive as plain strings, and
+ * the engine wraps them on the way.
  */
-export function classifyFailure(message: string, online = true): FailureKind {
-  if (/is no longer on disk|no track in the library with id/.test(message)) return "missing";
-  // `NotPlayableError` puts YouTube's status first: `ERROR: <reason>`.
-  if (/^(NotPlayableError: )?ERROR(:|$)/.test(message)) return "unavailable";
-  if (/^(NotPlayableError: )?UNPLAYABLE: .*Music Premium/.test(message)) return "premium";
+export function classifyFailure(error: unknown, online = true): FailureKind {
+  if (error instanceof MissingTrackError) return "missing";
+  if (isGone(error)) return "unavailable";
+  if (needsPremium(error)) return "premium";
   if (
     !online ||
     /error sending request|failed to fetch|fetch failed|dns error|failed to lookup address|network is unreachable/i.test(
-      message,
+      errorMessage(error),
     )
   ) {
     return "offline";

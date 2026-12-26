@@ -20,6 +20,7 @@ import type {
   CoverArt,
   LocalLease,
   LocalTrack as LocalTrackRow,
+  ResolveError,
   ScanReport,
 } from "./bindings.ts";
 import { call, rustTrackId, type Same } from "./tauri.ts";
@@ -130,12 +131,32 @@ export async function librarySearch(query: string): Promise<LocalTrack[]> {
   return Promise.all((await call("librarySearch", query)).map(toTrack));
 }
 
+/** A local track whose file, or whose place in the library, is gone. */
+export class MissingTrackError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MissingTrackError";
+  }
+}
+
+/** What `library_resolve` rejects with, as an `Error`. */
+function toResolveError(thrown: unknown): unknown {
+  // Outside the app, or a call Tauri itself refused, which rejects with a string.
+  if (thrown instanceof Error || typeof thrown === "string") return thrown;
+  const { missing, message } = thrown as ResolveError;
+  return missing ? new MissingTrackError(message) : new Error(message);
+}
+
 /**
  * Resolves a local track to a lease. Same signature shape as the YouTube
  * resolver, so the player never branches on where a track came from.
  */
 export async function libraryResolve(id: TrackId): Promise<StreamLease> {
-  return toStreamLease(await call("libraryResolve", id));
+  try {
+    return toStreamLease(await call("libraryResolve", id));
+  } catch (error) {
+    throw toResolveError(error);
+  }
 }
 
 /** Rust's lease is core's `StreamLease` with the track id unbranded. */

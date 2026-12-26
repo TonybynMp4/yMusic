@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ymusic_lib::library::Library;
+use ymusic_lib::library::{Library, LibraryError, ResolveError};
 
 fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/library")
@@ -267,6 +267,10 @@ fn resolving_a_moved_file_reports_the_path_rather_than_failing_in_mpv() {
         .resolve(&track.id)
         .expect_err("a missing file is an error");
     assert!(err.to_string().contains("no longer on disk"), "got: {err}");
+    assert!(ResolveError::from(err).missing);
+
+    let unreachable = LibraryError::Io(std::io::Error::other("the share did not answer"));
+    assert!(!ResolveError::from(unreachable).missing);
 }
 
 #[test]

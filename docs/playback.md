@@ -80,15 +80,15 @@ A song that fails to play shows a snackbar (see [Interactions](interactions.md#s
 
 A failure reaches the snackbar once it stands. A 403 from mpv on a YouTube song gets its retry on the next player client first (see [Player clients](#player-clients)), and only a second failure shows.
 
-`playbackFailure.ts` reads the kind of failure from the raw message, since Rust's errors arrive as plain strings:
+`playbackFailure.ts` reads the kind of failure from what was thrown. `library_resolve` rejects with a `ResolveError` that says whether the track is `missing`, and the ipc package throws it as a `MissingTrackError`. YouTube's refusals are `NotPlayableError`s with the `status` YouTube gave. Comlink drops an error's own fields between the worker and the page, so `not-playable.ts` adds the status to what the worker sends. Two kinds still read the text of the message. The offline kind does because network errors arrive from Rust as plain strings. The premium kind does because YouTube gives its status, `UNPLAYABLE`, for other refusals too, so `needsPremium` also looks for "Music Premium" in the reason. If YouTube rewords it, those songs show as failed. The kinds are:
 
-| Kind        | From                                                              | Copy                                         | Action |
-| ----------- | ----------------------------------------------------------------- | -------------------------------------------- | ------ |
-| missing     | a local file gone from disk or from the library                   | Couldn't find the file for _title_           | Skip   |
-| unavailable | YouTube's `ERROR` status, the one answer the engine stops on      | _title_ isn't available on YouTube Music     | Skip   |
-| premium     | YouTube's `UNPLAYABLE` refusal of a Premium-only song             | _title_ needs YouTube Music Premium          | Skip   |
-| offline     | a request that never reached YouTube, or `navigator.onLine` false | Couldn't play _title_. Check your connection | Retry  |
-| failed      | anything else, such as a stream mpv refused on every client       | Couldn't play _title_                        | Retry  |
+| Kind        | From                                                                                                  | Copy                                         | Action |
+| ----------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------ |
+| missing     | a local file gone from disk or from the library                                                       | Couldn't find the file for _title_           | Skip   |
+| unavailable | YouTube's `ERROR` status, the one answer the engine stops on                                          | _title_ isn't available on YouTube Music     | Skip   |
+| premium     | YouTube's `UNPLAYABLE` refusal of a Premium-only song                                                 | _title_ needs YouTube Music Premium          | Skip   |
+| offline     | a request that never reached YouTube, or a YouTube song that failed while `navigator.onLine` is false | Couldn't play _title_. Check your connection | Retry  |
+| failed      | anything else, such as a stream mpv refused on every client                                           | Couldn't play _title_                        | Retry  |
 
 Retry can help with the last two, so the song stays and the queue waits. A lost connection should not run through the whole queue. Retry resolves the song afresh, with its own fallback retry, from the start of the song.
 

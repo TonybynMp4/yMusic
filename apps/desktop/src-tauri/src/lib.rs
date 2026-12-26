@@ -84,7 +84,10 @@ macro_rules! ymusic_specta {
                 cache_clear::<$r>,
             ])
             .constant("defaultSettings", $crate::settings::Settings::default())
-            // Commands reject with their error string, as a plain `invoke` does.
+            // Commands reject with their error as it is, as a plain `invoke`
+            // does: a string, except for `library_resolve`. The generated
+            // calls do not name its type, so it is exported here.
+            .typ::<$crate::library::ResolveError>()
             .error_handling(tauri_specta::ErrorHandlingMode::Throw)
             // The 64-bit integers that cross are milliseconds, byte counts and
             // itags, all far below 2^53, so `number` holds them exactly.

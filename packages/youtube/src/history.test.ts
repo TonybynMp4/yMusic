@@ -4,7 +4,6 @@ import {
   fetchSignatureTimestamp,
   newCpn,
   playbackPing,
-  playerIdFrom,
   signatureTimestampFrom,
   trackingFrom,
   watchtimePing,
@@ -139,7 +138,9 @@ describe("fetchSignatureTimestamp", () => {
         return new Response(body, { status });
       };
     await expect(fetchSignatureTimestamp(answer("", 503))).rejects.toThrow("503");
-    await expect(fetchSignatureTimestamp(answer("var x = 1;"))).rejects.toThrow("id");
+    await expect(fetchSignatureTimestamp(answer("var x = 1;"))).rejects.toThrow(
+      "names no player script",
+    );
     expect(asked).toEqual([
       "https://www.youtube.com/iframe_api",
       "https://www.youtube.com/iframe_api",
@@ -151,8 +152,7 @@ describe("fetchSignatureTimestamp", () => {
     expect(signatureTimestampFrom("var b={sts:1},a={signatureTimestamp:20732}")).toBe(20732);
   });
 
-  it("accepts the short sts spelling and rejects ids it cannot find", () => {
+  it("accepts the short sts spelling", () => {
     expect(signatureTimestampFrom("{sts: 19876}")).toBe(19876);
-    expect(playerIdFrom("no player here")).toBeNull();
   });
 });

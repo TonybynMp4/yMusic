@@ -2,6 +2,7 @@ import type { VideoId } from "@ymusic/core";
 import type { Innertube } from "youtubei.js";
 
 import type { FetchLike } from "./client.ts";
+import { currentPlayerId, playerScriptUrl } from "./player-script.ts";
 
 /**
  * Where YouTube Music's web player reports a song as it plays: once when it
@@ -65,22 +66,11 @@ export async function getPlaybackTracking(
  * whole script, which costs far more memory than one number is worth.
  */
 export async function fetchSignatureTimestamp(fetch: FetchLike): Promise<number> {
-  const api = await fetch("https://www.youtube.com/iframe_api");
-  if (!api.ok) throw new Error(`could not find the player script: ${api.status}`);
-  const id = playerIdFrom(await api.text());
-  if (id === null) throw new Error("could not find the player script's id");
-  const script = await fetch(
-    `https://www.youtube.com/s/player/${id}/player_es6.vflset/en_US/base.js`,
-  );
+  const script = await fetch(playerScriptUrl(await currentPlayerId(fetch)));
   if (!script.ok) throw new Error(`could not fetch the player script: ${script.status}`);
   const timestamp = signatureTimestampFrom(await script.text());
   if (timestamp === null) throw new Error("the player script has no signature timestamp");
   return timestamp;
-}
-
-/** The player script's id, from `iframe_api`, where its path is written `player\/<id>\/`. */
-export function playerIdFrom(iframeApi: string): string | null {
-  return /player\\\/([\w-]+)\\\//.exec(iframeApi)?.[1] ?? null;
 }
 
 export function signatureTimestampFrom(script: string): number | null {

@@ -41,7 +41,8 @@ pub enum StableVolume {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ShuffleWith {
-    /// The app's own: every song once, in a uniform random order.
+    /// The app's own: every song once, in a random order that fewer repeats
+    /// may weigh (see docs/playback.md).
     #[default]
     Ymusic,
     /// YouTube Music's server shuffle, for a list that is a YouTube playlist.

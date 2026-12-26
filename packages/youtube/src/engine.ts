@@ -58,7 +58,14 @@ import {
 import { inProcessPlayerScript } from "./player-extract.ts";
 import type { PlayerScriptSource } from "./player-script.ts";
 import type { BotGuardVm } from "./po-token.ts";
-import { getMix, getRadio, getSongYear } from "./radio.ts";
+import {
+  getMix,
+  getRadio,
+  getShuffle,
+  getShuffleMore,
+  getSongYear,
+  type ShufflePage,
+} from "./radio.ts";
 import { setRating, type Rating } from "./rating.ts";
 import { getServerQueue, setServerQueue, type ServerQueue } from "./resume.ts";
 import { retryable } from "./retryable.ts";
@@ -241,6 +248,15 @@ export class YouTubeEngine {
   /** The name and cover YouTube Music gives a tuned radio (`RDAT…`). */
   async radioCover(playlistId: string): Promise<RadioCover | null> {
     return getRadioCover(await this.#browseClient(), playlistId);
+  }
+
+  /** YouTube Music's own shuffle of `playlistId`; `more` pages through `shuffleMore`. */
+  async shuffle(playlistId: string): Promise<ShufflePage> {
+    return getShuffle(await this.#browseClient(), playlistId);
+  }
+
+  async shuffleMore(more: string): Promise<ShufflePage> {
+    return getShuffleMore(await this.#browseClient(), more);
   }
 
   // `setSaved` and `setSubscribed` still go through youtubei.js's own helpers,

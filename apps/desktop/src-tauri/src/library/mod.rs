@@ -30,6 +30,8 @@ pub enum LibraryError {
     MissingFile(String, PathBuf),
     #[error("`{0}` is not a directory")]
     NotADirectory(PathBuf),
+    #[error("could not check `{0}`: {1}")]
+    Unchecked(PathBuf, std::io::Error),
 }
 
 /// Why a track has no lease, as the webview gets it.
@@ -210,7 +212,9 @@ impl Library {
     }
 
     pub fn add_folder(&self, path: &Path) -> Result<()> {
-        if !path.is_dir() {
+        let metadata = std::fs::metadata(path)
+            .map_err(|error| LibraryError::Unchecked(path.to_path_buf(), error))?;
+        if !metadata.is_dir() {
             return Err(LibraryError::NotADirectory(path.to_path_buf()));
         }
         let canonical = path.canonicalize()?;
@@ -288,8 +292,10 @@ impl Library {
         let path = PathBuf::from(&track.path);
         // Any other error, such as a folder that can't be opened, may clear.
         // Windows reports a share it can't find as a missing file too.
-        if !path.try_exists()? {
-            return Err(LibraryError::MissingFile(id.to_string(), path));
+        match path.try_exists() {
+            Ok(true) => {}
+            Ok(false) => return Err(LibraryError::MissingFile(id.to_string(), path)),
+            Err(error) => return Err(LibraryError::Unchecked(path, error)),
         }
         Ok(LocalLease {
             track_id: track.id,

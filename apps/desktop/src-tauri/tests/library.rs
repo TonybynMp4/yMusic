@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ymusic_lib::library::{Library, LibraryError, ResolveError};
+use ymusic_lib::library::{Library, ResolveError};
 
 fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/library")
@@ -274,8 +274,18 @@ fn resolving_a_moved_file_reports_the_path_rather_than_failing_in_mpv() {
     assert!(err.to_string().contains("no longer on disk"), "got: {err}");
     assert!(ResolveError::from(err).missing);
 
-    let unreachable = LibraryError::Io(std::io::Error::other("the share did not answer"));
-    assert!(!ResolveError::from(unreachable).missing);
+    // A file where the folder was makes the check itself fail, as a share that
+    // doesn't answer does.
+    std::fs::remove_dir(&scratch).unwrap();
+    std::fs::write(&scratch, b"").unwrap();
+    let err = library
+        .resolve(&track.id)
+        .expect_err("a file that can't be checked is an error");
+    assert!(
+        err.to_string().contains(&*copied.to_string_lossy()),
+        "got: {err}"
+    );
+    assert!(!ResolveError::from(err).missing);
 }
 
 #[test]

@@ -370,12 +370,7 @@ pub(super) fn folder_cover(library: &Library, folder: &Path) -> Result<Option<Co
     if !out.try_exists()? {
         std::fs::write(&out, &data)?;
     }
-    let (width, height) = image_dimensions(&data).unwrap_or((0, 0));
-    Ok(Some(CoverArt {
-        path: out.to_string_lossy().to_string(),
-        width,
-        height,
-    }))
+    Ok(Some(cover_art(&out, &data)))
 }
 
 /// The copy in the art cache whose name starts with `prefix`, if there is one.
@@ -386,12 +381,18 @@ fn cached_cover(art_dir: &Path, prefix: &str) -> Result<Option<CoverArt>> {
     let Some(copy) = copy else {
         return Ok(None);
     };
-    let (width, height) = image_dimensions(&std::fs::read(copy.path())?).unwrap_or((0, 0));
-    Ok(Some(CoverArt {
-        path: copy.path().to_string_lossy().to_string(),
+    let path = copy.path();
+    Ok(Some(cover_art(&path, &std::fs::read(&path)?)))
+}
+
+/// The cover at `path`, whose bytes are `data`.
+fn cover_art(path: &Path, data: &[u8]) -> CoverArt {
+    let (width, height) = image_dimensions(data).unwrap_or((0, 0));
+    CoverArt {
+        path: path.to_string_lossy().to_string(),
         width,
         height,
-    }))
+    }
 }
 
 /// The best-named cover image directly in `dir`, if any, with its extension

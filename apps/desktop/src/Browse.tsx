@@ -31,11 +31,11 @@ import { formatTotal } from "./format.ts";
 import {
   InteractionArea,
   InteractionButton,
-  PRIVACY_LABELS,
   usePlaylistEditing,
   useReplaceSaved,
   type Subject,
 } from "./Interactions.tsx";
+import { PRIVACY_LABELS } from "./PlaylistDialogs.tsx";
 import { EditRadio } from "./RadioChips.tsx";
 import { TrackList } from "./TrackList.tsx";
 import { useArtistLibrary } from "./useArtistLibrary.ts";

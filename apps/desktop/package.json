@@ -14,11 +14,11 @@
     "bundle": "tauri build"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
+    "@base-ui/react": "^1.10.0",
     "@choochmeque/tauri-plugin-sharekit-api": "0.4.0-rc.9",
-    "@tabler/icons-react": "^3.59.0",
-    "@tanstack/react-query": "^5.108.8",
-    "@tanstack/react-virtual": "^3.15.3",
+    "@tabler/icons-react": "^3.61.0",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-virtual": "^3.15.4",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@ymusic/core": "workspace:*",
@@ -39,10 +39,10 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.4",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }

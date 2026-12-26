@@ -1,7 +1,9 @@
 import { YTNodes, type Innertube } from "youtubei.js";
 import { trackIdForVideo, type Track, type VideoId } from "@ymusic/core";
 
+import { playlistIdFromBrowseId } from "./browse.ts";
 import { callMusicParsed } from "./innertube.ts";
+import { isFeatured } from "./search.ts";
 import { toTrack, type RawSong } from "./parse.ts";
 import type { RawThumbnail } from "./thumbnails.ts";
 
@@ -29,6 +31,8 @@ interface RawPanelVideo {
 
 interface UpNextResponse {
   contents?: readonly unknown[] | null;
+  /** A token for the next page; youtubei.js leaves it null on the last. */
+  continuation?: unknown;
 }
 
 /**
@@ -60,6 +64,69 @@ export async function getMix(
   return radioFrom((panel ?? {}) as unknown as UpNextResponse, null);
 }
 
+/** What YouTube Music's own Shuffle buttons send with a playlist. */
+const SHUFFLE_PARAMS = "wAEB8gECKAE=";
+/**
+ * What "Shuffle play" sends for one of YouTube Music's editorial playlists
+ * (`RDCLAK…`), which come back empty with `SHUFFLE_PARAMS`.
+ */
+const FEATURED_SHUFFLE_PARAMS = "wAEB8gECGAE=";
+
+/** A page of YouTube Music's shuffle and, when there is one, the token for the next. */
+export interface ShufflePage {
+  tracks: Track[];
+  more: string | null;
+}
+
+/**
+ * YouTube Music's own shuffle of a playlist or an album's `OLAK5uy…`
+ * playlist, with or without the `VL` browse prefix. Null for a mix (`RD…`
+ * other than an editorial playlist), which has no fixed list to shuffle.
+ *
+ * Most playlists come fifty songs a page, as one order of the whole playlist,
+ * a song it holds twice included. Editorial playlists come 25 a page, and
+ * their later pages can repeat some songs and miss others.
+ *
+ * The token carries the order's seed, so asking for a page again gives the
+ * same songs. It is a plain string, so unlike a youtubei.js continuation it
+ * can cross the worker boundary as it is.
+ */
+export async function getShuffle(
+  youtube: Innertube,
+  playlistId: string,
+): Promise<ShufflePage | null> {
+  const id = playlistIdFromBrowseId(playlistId);
+  if (id.startsWith("RD") && !isFeatured(id)) return null;
+  const response = await callMusicParsed(youtube, "/next", {
+    playlistId: id,
+    params: isFeatured(id) ? FEATURED_SHUFFLE_PARAMS : SHUFFLE_PARAMS,
+    isAudioOnly: true,
+  });
+  return shufflePageFrom(response.contents_memo?.getType(YTNodes.PlaylistPanel)[0]);
+}
+
+export async function getShuffleMore(youtube: Innertube, more: string): Promise<ShufflePage> {
+  const response = await callMusicParsed(youtube, "/next", {
+    continuation: more,
+    isAudioOnly: true,
+  });
+  return shufflePageFrom(response.continuation_contents);
+}
+
+/** Exported for tests. Unlike a radio's, a repeated row stays: the playlist holds it twice. */
+export function shufflePageFrom(panel: unknown): ShufflePage {
+  const page = (panel ?? {}) as UpNextResponse;
+  const tracks: Track[] = [];
+  for (const item of page.contents ?? []) {
+    const track = trackFromRow(item);
+    if (track !== null) tracks.push(track);
+  }
+  return {
+    tracks,
+    more: typeof page.continuation === "string" ? page.continuation : null,
+  };
+}
+
 /**
  * The year `videoId`'s album came out, from the song's own row in its up-next
  * panel: the one place YouTube puts it for a song on its own. Null when the
@@ -78,32 +145,38 @@ export async function getSongYear(youtube: Innertube, videoId: VideoId): Promise
 /** Exported for tests, like `songsFrom`. `seed`, the song the radio grew from, is left out. */
 export function radioFrom(panel: UpNextResponse, seed: VideoId | null): Track[] {
   const tracks: Track[] = [];
-  const seen = new Set<string>(seed ? [seed] : []);
+  const seen = new Set<string>(seed ? [trackIdForVideo(seed)] : []);
   for (const item of panel.contents ?? []) {
-    const row = item as RawPanelVideo | null;
-    const video = row?.primary ?? row;
-    if (!video || typeof video.video_id !== "string" || seen.has(video.video_id)) continue;
-    seen.add(video.video_id);
-    const raw: RawSong = {
-      id: video.video_id,
-      title: video.title?.toString(),
-      duration: video.duration ?? null,
-      album: video.album ?? null,
-      artists: video.artists ?? null,
-      thumbnails: video.thumbnail ?? null,
-      badges: video.badges ?? null,
-      // youtubei.js only reads an album off a byline with an album run, and
-      // takes the last run as its year. With no year run that is the album's
-      // own name, which an album called "1999" would pass off as a year.
-      year: video.album?.year === video.album?.name ? undefined : video.album?.year,
-    };
-    const track = toTrack(raw);
-    if (track === null) continue;
-    const counterpart = row?.counterpart?.[0]?.video_id;
-    if (typeof counterpart === "string" && counterpart !== video.video_id) {
-      track.counterpart = trackIdForVideo(counterpart as VideoId);
-    }
+    const track = trackFromRow(item);
+    if (track === null || seen.has(track.id)) continue;
+    seen.add(track.id);
     tracks.push(track);
   }
   return tracks;
+}
+
+/** A row of the up-next panel as a track, or null for a row that is not a song. */
+function trackFromRow(item: unknown): Track | null {
+  const row = item as RawPanelVideo | null;
+  const video = row?.primary ?? row;
+  if (!video || typeof video.video_id !== "string") return null;
+  const track = toTrack({
+    id: video.video_id,
+    title: video.title?.toString(),
+    duration: video.duration ?? null,
+    album: video.album ?? null,
+    artists: video.artists ?? null,
+    thumbnails: video.thumbnail ?? null,
+    badges: video.badges ?? null,
+    // youtubei.js only reads an album off a byline with an album run, and
+    // takes the last run as its year. With no year run that is the album's
+    // own name, which an album called "1999" would pass off as a year.
+    year: video.album?.year === video.album?.name ? undefined : video.album?.year,
+  } satisfies RawSong);
+  if (track === null) return null;
+  const counterpart = row?.counterpart?.[0]?.video_id;
+  if (typeof counterpart === "string" && counterpart !== video.video_id) {
+    track.counterpart = trackIdForVideo(counterpart as VideoId);
+  }
+  return track;
 }

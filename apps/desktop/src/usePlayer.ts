@@ -23,6 +23,7 @@ import { playerLogFailure, type QueueFrom, type QueuePosition, type SavedQueue }
 import type { Rating } from "@ymusic/youtube/host";
 
 import { engine as youtube } from "./engine.ts";
+import { followShuffle } from "./followShuffle.ts";
 import { errorMessage } from "./errors.ts";
 import { leaseKey, leaseOptions } from "./leases.ts";
 import { showSnackbar } from "@/lib/snackbar";
@@ -57,12 +58,26 @@ export interface RadioEdit {
  * "Playing from": a playlist still loading its later pages, a fixed list
  * such as an album, or a song radio (what YouTube Music starts when you
  * play a search result). A list that is a mix or radio names it in `radio`,
- * for the tuning chips above the queue.
+ * for the tuning chips above the queue. A list's `playlistId`, when it has
+ * one, is what YouTube Music's shuffle shuffles.
  */
 export type PlayFrom =
   | { kind: "playlist"; id: string; title: string }
-  | { kind: "list"; title: string; thumbnails?: Thumbnail[]; radio?: string }
+  | {
+      kind: "list";
+      title: string;
+      thumbnails?: Thumbnail[];
+      radio?: string;
+      playlistId?: string | null;
+    }
   | { kind: "radio" };
+
+/**
+ * How a shuffle play started: shuffled here, in YouTube Music's order, here
+ * after YouTube Music's failed, or not at all because another queue replaced
+ * it while it waited.
+ */
+export type ShuffleStart = "local" | "youtube" | "fallback" | "overtaken";
 
 /**
  * The seed for autoplay: the last YouTube track in playing order. Local files
@@ -469,10 +484,14 @@ export function usePlayer(
     setFilling(false);
   }, []);
 
+  /** Counts queues replaced, so a shuffle that arrives late can tell it was overtaken. */
+  const replaced = useRef(0);
+
   /** Clearing or replacing the queue also stops it growing from its old source. */
   const send = useCallback(
     (action: QueueAction) => {
       if (action.type === "setQueue" || action.type === "clear") {
+        replaced.current++;
         stopFollowing();
         setPlayingFrom(null);
       }
@@ -604,6 +623,75 @@ export function usePlayer(
       });
     },
     [stopFollowing, shuffled],
+  );
+
+  /**
+   * Shuffle play. With YouTube Music's shuffle chosen and a list that is a
+   * YouTube playlist, the queue is the server's order, fetched a page at a
+   * time by `followShuffle`, with local shuffle off since the order is
+   * shuffled already. Otherwise, or if YouTube's first page fails, the list
+   * is shuffled here. Settles once the queue has started, saying how, so the
+   * button can show it is waiting and the app can say when it fell back.
+   */
+  const shufflePlay = useCallback(
+    async (tracks: Track[], from?: PlayFrom): Promise<ShuffleStart> => {
+      // A null id shuffles and picks the first song, weighed under fewer repeats.
+      const local = () => playTrack(tracks, null, from);
+      const playlistId =
+        from?.kind === "playlist" ? from.id : from?.kind === "list" ? from.playlistId : null;
+      if (settings.shuffleWith !== "youtube" || playlistId == null) {
+        local();
+        return "local";
+      }
+
+      const started = ++replaced.current;
+      const first = await youtube.shuffle(playlistId).catch((error: unknown) => {
+        console.error("could not get YouTube Music's shuffle", error);
+        return "failed" as const;
+      });
+      if (replaced.current !== started) return "overtaken";
+      // A mix has no shuffle of its own on the server.
+      if (first === null) {
+        local();
+        return "local";
+      }
+      // Songs YouTube Music greys out stay out of the queue, as for Play.
+      const opening = first === "failed" ? [] : first.tracks.filter(isPlayable);
+      if (first === "failed" || opening.length === 0) {
+        local();
+        return "fallback";
+      }
+
+      dispatch({ type: "setShuffle", shuffle: false });
+      send({ type: "setQueue", tracks: opening, startIndex: 0 });
+      if (from?.kind === "playlist" || from?.kind === "list") {
+        setPlayingFrom({
+          title: from.title,
+          device: null,
+          ...(from.kind === "list" && from.thumbnails ? { thumbnails: from.thumbnails } : {}),
+        });
+      }
+      const ids = new Set(opening.map((t) => t.id));
+      source.current = { playlistId, ids };
+      let stopped = false;
+      unfollow.current = () => {
+        stopped = true;
+      };
+      setFilling(true);
+      void followShuffle(first, {
+        more: (token) => youtube.shuffleMore(token),
+        onPage: (page) => {
+          const playable = page.filter(isPlayable);
+          for (const t of playable) ids.add(t.id);
+          if (playable.length > 0) dispatch({ type: "extend", tracks: playable });
+        },
+        stopped: () => stopped,
+      }).then(() => {
+        if (!stopped) setFilling(false);
+      });
+      return "youtube";
+    },
+    [settings.shuffleWith, send, playTrack],
   );
 
   /**
@@ -828,6 +916,7 @@ export function usePlayer(
     volume,
     playTrack,
     tune,
+    shufflePlay,
     cue,
     restore,
     playingFrom,

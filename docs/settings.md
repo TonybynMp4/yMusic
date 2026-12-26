@@ -98,6 +98,8 @@ Earlier builds had a _Pause search history_ switch, saved as `pauseSearchHistory
 
 **Skip disliked songs** skips a disliked song when the queue moves on to it, but not one you pick. See [Interactions](interactions.md#liking-and-disliking).
 
+**Shuffle** picks whose shuffle the Shuffle buttons play. See [Interactions](interactions.md#shuffle).
+
 **Fewer repeats**, on by default, makes the queue's own shuffle put songs played recently on this device later, while staying random. It has no effect on a shuffle YouTube Music does on its servers. On by default because it is what most people expect shuffle to do, and it changes nothing until there is a listening history to read. It reads the listening history on this device, so with that setting off the switch is disabled and shows off. See [Shuffle](playback.md#shuffle).
 
 ## What is not a setting

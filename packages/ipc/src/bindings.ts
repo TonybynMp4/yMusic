@@ -217,7 +217,7 @@ export const commands = {
 };
 
 /* Constants */
-export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"fewerRepeats":true,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
+export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"fewerRepeats":true,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","shuffleWith":"ymusic","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
 /* Types */
 /**
@@ -619,6 +619,7 @@ export type Settings = {
 	/**  An mpv `audio-device` name. `auto` follows the system's default output. */
 	audioDevice: string,
 	skipDisliked: boolean,
+	shuffleWith: ShuffleWith,
 	/**  Local shuffle puts songs played recently on this device later. */
 	fewerRepeats: boolean,
 	pauseWatchHistory: boolean,
@@ -644,6 +645,7 @@ export type SettingsPatch = {
 	stableVolume?: StableVolume,
 	audioDevice?: string,
 	skipDisliked?: boolean,
+	shuffleWith?: ShuffleWith,
 	fewerRepeats?: boolean,
 	pauseWatchHistory?: boolean,
 	keepListeningHistory?: boolean,
@@ -653,6 +655,16 @@ export type SettingsPatch = {
 	includePrereleases?: boolean,
 	statsForNerds?: boolean,
 };
+
+/**  Whose shuffle a Shuffle button plays. */
+export type ShuffleWith = 
+/**
+ *  The app's own: every song once, in a random order that fewer repeats
+ *  may weigh (see docs/playback.md).
+ */
+"ymusic" | 
+/**  YouTube Music's server shuffle, for a list that is a YouTube playlist. */
+"youtube";
 
 /**  How stable volume evens songs out. */
 export type StableVolume = "off" | 

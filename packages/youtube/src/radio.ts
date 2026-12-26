@@ -80,12 +80,16 @@ export interface ShufflePage {
 
 /**
  * YouTube Music's own shuffle of a playlist or an album's `OLAK5uy…`
- * playlist, with or without the `VL` browse prefix, fifty songs a page. It
- * is one order of the whole playlist, a song the playlist holds twice
- * included, and the token carries its seed, so asking for a page again
- * gives the same songs. The token is a plain string, so unlike a youtubei.js
- * continuation it can cross the worker boundary as it is. Null for a mix
- * (`RD…` other than an editorial playlist), which has no fixed list to shuffle.
+ * playlist, with or without the `VL` browse prefix. Null for a mix (`RD…`
+ * other than an editorial playlist), which has no fixed list to shuffle.
+ *
+ * Most playlists come fifty songs a page, as one order of the whole playlist,
+ * a song it holds twice included. Editorial playlists come 25 a page, and
+ * their later pages can repeat some songs and miss others.
+ *
+ * The token carries the order's seed, so asking for a page again gives the
+ * same songs. It is a plain string, so unlike a youtubei.js continuation it
+ * can cross the worker boundary as it is.
  */
 export async function getShuffle(
   youtube: Innertube,

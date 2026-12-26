@@ -472,6 +472,7 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
  * with an undo action.
  */
 function ImportListeningHistoryRow() {
+  const saved = useHistorySaved();
   const takeout = useTakeoutPreview();
   const { preview } = takeout;
   const [error, setError] = useState<string | null>(null);
@@ -549,11 +550,15 @@ function ImportListeningHistoryRow() {
       <Row
         label="Import listening history"
         action
-        description="Load past YouTube Music plays from a Google Takeout watch-history.json or ZIP file. Plain YouTube videos and ads are skipped."
+        description={
+          saved
+            ? "Load past YouTube Music plays from a Google Takeout watch-history.json or ZIP file. Plain YouTube videos and ads are skipped."
+            : "The history file could not be opened, so an import would be lost when you quit. The log has the details."
+        }
         control={
           <Button
             variant="outline"
-            disabled={picking || commit.isPending}
+            disabled={!saved || picking || commit.isPending}
             onClick={() => void pickFile()}
           >
             <IconUpload />

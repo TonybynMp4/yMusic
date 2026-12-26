@@ -65,6 +65,13 @@ const BATCH_SIZES = [
 
 type BatchSize = (typeof BATCH_SIZES)[number]["value"];
 
+const BATCH_SIZE_KEY = "ymusic.match-batch-size";
+
+function readBatchSize(): BatchSize {
+  const saved = localStorage.getItem(BATCH_SIZE_KEY);
+  return BATCH_SIZES.find((option) => option.value === saved)?.value ?? "10";
+}
+
 /**
  * Manual and optional model-assisted song matching for Recap.
  *
@@ -88,7 +95,7 @@ export function MatchReviewDialog(props: {
   const [filter, setFilter] = useState("");
   const [visibleUnmatched, setVisibleUnmatched] = useState(PAGE_SIZE);
   const [visibleLinked, setVisibleLinked] = useState(PAGE_SIZE);
-  const [batchSize, setBatchSize] = useState<BatchSize>("10");
+  const [batchSize, setBatchSize] = useState(readBatchSize);
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [restoring, setRestoring] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -427,7 +434,11 @@ export function MatchReviewDialog(props: {
                 <Select
                   items={[...BATCH_SIZES]}
                   value={batchSize}
-                  onValueChange={(value) => value !== null && setBatchSize(value as BatchSize)}
+                  onValueChange={(value) => {
+                    if (value === null) return;
+                    setBatchSize(value);
+                    localStorage.setItem(BATCH_SIZE_KEY, value);
+                  }}
                 >
                   <SelectTrigger aria-label="Batch size" className="h-8 w-[4.5rem] px-2 text-xs">
                     <SelectValue />

@@ -10,7 +10,7 @@ import {
 import type { BrowseCard, Thumbnail, Track } from "@ymusic/core";
 import type { LocalTrack } from "@ymusic/ipc";
 
-import { formatTotal } from "./format.ts";
+import { formatTotal, plural } from "./format.ts";
 import type { Subject } from "./Interactions.tsx";
 import { LIKED_MUSIC } from "./libraryPlaylists.ts";
 import type { Sort } from "./libraryPrefs.ts";
@@ -94,7 +94,7 @@ export function localItems(
 }
 
 function details(tracks: readonly Track[]): string {
-  const count = `${tracks.length} song${tracks.length === 1 ? "" : "s"}`;
+  const count = plural(tracks.length, "song");
   const length = tracks.reduce((sum, track) => sum + (track.durationMs ?? 0), 0);
   return length > 0 ? `${count} • ${formatTotal(length)}` : count;
 }

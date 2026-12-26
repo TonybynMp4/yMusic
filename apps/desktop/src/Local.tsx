@@ -3,7 +3,7 @@ import type { Thumbnail } from "@ymusic/core";
 import type { LocalTrack } from "@ymusic/ipc";
 
 import { Header, type BrowseActions } from "./Browse.tsx";
-import { formatTotal } from "./format.ts";
+import { formatTotal, plural } from "./format.ts";
 import { TrackList } from "./TrackList.tsx";
 import { folderName, tracksIn } from "./useLocalLibrary.ts";
 
@@ -17,7 +17,7 @@ export function LocalView(props: {
 }) {
   const { folder, actions } = props;
   const tracks = folder ? tracksIn(props.all, folder) : [...props.all];
-  const count = `${tracks.length} song${tracks.length === 1 ? "" : "s"}`;
+  const count = plural(tracks.length, "song");
   const length = tracks.reduce((sum, track) => sum + (track.durationMs ?? 0), 0);
   const details = length > 0 ? `${count} • ${formatTotal(length)}` : count;
   return (

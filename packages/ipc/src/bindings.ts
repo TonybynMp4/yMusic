@@ -139,17 +139,14 @@ export const commands = {
 	accountImport: (id: string) => __TAURI_INVOKE<string>("account_import", { id }),
 	/**
 	 *  A fresher copy of the session, once YouTube has stopped accepting `stale`,
-	 *  the cookie the engine had. A rotation can land while a request with the
-	 *  old copy is out, so a session saved since is the answer. Otherwise an
-	 *  imported session is read again from its browser, which rotates the session
-	 *  it shares with us, so its copy is the live one, and a sign-in window
-	 *  session is rotated here. None when nothing gives anything newer.
+	 *  the cookie the engine had. None when nothing gives anything newer. See
+	 *  `Account::refresh`.
 	 */
 	accountRefresh: (stale: string) => __TAURI_INVOKE<string | null>("account_refresh", { stale }),
 	/**
-	 *  Rotates a sign-in window session, which the app has to keep alive itself.
-	 *  None for an imported session, which its browser keeps alive, or when the
-	 *  rotation did not take.
+	 *  Rotates a sign-in window session, which has no browser to keep it fresh.
+	 *  None for an imported session, or when the rotation did not take. See
+	 *  `Account::rotate`.
 	 */
 	accountRotate: () => __TAURI_INVOKE<string | null>("account_rotate"),
 	accountSignOut: () => __TAURI_INVOKE<null>("account_sign_out"),

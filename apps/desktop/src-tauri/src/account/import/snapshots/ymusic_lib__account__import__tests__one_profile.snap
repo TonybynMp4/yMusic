@@ -1,5 +1,5 @@
 ---
-source: src/account/import.rs
+source: src/account/import/mod.rs
 expression: one
 ---
 [

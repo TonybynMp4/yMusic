@@ -4,7 +4,7 @@
 //! macros beside each function, and those collide with the crate root once the
 //! functions are public enough for `ymusic_specta!` to name them.
 
-use crate::account::{import, rotate, sign_in, Account, Session};
+use crate::account::{import, sign_in, Account, Session};
 use crate::http::Http;
 use crate::images::Images;
 use crate::platform::InstallFlavor;
@@ -325,7 +325,7 @@ pub async fn account_browsers() -> Result<Vec<import::Browser>, String> {
 #[specta::specta]
 #[tracing::instrument(skip_all, err(level = "debug"))]
 pub async fn account_import(account: State<'_, Account>, id: String) -> Result<String, String> {
-    let cookie = import_from(id.clone()).await?;
+    let cookie = import::import(id.clone()).await?;
     account.save(Session {
         cookie: cookie.clone(),
         browser: Some(id),
@@ -335,11 +335,8 @@ pub async fn account_import(account: State<'_, Account>, id: String) -> Result<S
 }
 
 /// A fresher copy of the session, once YouTube has stopped accepting `stale`,
-/// the cookie the engine had. A rotation can land while a request with the
-/// old copy is out, so a session saved since is the answer. Otherwise an
-/// imported session is read again from its browser, which rotates the session
-/// it shares with us, so its copy is the live one, and a sign-in window
-/// session is rotated here. None when nothing gives anything newer.
+/// the cookie the engine had. None when nothing gives anything newer. See
+/// `Account::refresh`.
 #[tauri::command]
 #[specta::specta]
 #[tracing::instrument(skip_all, err(level = "debug"))]
@@ -347,64 +344,17 @@ pub async fn account_refresh(
     account: State<'_, Account>,
     stale: String,
 ) -> Result<Option<String>, String> {
-    let Some(session) = account.session() else {
-        return Ok(None);
-    };
-    if session.cookie != stale {
-        return Ok(Some(session.cookie));
-    }
-    let Some(id) = session.browser.clone() else {
-        return rotated(&account, session).await;
-    };
-    let cookie = import_from(id).await?;
-    let session = Session {
-        cookie: cookie.clone(),
-        ..session
-    };
-    // Reading the browser can wait on a keyring prompt, long enough to sign
-    // out or in again meanwhile.
-    if cookie == stale || !account.replace(&stale, session) {
-        return Ok(None);
-    }
-    Ok(Some(cookie))
+    account.refresh(&stale).await
 }
 
-/// Rotates a sign-in window session, which the app has to keep alive itself.
-/// None for an imported session, which its browser keeps alive, or when the
-/// rotation did not take.
+/// Rotates a sign-in window session, which has no browser to keep it fresh.
+/// None for an imported session, or when the rotation did not take. See
+/// `Account::rotate`.
 #[tauri::command]
 #[specta::specta]
 #[tracing::instrument(skip_all, err(level = "debug"))]
 pub async fn account_rotate(account: State<'_, Account>) -> Result<Option<String>, String> {
-    match account.session() {
-        Some(session) if session.browser.is_none() => rotated(&account, session).await,
-        _ => Ok(None),
-    }
-}
-
-async fn rotated(account: &Account, session: Session) -> Result<Option<String>, String> {
-    let Some(fresh) = rotate::rotate(&session.cookie).await? else {
-        return Ok(None);
-    };
-    let stale = session.cookie.clone();
-    let session = Session {
-        cookie: fresh.clone(),
-        ..session
-    };
-    // Signed out or signed in again while the request was out.
-    if !account.replace(&stale, session) {
-        return Ok(None);
-    }
-    Ok(Some(fresh))
-}
-
-async fn import_from(id: String) -> Result<String, String> {
-    // Reading the keyring can wait on an unlock prompt. The blocking thread
-    // carries the caller's span, so its lines sit under the right command.
-    let span = tracing::Span::current();
-    tauri::async_runtime::spawn_blocking(move || span.in_scope(|| import::import(&id)))
-        .await
-        .map_err(|error| error.to_string())?
+    account.rotate().await
 }
 
 #[tauri::command]

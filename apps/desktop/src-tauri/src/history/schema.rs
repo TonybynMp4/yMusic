@@ -7,6 +7,8 @@
 
 use rusqlite::Connection;
 
+use super::{HistoryError, Result};
+
 const MIGRATIONS: &[&str] = &[
     // 1: songs, their artists and albums as last heard, and one row per play.
     // `songs.track_id` is the queue's id, kept once so that a play only holds a number.
@@ -61,7 +63,7 @@ const MIGRATIONS: &[&str] = &[
 
 /// Brings `conn` up to the latest schema. A database from a newer build is
 /// refused rather than guessed at, since writing to it could lose its data.
-pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
+pub fn migrate(conn: &mut Connection) -> Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     // Deleted rows are overwritten, so a cleared history is gone from the file.
@@ -72,10 +74,10 @@ pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let found = usize::try_from(found).unwrap_or(0);
     if found > MIGRATIONS.len() {
-        return Err(rusqlite::Error::InvalidParameterName(format!(
-            "the listening history is at version {found}, newer than this build knows ({})",
-            MIGRATIONS.len()
-        )));
+        return Err(HistoryError::Newer {
+            found,
+            known: MIGRATIONS.len(),
+        });
     }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(found) {
         let tx = conn.transaction()?;
@@ -106,6 +108,9 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "user_version", MIGRATIONS.len() as i64 + 1)
             .unwrap();
-        assert!(migrate(&mut conn).is_err());
+        assert!(matches!(
+            migrate(&mut conn),
+            Err(HistoryError::Newer { .. })
+        ));
     }
 }

@@ -23,6 +23,8 @@ pub enum HistoryError {
     Db(#[from] rusqlite::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    #[error("the listening history is at version {found}, newer than this build knows ({known})")]
+    Newer { found: usize, known: usize },
     #[error("the listening history file is read-only")]
     ReadOnly,
     #[error("the listening history file could not be opened, so it was not cleared")]
@@ -613,22 +615,26 @@ fn link_counterpart(conn: &Connection, id: i64, counterpart: &str) -> rusqlite::
     Ok(())
 }
 
-/// Makes `id` the song its versions link to when it has an album and the one
-/// they link to has none: the song stands for its video, not the reverse.
+/// Makes a version with an album the one the others link to, when the one that
+/// `id` and its versions link to has none: the song stands for its video, not
+/// the reverse.
 fn prefer_album_version(conn: &Connection, id: i64) -> rusqlite::Result<()> {
-    let main: Option<i64> = conn
+    let better: Option<(i64, i64)> = conn
         .query_row(
-            "SELECT main.id FROM songs s JOIN songs main ON main.id = s.version_of
-             WHERE s.id = ?1 AND s.album IS NOT NULL AND main.album IS NULL",
+            "SELECT version.id, main.id FROM songs s
+               JOIN songs main ON main.id = COALESCE(s.version_of, s.id)
+               JOIN songs version ON version.version_of = main.id
+             WHERE s.id = ?1 AND main.album IS NULL AND version.album IS NOT NULL
+             ORDER BY version.id LIMIT 1",
             [id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    if let Some(main) = main {
+    if let Some((version, main)) = better {
         conn.execute(
             "UPDATE songs SET version_of = NULLIF(?1, id)
              WHERE id IN (?1, ?2) OR version_of = ?2",
-            [id, main],
+            [version, main],
         )?;
     }
     Ok(())

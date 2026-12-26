@@ -48,6 +48,13 @@ fn whole_chart(bucket: Bucket) -> RecapChartRange {
     }
 }
 
+/// A directory for one test's files. It is in Cargo's own scratch directory,
+/// fixed at compile time, rather than `TMPDIR`: CodeQL reports a path read from
+/// the environment as user input.
+fn scratch() -> tempfile::TempDir {
+    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
+}
+
 #[test]
 fn youtube_and_local_songs_both_count() {
     let history = History::open_in_memory().unwrap();
@@ -296,9 +303,7 @@ fn the_range_and_time_zone_are_respected() {
 
 #[test]
 fn the_history_survives_a_restart_and_clears() {
-    // Cargo's own scratch directory, fixed at compile time, rather than `TMPDIR`:
-    // CodeQL reports a path read from the environment as user input.
-    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let tmp = scratch();
     // Not there yet: opening the history makes it.
     let dir = tmp.path().join("data");
     let path = dir.join("userdata.sqlite3");
@@ -336,7 +341,7 @@ fn a_play_under_way_does_not_come_back_after_a_clear() {
 
 #[test]
 fn a_clear_that_fails_halfway_keeps_every_play() {
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = scratch();
     let path = dir.path().join("userdata.sqlite3");
     let history = History::open(&path).unwrap();
     let song = song("yt:1", "Tune", ("Band", None), Some("Record"));
@@ -367,7 +372,7 @@ fn a_clear_that_fails_halfway_keeps_every_play() {
 
 #[test]
 fn a_file_that_cannot_be_opened_is_left_alone() {
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = scratch();
     let path = dir.path().join("userdata.sqlite3");
     let damaged = b"not a database, but long enough for its header to be read. ".repeat(100);
     std::fs::write(&path, &damaged).unwrap();
@@ -380,7 +385,7 @@ fn a_file_that_cannot_be_opened_is_left_alone() {
 #[test]
 fn a_file_that_cannot_be_read_or_written_is_refused() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = scratch();
     let path = dir.path().join("userdata.sqlite3");
     let song = song("yt:1", "Tune", ("Band", None), None);
     let history = History::open(&path).unwrap();
@@ -406,7 +411,7 @@ fn a_file_that_cannot_be_read_or_written_is_refused() {
 
 #[test]
 fn an_empty_file_becomes_a_new_history() {
-    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let dir = scratch();
     let path = dir.path().join("userdata.sqlite3");
     std::fs::write(&path, b"").unwrap();
     let history = History::open(&path).unwrap();
@@ -567,4 +572,29 @@ fn the_chart_adds_time_up_by_day_or_month() {
     );
     // February 1970 starts on day 31, March 1971 on day 424.
     assert_eq!(by(Bucket::Month), vec![(31, 120_000), (424, 60_000)]);
+}
+
+#[test]
+fn a_group_joined_through_its_video_keeps_the_album_version() {
+    let history = History::open_in_memory().unwrap();
+    let band = ("Band", Some("UCband"));
+    let named = song("yt:named", "Another title", band, None);
+    let album = song("yt:album", "Tune", band, Some("Record"));
+    let video = song("yt:video", "Tune (Official Video)", band, None);
+    history.record(&listen(&named, DAY, 120_000)).unwrap();
+    history.record(&listen(&album, 2 * DAY, 120_000)).unwrap();
+    // The video joins the album version by title, then takes it along to the
+    // song YouTube names.
+    history
+        .record(&Listen {
+            counterpart: Some("yt:named".into()),
+            ..listen(&video, 3 * DAY, 120_000)
+        })
+        .unwrap();
+
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!(recap.top_songs.len(), 1);
+    assert_eq!(recap.top_songs[0].song.id, "yt:album");
+    assert_eq!(recap.top_songs[0].listens, 3);
+    assert_eq!(recap.top_albums[0].listens, 3);
 }

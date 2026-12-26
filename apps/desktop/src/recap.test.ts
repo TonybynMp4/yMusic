@@ -47,7 +47,6 @@ describe("chartBars", () => {
         { start: dayOf(2026, 5, 1), listenedMs: 300 },
       ],
       new Date(2026, 5, 15),
-      null,
     );
     expect(year.map((b) => b.listenedMs)).toEqual([1000, 0, 0, 0, 0, 0, 2500, 0, 0, 0, 0, 300]);
     expect(year[6]!.label).toBe("2026");
@@ -60,7 +59,6 @@ describe("chartBars", () => {
       "week",
       [{ start: dayOf(2026, 5, 10), listenedMs: 60_000 }],
       new Date(2026, 5, 10, 12),
-      null,
     );
     expect(week).toHaveLength(7);
     expect(week.at(-1)?.listenedMs).toBe(60_000);
@@ -68,48 +66,52 @@ describe("chartBars", () => {
   });
 
   it("labels the month's bars by date once a week, ending today", () => {
-    const month = chartBars("month", [], new Date(2026, 5, 30, 12), null);
+    const month = chartBars("month", [], new Date(2026, 5, 30, 12));
     const labelled = month.flatMap((b, i) => (b.label === "" ? [] : [i]));
     expect(labelled).toEqual([1, 8, 15, 22, 29]);
   });
 
   it("draws all time by month up to two years, and by year past that", () => {
     const now = new Date(2026, 5, 15);
-    const short = chartBars("all", [], now, new Date(2025, 11, 3).getTime());
+    const since = (year: number, month: number) =>
+      chartBars("all", [{ start: dayOf(year, month, 1), listenedMs: 5 }], now);
+    expect(chartBars("all", [], now)).toHaveLength(12);
+    const short = since(2025, 11);
     expect(short).toHaveLength(12);
     expect(short.at(-1)!.title).toContain("2026");
-    const months = chartBars("all", [], now, new Date(2024, 9, 3).getTime());
+    const months = since(2024, 9);
     expect(months).toHaveLength(21);
+    expect(months[0]!.listenedMs).toBe(5);
     // Past a year, only Januaries, which carry the year, and Julys are labelled.
     expect(months.map((b) => b.label).filter((l) => l !== "")).toEqual([
       "2025",
       SHORT_MONTH_JULY,
       "2026",
     ]);
-    const long = chartBars(
+    expect(since(2024, 6)).toHaveLength(24);
+    expect(since(2024, 5).map((b) => b.label)).toEqual(["2024", "2025", "2026"]);
+  });
+
+  it("adds the months up when all time is drawn by year", () => {
+    const years = chartBars(
       "all",
-      [{ start: dayOf(2022, 0, 1), listenedMs: 7 }],
-      now,
-      new Date(2022, 2, 3).getTime(),
+      [
+        { start: dayOf(2022, 2, 1), listenedMs: 7 },
+        { start: dayOf(2022, 11, 1), listenedMs: 3 },
+        { start: dayOf(2024, 0, 1), listenedMs: 2 },
+      ],
+      new Date(2026, 5, 15),
     );
-    expect(long.map((b) => b.label)).toEqual(["2022", "2023", "2024", "2025", "2026"]);
-    expect(long[0]!.listenedMs).toBe(7);
+    expect(years.map((b) => b.label)).toEqual(["2022", "2023", "2024", "2025", "2026"]);
+    expect(years.map((b) => b.listenedMs)).toEqual([10, 0, 2, 0, 0]);
   });
 });
 
 describe("chartRangeOf", () => {
   it("starts the year on the first of the month eleven months back", () => {
-    const range = chartRangeOf("year", new Date(2026, 5, 15, 12), null);
+    const range = chartRangeOf("year", new Date(2026, 5, 15, 12));
     expect(range.from).toBe(new Date(2025, 6, 1).getTime());
     expect(range.bucket).toBe("month");
-  });
-
-  it("asks for all time by year once the history is past two years", () => {
-    const now = new Date(2026, 5, 15);
-    expect(chartRangeOf("all", now, null).bucket).toBe("month");
-    expect(chartRangeOf("all", now, new Date(2024, 6, 1).getTime()).bucket).toBe("month");
-    expect(chartRangeOf("all", now, new Date(2024, 5, 1).getTime()).bucket).toBe("year");
-    expect(chartRangeOf("week", now, null).bucket).toBe("day");
   });
 });
 

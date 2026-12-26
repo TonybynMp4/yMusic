@@ -1,5 +1,4 @@
 import {
-  type Bucket,
   historySaved,
   isTauri,
   type RecapBucket,
@@ -7,6 +6,8 @@ import {
   type RecapRange,
 } from "@ymusic/ipc";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+
+import { plural } from "./format.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -92,7 +93,6 @@ export function rangeOf(period: Period, now: Date, limit: number): RecapRange {
       return {
         from: new Date(period.year, 0, 1).getTime(),
         to: new Date(period.year + 1, 0, 1).getTime(),
-
         limit,
       };
     case "all":
@@ -137,55 +137,23 @@ export const CHART_RANGES: readonly { value: ChartRange; label: string }[] = [
 const MONTHS_BEFORE_YEARS = 24;
 
 /**
- * How Rust adds the chart's time up: by day for a week or a month, by month
- * for the year, and for all time by month, or by year once the history is
- * more than two years of months. Before the start of the history is known,
- * all time goes by month.
+ * The range Rust reads for the chart: the last 7 or 30 days added up by day,
+ * or the last twelve months including this one, or everything, by month.
  */
-function chartBucket(range: ChartRange, now: Date, firstListenAt: number | null): Bucket {
-  switch (range) {
-    case "week":
-    case "month":
-      return "day";
-    case "year":
-      return "month";
-    case "all":
-      return monthsSince(firstListenAt, now) <= MONTHS_BEFORE_YEARS ? "month" : "year";
-  }
-}
-
-/** Months from the one `from` falls in to this one, both counted. */
-function monthsSince(from: number | null, now: Date): number {
-  if (from === null) return 1;
-  const first = new Date(from);
-  return (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth() + 1;
-}
-
-/**
- * The range Rust reads for the chart: the last 7 or 30 days, the last twelve
- * months including this one, or everything, added up by `chartBucket`.
- */
-export function chartRangeOf(
-  range: ChartRange,
-  now: Date,
-  firstListenAt: number | null,
-): RecapChartRange {
+export function chartRangeOf(range: ChartRange, now: Date): RecapChartRange {
   const open = Number.MAX_SAFE_INTEGER;
-  const bucket = chartBucket(range, now, firstListenAt);
   switch (range) {
     case "week":
     case "month": {
       const { from, to } = rangeOf({ kind: "days", days: range === "week" ? 7 : 30 }, now, 0);
-      return { from, to, bucket };
+      return { from, to, bucket: "day" };
     }
-    case "year":
-      return {
-        from: new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime(),
-        to: open,
-        bucket,
-      };
+    case "year": {
+      const from = new Date(now.getFullYear(), now.getMonth() - 11, 1).getTime();
+      return { from, to: open, bucket: "month" };
+    }
     case "all":
-      return { from: 0, to: open, bucket };
+      return { from: 0, to: open, bucket: "month" };
   }
 }
 
@@ -197,12 +165,7 @@ export function chartRangeOf(
  * January by its year. Rust counts in the time zone each song was heard in,
  * so a day number read back as UTC gives the local date.
  */
-export function chartBars(
-  range: ChartRange,
-  buckets: readonly RecapBucket[],
-  now: Date,
-  firstListenAt: number | null,
-): Bar[] {
+export function chartBars(range: ChartRange, buckets: readonly RecapBucket[], now: Date): Bar[] {
   const heard = new Map(buckets.map((b) => [b.start, b.listenedMs]));
   const at = (day: number) => heard.get(day) ?? 0;
   // A January carries its year, so a run of months reads without the tooltip.
@@ -244,30 +207,37 @@ export function chartBars(
     case "year":
       return Array.from({ length: 12 }, (_, i) => month(thisYear, thisMonth - 11 + i));
     case "all": {
-      if (chartBucket(range, now, firstListenAt) === "month") {
-        const count = Math.max(monthsSince(firstListenAt, now), 12);
+      // Rust returns the oldest first, and none that are empty.
+      const first = buckets[0] === undefined ? null : new Date(buckets[0].start * DAY_MS);
+      const firstYear = first?.getUTCFullYear() ?? thisYear;
+      const firstMonth = first?.getUTCMonth() ?? thisMonth;
+      const months = (thisYear - firstYear) * 12 + thisMonth - firstMonth + 1;
+      if (months <= MONTHS_BEFORE_YEARS) {
+        const count = Math.max(months, 12);
         return Array.from({ length: count }, (_, i) =>
           month(thisYear, thisMonth - count + 1 + i, count > 12),
         );
       }
-      const years: Bar[] = [];
-      for (let year = new Date(firstListenAt ?? now).getFullYear(); year <= thisYear; year++) {
+      return Array.from({ length: thisYear - firstYear + 1 }, (_, i) => {
+        const year = firstYear + i;
         const label = String(year);
-        years.push({ label, title: label, listenedMs: at(Date.UTC(year, 0, 1) / DAY_MS) });
-      }
-      return years;
+        let listenedMs = 0;
+        for (let index = 0; index < 12; index++) {
+          listenedMs += at(Date.UTC(year, index, 1) / DAY_MS);
+        }
+        return { label, title: label, listenedMs };
+      });
     }
   }
 }
 
 /** `1,234 minutes`: Recap counts in minutes, as YouTube Music's does. */
 export function formatMinutes(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  return `${minutes.toLocaleString()} minute${minutes === 1 ? "" : "s"}`;
+  return plural(Math.round(ms / 60_000), "minute");
 }
 
 export function formatListens(listens: number): string {
-  return `${listens.toLocaleString()} play${listens === 1 ? "" : "s"}`;
+  return plural(listens, "play");
 }
 
 /** The hours of the day as bars, labelled every six hours. */

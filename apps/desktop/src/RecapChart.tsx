@@ -32,7 +32,7 @@ import {
   hourBars,
   recapQueryDefaults,
 } from "./recap.ts";
-import { LOADING_AFTER_MS, useDelayed } from "./RecapParts.tsx";
+import { useDelayed } from "./RecapParts.tsx";
 import { useMediaQuery } from "./useMediaQuery.ts";
 
 /** What the chart shows, kept by the page so a new period doesn't reset it. */
@@ -60,22 +60,18 @@ export const RecapChart = memo(function RecapChart(props: {
   controls: ChartControls;
   onControls: (controls: ChartControls) => void;
   now: Date;
-  /** When the history starts, which decides whether all time goes by month or by year. */
-  firstListenAt: number | null;
 }) {
-  const { controls, now, firstListenAt } = props;
+  const { controls, now } = props;
   const set = (change: Partial<ChartControls>) => props.onControls({ ...controls, ...change });
   const read = useQuery({
     ...recapQueryDefaults,
-    // Only all time depends on when the history starts.
-    queryKey: ["recap", "chart", controls.range, controls.range === "all" ? firstListenAt : null],
+    queryKey: ["recap", "chart", controls.range],
     queryFn: async () => ({
       range: controls.range,
-      firstListenAt,
-      chart: await historyChart(chartRangeOf(controls.range, now, firstListenAt)),
+      chart: await historyChart(chartRangeOf(controls.range, now)),
     }),
   });
-  const loading = useDelayed(read.isPlaceholderData, LOADING_AFTER_MS);
+  const loading = useDelayed(read.isPlaceholderData);
   const data = read.data;
   // Laid out by the range the data is for, which lags the one picked while the
   // next loads.
@@ -83,7 +79,7 @@ export const RecapChart = memo(function RecapChart(props: {
     if (data === undefined) return null;
     return controls.series === "hours"
       ? hourBars(data.chart.hours)
-      : chartBars(data.range, data.chart.buckets, now, data.firstListenAt);
+      : chartBars(data.range, data.chart.buckets, now);
   }, [data, controls.series, now]);
 
   return (
@@ -121,21 +117,24 @@ export const RecapChart = memo(function RecapChart(props: {
         </div>
       </div>
       {read.isError ? (
-        <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">
-          The chart could not be read.
-        </p>
+        <Note text="The chart could not be read." />
       ) : bars === null ? (
         <Skeleton className="h-56 w-full rounded-lg bg-background/60" />
       ) : bars.every((bar) => bar.listenedMs === 0) ? (
-        <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">
-          Nothing heard in this time.
-        </p>
+        <Note text="Nothing heard in this time." />
       ) : (
         <Plot bars={bars} style={controls.style} />
       )}
     </section>
   );
 });
+
+/** A line in the chart's place, as tall as the chart. */
+function Note({ text }: { text: string }) {
+  return (
+    <p className="flex h-56 items-center justify-center text-sm text-muted-foreground">{text}</p>
+  );
+}
 
 function tooltipValue(value: unknown): ReactNode {
   return <span className="font-medium tabular-nums">{formatMinutes(Number(value))}</span>;

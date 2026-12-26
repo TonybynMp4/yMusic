@@ -273,7 +273,7 @@ export type Browser = {
 };
 
 /**  The stretch of time one bar of the listening chart covers. */
-export type Bucket = "day" | "month" | "year";
+export type Bucket = "day" | "month";
 
 /**
  *  Mirrors `Thumbnail` in `@ymusic/core`. Cover art is extracted to the cache
@@ -509,7 +509,7 @@ export type RecapArtist = {
 };
 
 /**
- *  Time listened in one day, month or year, by `RecapChartRange::bucket`, in the
+ *  Time listened in one day or month, by `RecapChartRange::bucket`, in the
  *  time zone each play was heard in.
  */
 export type RecapBucket = {

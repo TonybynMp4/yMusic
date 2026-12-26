@@ -249,18 +249,18 @@ export function AlbumCards(props: {
 }
 
 /** How long a read may take before Recap shows that it is loading. */
-export const LOADING_AFTER_MS = 150;
+const LOADING_AFTER_MS = 150;
 
-/** `value`, but true only once it has stayed true for `ms`. */
-export function useDelayed(value: boolean, ms: number): boolean {
+/** `value`, but true only once it has stayed true for `LOADING_AFTER_MS`. */
+export function useDelayed(value: boolean): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
     if (!value) return;
-    const timer = setTimeout(() => setLate(true), ms);
+    const timer = setTimeout(() => setLate(true), LOADING_AFTER_MS);
     return () => {
       clearTimeout(timer);
       setLate(false);
     };
-  }, [value, ms]);
+  }, [value]);
   return value && late;
 }

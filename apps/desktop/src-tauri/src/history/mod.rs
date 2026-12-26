@@ -102,7 +102,6 @@ pub struct RecapChartRange {
 pub enum Bucket {
     Day,
     Month,
-    Year,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
@@ -135,7 +134,7 @@ pub struct RecapAlbum {
     pub listened_ms: i64,
 }
 
-/// Time listened in one day, month or year, by `RecapChartRange::bucket`, in the
+/// Time listened in one day or month, by `RecapChartRange::bucket`, in the
 /// time zone each play was heard in.
 #[derive(Debug, Clone, Serialize, PartialEq, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -176,17 +175,14 @@ pub struct RecapChart {
 /// epoch.
 fn bucket_start(day: i64, bucket: Bucket) -> i64 {
     use chrono::{Datelike, NaiveDate};
-    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).expect("a valid date");
-    let date = match epoch.checked_add_signed(chrono::TimeDelta::days(day)) {
-        Some(date) => date,
-        None => return day,
-    };
-    let first = match bucket {
-        Bucket::Day => return day,
-        Bucket::Month => date.with_day(1),
-        Bucket::Year => date.with_ordinal(1),
-    };
-    first.map_or(day, |first| (first - epoch).num_days())
+    match bucket {
+        Bucket::Day => day,
+        Bucket::Month => i32::try_from(day)
+            .ok()
+            .and_then(NaiveDate::from_epoch_days)
+            .and_then(|date| date.with_day(1))
+            .map_or(day, |first| first.to_epoch_days().into()),
+    }
 }
 
 /// Whether a play counts as a listen, as a scrobbler would judge it: half the

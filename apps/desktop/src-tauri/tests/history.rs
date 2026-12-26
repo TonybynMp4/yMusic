@@ -541,7 +541,7 @@ fn youtube_naming_the_counterpart_links_titles_that_differ() {
 }
 
 #[test]
-fn the_chart_adds_time_up_by_day_month_or_year() {
+fn the_chart_adds_time_up_by_day_or_month() {
     let history = History::open_in_memory().unwrap();
     let song = song("yt:1", "One", ("Band", None), None);
     // 1970-01-31 23:30 UTC, which is February 1 an hour east.
@@ -567,5 +567,4 @@ fn the_chart_adds_time_up_by_day_month_or_year() {
     );
     // February 1970 starts on day 31, March 1971 on day 424.
     assert_eq!(by(Bucket::Month), vec![(31, 120_000), (424, 60_000)]);
-    assert_eq!(by(Bucket::Year), vec![(0, 120_000), (365, 60_000)]);
 }

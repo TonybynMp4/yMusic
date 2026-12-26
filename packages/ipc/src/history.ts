@@ -21,7 +21,7 @@ export type {
 const COVER_SIZE = 544;
 
 /** What the listening history keeps of a track. */
-export function heardSong(track: Track): HeardSong {
+function heardSong(track: Track): HeardSong {
   return {
     id: track.id,
     title: track.title,
@@ -78,7 +78,7 @@ export async function historyRecap(range: RecapRange): Promise<Recap> {
   return call("historyRecap", range);
 }
 
-/** The listening chart: time heard per day, month or year, and per hour. */
+/** The listening chart: time heard per day or month, and per hour. */
 export async function historyChart(range: RecapChartRange): Promise<RecapChart> {
   return call("historyChart", range);
 }

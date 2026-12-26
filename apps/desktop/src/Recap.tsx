@@ -26,7 +26,6 @@ import {
   AlbumCards,
   ArtistArt,
   ArtistRows,
-  LOADING_AFTER_MS,
   openArtist,
   PlayableArt,
   SongRows,
@@ -61,17 +60,10 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   // The period `data` is for, which lags the chip picked while the next loads.
   const shown = recap.data?.period ?? period;
   const choices = periods(now, data?.firstListenAt ?? null);
-  const loading = useDelayed(recap.isPlaceholderData, LOADING_AFTER_MS);
+  const loading = useDelayed(recap.isPlaceholderData);
   const pending = data === undefined || loading;
   const empty = data !== undefined && data.listens === 0 && data.listenedMs === 0;
-  const chartCard = (
-    <RecapChart
-      controls={chart}
-      onControls={setChart}
-      now={now}
-      firstListenAt={data?.firstListenAt ?? null}
-    />
-  );
+  const chartCard = <RecapChart controls={chart} onControls={setChart} now={now} />;
 
   return (
     <div className="@container flex flex-col gap-6 px-3 pt-2 pb-6">

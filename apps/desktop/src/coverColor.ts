@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Thumbnail } from "@ymusic/core";
 
 import { source } from "@/components/Art";
 
@@ -11,8 +10,8 @@ const SAMPLE = 8;
 /**
  * A cover's main colour from its pixels, as RGBA bytes: the average of every
  * pixel, each weighted by how vivid it is, so a bright red on a grey wall
- * comes out red rather than a muddy mix. Null for a cover with no colour to
- * speak of, such as black and white art.
+ * comes out red rather than a muddy mix. Black and white art gives a grey.
+ * Null only when there are no pixels.
  */
 export function vividColor(pixels: ArrayLike<number>): Rgb | null {
   let [r, g, b, total] = [0, 0, 0, 0];
@@ -43,10 +42,11 @@ export function glow([r, g, b]: Rgb): Rgb {
   const saturation = (max - min) / max;
   // Barely tinted art stays neutral rather than turning a random hue.
   const vivid = saturation < 0.08 ? 0 : Math.min(1, saturation * 1.8 + 0.15);
-  return [r, g, b].map((channel) => {
+  const lift = (channel: number) => {
     const hue = (channel - min) / (max - min || 1);
     return Math.round(GLOW * (1 - vivid * (1 - hue)));
-  }) as unknown as Rgb;
+  };
+  return [lift(r), lift(g), lift(b)];
 }
 
 /** How bright a glow is, out of 255. */
@@ -67,12 +67,10 @@ async function sample(url: string): Promise<Rgb | null> {
 }
 
 /**
- * The main colour of the smallest of `thumbnails`, as an `rgb()` string, once
- * it has been read. Undefined until then, or when the art has none.
+ * The colour a card glows in for the cover at `url`, as an `rgb()` string.
+ * Undefined until the cover has been read, or when it can't be.
  */
-export function useCoverColor(thumbnails: readonly Thumbnail[]): string | undefined {
-  // Thumbnails come largest first; any size gives the same colour.
-  const url = thumbnails.at(-1)?.url;
+export function useCoverColor(url: string | undefined): string | undefined {
   const color = useQuery({
     queryKey: ["cover-color", url],
     queryFn: () => sample(url!),

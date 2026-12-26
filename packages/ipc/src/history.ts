@@ -83,6 +83,14 @@ export async function historyChart(range: RecapChartRange): Promise<RecapChart> 
   return call("historyChart", range);
 }
 
+/**
+ * Whether the history is kept in its file. False when the file could not be
+ * opened: plays are then lost on quit, and the file can't be cleared.
+ */
+export async function historySaved(): Promise<boolean> {
+  return call("historySaved");
+}
+
 /** Forgets every listen on this device. */
 export async function historyClear(): Promise<void> {
   await call("historyClear");

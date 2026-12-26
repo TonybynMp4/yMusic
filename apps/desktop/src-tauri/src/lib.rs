@@ -77,6 +77,7 @@ macro_rules! ymusic_specta {
                 history_recap,
                 history_chart,
                 history_clear,
+                history_saved,
                 account_cookie,
                 account_sign_in::<$r>,
                 account_browsers,
@@ -350,8 +351,9 @@ fn open_library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Library {
 }
 
 /// Opens the listening history, falling back to an in-memory one that is lost
-/// on quit if the data directory cannot be used or the file is from a newer
-/// build. The file is left alone in both cases.
+/// on quit if the data directory cannot be used, or the file is damaged,
+/// read-only or from a newer build. The file is left alone in every case, and
+/// Recap and Settings say so.
 fn open_history<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> History {
     match app.path().app_data_dir() {
         Ok(dir) => match History::open(&dir.join("userdata.sqlite3")) {
@@ -364,7 +366,7 @@ fn open_history<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> History {
             tracing::error!(error = %err, "no app data directory, using an in-memory listening history")
         }
     }
-    History::open_in_memory().expect("an in-memory listening history cannot fail to open")
+    History::stand_in().expect("an in-memory listening history cannot fail to open")
 }
 
 #[expect(

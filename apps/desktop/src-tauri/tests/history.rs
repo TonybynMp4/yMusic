@@ -309,7 +309,7 @@ fn the_history_survives_a_restart_and_clears() {
     }
     let history = History::open(&path).unwrap();
     assert_eq!(history.recap(&all_time()).unwrap().listens, 1);
-    history.clear().unwrap();
+    history.clear(2 * DAY).unwrap();
     // Nothing is left to read in the files either, with the app still open.
     for file in ["userdata.sqlite3", "userdata.sqlite3-wal"] {
         let bytes = std::fs::read(dir.join(file)).unwrap();
@@ -318,6 +318,113 @@ fn the_history_survives_a_restart_and_clears() {
     assert_eq!(history.recap(&all_time()).unwrap().listens, 0);
     drop(history);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_play_under_way_does_not_come_back_after_a_clear() {
+    let history = History::open_in_memory().unwrap();
+    let song = song("yt:1", "Tune", ("Band", None), None);
+    history.record(&listen(&song, DAY, 20_000)).unwrap();
+    history.clear(DAY + MINUTE).unwrap();
+
+    history.record(&listen(&song, DAY, 120_000)).unwrap();
+    assert_eq!(history.recap(&all_time()).unwrap().listened_ms, 0);
+
+    history
+        .record(&listen(&song, DAY + 2 * MINUTE, 120_000))
+        .unwrap();
+    assert_eq!(history.recap(&all_time()).unwrap().listens, 1);
+}
+
+#[test]
+fn a_clear_that_fails_halfway_keeps_every_play() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = dir.path().join("userdata.sqlite3");
+    let history = History::open(&path).unwrap();
+    let song = song("yt:1", "Tune", ("Band", None), Some("Record"));
+    history.record(&listen(&song, DAY, 120_000)).unwrap();
+    // The plays are deleted before the albums, where this stops it.
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other
+        .execute_batch(
+            "CREATE TRIGGER stop BEFORE DELETE ON albums
+             BEGIN SELECT RAISE(FAIL, 'stopped'); END",
+        )
+        .unwrap();
+
+    assert!(history.clear(2 * DAY).is_err());
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!((recap.listens, recap.top_albums.len()), (1, 1));
+
+    // Later plays are still saved, the one under way among them.
+    history.record(&listen(&song, DAY, 180_000)).unwrap();
+    history
+        .record(&listen(&song, DAY + 10 * MINUTE, 120_000))
+        .unwrap();
+    drop(history);
+    let history = History::open(&path).unwrap();
+    let recap = history.recap(&all_time()).unwrap();
+    assert_eq!((recap.listens, recap.listened_ms), (2, 300_000));
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_is_left_alone() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = dir.path().join("userdata.sqlite3");
+    let damaged = b"not a database, but long enough for its header to be read. ".repeat(100);
+    std::fs::write(&path, &damaged).unwrap();
+
+    assert!(History::open(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), damaged);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_or_written_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = dir.path().join("userdata.sqlite3");
+    let song = song("yt:1", "Tune", ("Band", None), None);
+    let history = History::open(&path).unwrap();
+    history.record(&listen(&song, DAY, 120_000)).unwrap();
+    drop(history);
+    let set = |mode| std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode));
+
+    for mode in [0o000, 0o444] {
+        set(mode).unwrap();
+        // Root, as in CI, may write to it anyway.
+        if std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .is_err()
+        {
+            assert!(History::open(&path).is_err(), "mode {mode:o}");
+        }
+    }
+    set(0o644).unwrap();
+    let history = History::open(&path).unwrap();
+    assert_eq!(history.recap(&all_time()).unwrap().listens, 1);
+}
+
+#[test]
+fn an_empty_file_becomes_a_new_history() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = dir.path().join("userdata.sqlite3");
+    std::fs::write(&path, b"").unwrap();
+    let history = History::open(&path).unwrap();
+    let song = song("yt:1", "Tune", ("Band", None), None);
+    history.record(&listen(&song, DAY, 120_000)).unwrap();
+    assert_eq!(history.recap(&all_time()).unwrap().listens, 1);
+}
+
+#[test]
+fn a_stand_in_counts_plays_but_does_not_claim_to_clear() {
+    let history = History::stand_in().unwrap();
+    assert!(!history.is_saved());
+    let song = song("yt:1", "Tune", ("Band", None), None);
+    history.record(&listen(&song, DAY, 120_000)).unwrap();
+    assert_eq!(history.recap(&all_time()).unwrap().listens, 1);
+    assert!(history.clear(2 * DAY).is_err());
 }
 
 #[test]
@@ -405,7 +512,7 @@ fn a_version_takes_over_once_its_album_is_known() {
     assert_eq!(top(&history)[0].song.id, "yt:song");
     assert_eq!(top(&history)[0].listens, 3);
 
-    history.clear().unwrap();
+    history.clear(2 * DAY).unwrap();
     assert!(top(&history).is_empty());
 }
 

@@ -51,6 +51,8 @@ describe("chartBars", () => {
     );
     expect(year.map((b) => b.listenedMs)).toEqual([1000, 0, 0, 0, 0, 0, 2500, 0, 0, 0, 0, 300]);
     expect(year[6]!.label).toBe("2026");
+    // Only February, which would crowd the year out of a narrow chart, is blank.
+    expect(year.flatMap((b, i) => (b.label === "" ? [i] : []))).toEqual([7]);
   });
 
   it("gives the week a bar a day, ending today", () => {

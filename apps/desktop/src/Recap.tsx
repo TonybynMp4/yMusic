@@ -1,7 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { IconChevronRight, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
-import type { Thumbnail } from "@ymusic/core";
 import { historyRecap, isTauri, type Recap } from "@ymusic/ipc";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +16,7 @@ import {
   periodLabel,
   periods,
   rangeOf,
+  savedQuery,
 } from "./recap.ts";
 import { type ChartControls, DEFAULT_CHART, RecapChart } from "./RecapChart.tsx";
 import {
@@ -59,6 +59,7 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
     staleTime: Infinity,
     refetchOnMount: "always",
   });
+  const saved = useQuery(savedQuery).data ?? true;
   const data = recap.data?.summary;
   // The period `data` is for, which lags the chip picked while the next loads.
   const shown = recap.data?.period ?? period;
@@ -95,6 +96,12 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
         </div>
       </header>
 
+      {!saved && (
+        <p role="alert" className="text-sm text-destructive">
+          Your saved listening history could not be opened, so this only has what you heard since
+          yMusic started, and it is lost when you quit. The log has the details.
+        </p>
+      )}
       {!props.keepingHistory && (
         <p className="text-sm text-muted-foreground">
           The listening history is off in Settings, so new songs are not counted.
@@ -143,8 +150,6 @@ export function RecapView(props: { actions: BrowseActions; keepingHistory: boole
   );
 }
 
-const NO_ART: readonly Thumbnail[] = [];
-
 /** The top song and artist side by side, then the totals. */
 function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
   const { recap, actions } = props;
@@ -154,7 +159,7 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
   const artist = recap.topArtists[0];
   const openTop = artist ? openArtist(artist, actions.onOpen) : null;
   const playing = track !== undefined && track.id === actions.currentId && actions.playing;
-  const tint = useCoverColor(track?.thumbnails ?? NO_ART);
+  const tint = useCoverColor(track?.thumbnails[0]?.url);
 
   return (
     <>
@@ -169,11 +174,17 @@ function Tops(props: { recap: Recap; period: Period; actions: BrowseActions }) {
           {/*
             A gradient from the cover's own colour rather than the cover
             blurred: a blur that large streaks in WebKit. Grain dithers the
-            8-bit steps a gradient this dark and wide would show.
+            8-bit steps a gradient this dark and wide would show. Gradients
+            don't animate, so the layer's opacity does, and each song gets a
+            layer of its own to fade in.
           */}
           <div
+            key={track.id}
             aria-hidden
-            className="absolute inset-0 transition-[background] duration-500"
+            className={cn(
+              "absolute inset-0 transition-opacity duration-500",
+              tint ? "opacity-100" : "opacity-0",
+            )}
             style={
               tint
                 ? {

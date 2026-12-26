@@ -131,6 +131,11 @@ export const commands = {
 	historyChart: (range: RecapChartRange) => __TAURI_INVOKE<RecapChart>("history_chart", { range }),
 	historyClear: () => __TAURI_INVOKE<null>("history_clear"),
 	/**
+	 *  Whether the listening history is kept in its file. False when the file could
+	 *  not be opened, and what is heard now is lost on quit.
+	 */
+	historySaved: () => __TAURI_INVOKE<boolean>("history_saved"),
+	/**
 	 *  The saved session's cookie header, for the engine worker to send. None when
 	 *  signed out.
 	 */

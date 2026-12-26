@@ -12,6 +12,7 @@ mod title;
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -23,6 +24,12 @@ pub enum HistoryError {
     Db(#[from] rusqlite::Error),
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    #[error("the listening history file is read-only")]
+    ReadOnly,
+    #[error("the listening history file could not be opened, so it was not cleared")]
+    NotSaved,
+    #[error("the listening history was cleared, but another program is keeping its log file")]
+    LogInUse,
 }
 
 pub type Result<T> = std::result::Result<T, HistoryError>;
@@ -215,6 +222,11 @@ fn to_seconds(ms: u32) -> u32 {
 #[derive(Clone)]
 pub struct History {
     conn: Arc<Mutex<Connection>>,
+    /// When the history was last cleared, in milliseconds since the Unix epoch.
+    /// Only a play that was under way can start before it and be sent after.
+    cleared_at: Arc<AtomicI64>,
+    /// False for a stand-in, used when the file could not be opened.
+    saved: bool,
 }
 
 impl History {
@@ -222,7 +234,27 @@ impl History {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        Self::from_connection(Connection::open(db_path)?)
+        let conn = Connection::open(db_path)?;
+        // SQLite opens a file it may not write to without a word, and then
+        // every play would fail to save.
+        if conn.is_readonly("main")? {
+            return Err(HistoryError::ReadOnly);
+        }
+        Self::from_connection(conn)
+    }
+
+    /// An empty history in memory, for when the file could not be opened. It
+    /// knows the real one is still on disk, so it can't be cleared.
+    pub fn stand_in() -> Result<Self> {
+        Ok(Self {
+            saved: false,
+            ..Self::open_in_memory()?
+        })
+    }
+
+    /// Whether plays are kept in the file, rather than lost on quit.
+    pub fn is_saved(&self) -> bool {
+        self.saved
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -233,6 +265,8 @@ impl History {
         schema::migrate(&mut conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            cleared_at: Arc::new(AtomicI64::new(i64::MIN)),
+            saved: true,
         })
     }
 
@@ -245,13 +279,18 @@ impl History {
     /// Keeps a play, marked with whether it `counts` as a listen. One under half
     /// a second is dropped, since it would be stored as nothing heard. A play is
     /// sent again as more of it is heard, so one already kept takes the longer
-    /// time, in whatever order they land.
+    /// time, in whatever order they land. One that started before the history
+    /// was cleared is dropped, or its next save would bring it back.
     pub fn record(&self, listen: &Listen) -> Result<()> {
         let song = &listen.song;
         if to_seconds(listen.listened_ms) == 0 {
             return Ok(());
         }
         let mut conn = self.conn();
+        // Read under the lock, which `clear` sets it under.
+        if listen.started_at < self.cleared_at.load(Ordering::Relaxed) {
+            return Ok(());
+        }
         let tx = conn.transaction()?;
 
         let mut artists = Vec::with_capacity(song.artists.len());
@@ -316,15 +355,33 @@ impl History {
         Ok(())
     }
 
-    /// Forgets every play, on disk as well: `secure_delete` overwrites the
-    /// rows, and the checkpoint empties the write-ahead log that still has them.
-    pub fn clear(&self) -> Result<()> {
-        let conn = self.conn();
-        conn.execute_batch(
-            "BEGIN; DELETE FROM listens; DELETE FROM song_artists; DELETE FROM songs;
-             DELETE FROM albums; DELETE FROM artists; COMMIT; VACUUM;",
+    /// Forgets every play that started before `now`, in milliseconds since the
+    /// Unix epoch, on disk as well: `secure_delete` overwrites the rows, and the
+    /// checkpoint empties the write-ahead log that still has them. If it fails
+    /// before the rows are gone, every one of them is kept.
+    pub fn clear(&self, now: i64) -> Result<()> {
+        if !self.saved {
+            return Err(HistoryError::NotSaved);
+        }
+        let mut conn = self.conn();
+        // Undone when dropped, so a failure can't leave it open and block the
+        // plays that come after.
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM listens; DELETE FROM song_artists; DELETE FROM songs;
+             DELETE FROM albums; DELETE FROM artists;",
         )?;
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        tx.commit()?;
+        self.cleared_at.store(now, Ordering::Relaxed);
+        // Only shrinks the file. It needs free space for a copy, and the rows
+        // are overwritten without it.
+        if let Err(err) = conn.execute_batch("VACUUM") {
+            tracing::warn!(error = %err, "could not shrink the cleared listening history");
+        }
+        let busy: bool = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if busy {
+            return Err(HistoryError::LogInUse);
+        }
         Ok(())
     }
 

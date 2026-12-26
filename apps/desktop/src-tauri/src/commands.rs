@@ -568,7 +568,16 @@ pub async fn history_chart(
 #[tauri::command]
 #[specta::specta]
 pub async fn history_clear(history: State<'_, History>) -> Result<(), String> {
-    with_history(&history, |history| history.clear()).await
+    let now = chrono::Utc::now().timestamp_millis();
+    with_history(&history, move |history| history.clear(now)).await
+}
+
+/// Whether the listening history is kept in its file. False when the file could
+/// not be opened, and what is heard now is lost on quit.
+#[tauri::command]
+#[specta::specta]
+pub fn history_saved(history: State<'_, History>) -> bool {
+    history.is_saved()
 }
 
 /// Runs `work` off the main thread: years of plays take a while to read or to

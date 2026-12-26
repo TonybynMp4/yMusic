@@ -1,6 +1,21 @@
-import type { Bucket, RecapBucket, RecapChartRange, RecapRange } from "@ymusic/ipc";
+import {
+  type Bucket,
+  historySaved,
+  isTauri,
+  type RecapBucket,
+  type RecapChartRange,
+  type RecapRange,
+} from "@ymusic/ipc";
 
 const DAY_MS = 86_400_000;
+
+/** Whether the history is kept in its file. Settled when the app starts. */
+export const savedQuery = {
+  queryKey: ["history-saved"],
+  queryFn: historySaved,
+  enabled: isTauri,
+  staleTime: Infinity,
+};
 
 /** What Recap covers: the last few days, a calendar year, or everything. */
 export type Period =
@@ -173,7 +188,8 @@ export function chartBars(
   const at = (day: number) => heard.get(day) ?? 0;
   // A January carries its year, so a run of months reads without the tooltip.
   // Past a year of months only Januaries and Julys get a label: the chart
-  // drops labels that would overlap, and it must never drop the year.
+  // drops labels that would overlap, and it must never drop the year. Februaries
+  // stay blank for the same reason: in a narrow window "F" takes the year's room.
   const month = (year: number, index: number, sparse = false): Bar => {
     const start = Date.UTC(year, index, 1) / DAY_MS;
     const date = new Date(start * DAY_MS);
@@ -186,7 +202,9 @@ export function chartBars(
             ? named === 6
               ? ABBR_MONTH.format(date)
               : ""
-            : SHORT_MONTH.format(date),
+            : named === 1
+              ? ""
+              : SHORT_MONTH.format(date),
       title: LONG_MONTH.format(date),
       listenedMs: at(start),
     };

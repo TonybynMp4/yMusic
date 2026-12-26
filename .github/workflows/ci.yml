@@ -139,24 +139,16 @@ jobs:
         env:
           INSTA_UPDATE: "no"
 
-      # rust-cache cleans dependencies by crate name, so every Cargo.lock
-      # change left the old builds behind and the cache grew to 13 GB. Before
-      # it saves, keep only the builds that clippy and test use now, which
-      # their JSON output lists by hash. Nothing but this crate recompiles
-      # (a file tauri writes into OUT_DIR mid-build always leaves it dirty), so
-      # this adds about 20 seconds, on main only.
+      # Nothing but this crate recompiles (a file tauri writes into OUT_DIR
+      # mid-build always leaves it dirty), so this adds about 20 seconds, on
+      # main only, where the cache is saved.
       - name: Prune stale Rust build output
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           { cargo clippy --all-targets --locked --message-format=json -- -D warnings
             cargo test --locked --no-run --message-format=json; } |
-            grep -oE -- '-[0-9a-f]{16}' | cut -c2- | sort -u > "$RUNNER_TEMP/live-hashes"
-          find target/debug/deps target/debug/build target/debug/.fingerprint -mindepth 1 -maxdepth 1 |
-            awk 'NR == FNR { live[$0]; next }
-              match($0, /-[0-9a-f]{16}(\.[a-z]+)?$/) && !(substr($0, RSTART + 1, 16) in live)' \
-              "$RUNNER_TEMP/live-hashes" - |
-            xargs -r rm -rf
+            "$GITHUB_WORKSPACE/.github/scripts/prune-rust-cache.sh"
 
   # Clippy on Windows, where different code compiles: WebView2, the registry,
   # the media controls. It only type-checks, so it needs no libmpv. The tests
@@ -175,26 +167,20 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           require-lockfile: true
 
-      - name: Read the Rust toolchain
-        id: toolchain
-        shell: bash
-        run: |
-          channel=$(sed -n 's/^channel = "\(.*\)"\r\?$/\1/p' apps/desktop/src-tauri/rust-toolchain.toml)
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
-        with:
-          toolchain: ${{ steps.toolchain.outputs.channel }}
-          components: clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: apps/desktop/src-tauri
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-rust
 
       # generate_context! embeds apps/desktop/dist, as in the rust job.
       - run: pnpm --filter @ymusic/desktop build
       - run: cargo clippy --all-targets --locked -- -D warnings
         working-directory: apps/desktop/src-tauri
+      # As in the rust job.
+      - name: Prune stale Rust build output
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo clippy --all-targets --locked --message-format=json -- -D warnings |
+            "$GITHUB_WORKSPACE/.github/scripts/prune-rust-cache.sh"
 
   # The workflows and the scripts beside them. actionlint checks every
   # workflow, and the shell in their run steps through the shellcheck its

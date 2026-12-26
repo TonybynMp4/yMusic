@@ -55,28 +55,7 @@ runs:
         save-cache: ${{ github.ref == 'refs/heads/main' }}
         require-lockfile: true
 
-    - name: Read the Rust toolchain
-      id: toolchain
-      shell: bash
-      run: |
-        channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' apps/desktop/src-tauri/rust-toolchain.toml)
-        echo "channel=$channel" >> "$GITHUB_OUTPUT"
-    - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
-      with:
-        toolchain: ${{ steps.toolchain.outputs.channel }}
-        components: rustfmt, clippy
-    - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      with:
-        workspaces: apps/desktop/src-tauri
-        # v1 starts over from the cache that kept every old dependency build;
-        # see the prune step in ci.yml.
-        prefix-key: v1-rust
-        # Keep the compiled dependencies even when a later step fails, so the
-        # rerun doesn't start cold.
-        cache-on-failure: true
-        # Pull requests restore main's cache but don't save their own, which
-        # would crowd main's out of the 10 GB limit.
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - uses: ./.github/actions/setup-rust
 
     - name: Finish installing build dependencies
       shell: bash

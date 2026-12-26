@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { defaultTuning, radioId, type VideoId } from "@ymusic/core";
 
-import { getAlbum, getArtist, getPlaylist } from "./browse.ts";
+import { getAlbum, getArtist, getHome, getHomeMore, getPlaylist, getShelfPage } from "./browse.ts";
 import { createPlayer, createYouTube } from "./client.ts";
 import { fetchSignatureTimestamp, getPlaybackTracking } from "./history.ts";
 import { getMix, getRadio, getSongYear, openMix } from "./radio.ts";
@@ -309,4 +309,30 @@ live("playback reporting against the real InnerTube", () => {
       expect(tracking?.watchtimeUrl).toMatch(/\/api\/stats\/watchtime\?/);
     },
   );
+});
+
+live("Home against the real InnerTube", () => {
+  it(
+    "loads signed out, page after page, with chips that narrow it",
+    { timeout: 30_000 },
+    async () => {
+      const youtube = await createYouTube({ fetch: globalThis.fetch });
+      const first = await getHome(youtube, null);
+      expect(first.shelves.length).toBeGreaterThan(0);
+      expect(first.chips.length).toBeGreaterThan(0);
+      if (!first.more) throw new Error("Home offered no second page");
+      const next = await getHomeMore(youtube, first.more);
+      expect(next.shelves.length).toBeGreaterThan(0);
+
+      const chip = await getHome(youtube, first.chips[0]!.params);
+      expect(chip.shelves.length).toBeGreaterThan(0);
+      expect(chip.shelves[0]!.title).not.toBe(first.shelves[0]!.title);
+    },
+  );
+
+  it("opens what New releases' More leads to", { timeout: 30_000 }, async () => {
+    const youtube = await createYouTube({ fetch: globalThis.fetch });
+    const items = await getShelfPage(youtube, "FEmusic_new_releases_albums", null);
+    expect(items.length).toBeGreaterThan(10);
+  });
 });

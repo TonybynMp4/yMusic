@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSignedInPlayer } from "./client.ts";
 import { NotPlayableError } from "./not-playable.ts";
+import type { BotGuardVm } from "./po-token.ts";
 import { resolveStream } from "./stream.ts";
 import { StreamResolver } from "./stream-resolver.ts";
 
@@ -14,6 +15,13 @@ vi.mock("./client.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./client.ts")>()),
   createPlayer: vi.fn<() => Promise<Innertube>>(client("VISIONOS")),
   createSignedInPlayer: vi.fn<typeof createSignedInPlayer>(client("WEB_REMIX")),
+  createVisitor: async () => "visitor",
+  createFallbackPlayer: client("TV_SIMPLY"),
+}));
+vi.mock("./po-token.ts", () => ({
+  PoTokenMinter: class {
+    mint = async (id: string) => `token for ${id}`;
+  },
 }));
 vi.mock("./player-script.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./player-script.ts")>()),
@@ -36,11 +44,23 @@ let asked: string[];
 /** What each client answers with, a lease unless a test says otherwise. */
 let refusals: Record<string, Error>;
 let resolver: StreamResolver;
+/** Answers every request with an empty page, so nothing reaches YouTube. */
+const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response());
+
+function createResolver(botguard?: BotGuardVm): StreamResolver {
+  return new StreamResolver({
+    fetch,
+    botguard,
+    playerScript: async () => ({}) as never,
+    cookie: () => cookie,
+  });
+}
 
 beforeEach(() => {
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.mocked(createSignedInPlayer).mockClear();
+  fetch.mockClear();
   cookie = "SID=test";
   asked = [];
   refusals = {};
@@ -50,11 +70,7 @@ beforeEach(() => {
     if (refusals[name]) throw refusals[name];
     return { itag: 251, playerClient: name } as StreamLease;
   });
-  resolver = new StreamResolver({
-    fetch: globalThis.fetch,
-    playerScript: async () => ({}) as never,
-    cookie: () => cookie,
-  });
+  resolver = createResolver();
 });
 
 describe("the player clients a song is tried on", () => {
@@ -90,6 +106,26 @@ describe("the player clients a song is tried on", () => {
     refusals = { WEB_REMIX: new Error("503"), VISIONOS: premiumOnly };
     await expect(resolver.resolve(song)).rejects.toBe(premiumOnly);
   });
+
+  it("ends with the PO-token client, with a token for the song", async () => {
+    resolver = createResolver({} as BotGuardVm);
+    refusals = { WEB_REMIX: new Error("503"), VISIONOS: new Error("503") };
+    expect((await resolver.resolve(song)).playerClient).toBe("TV_SIMPLY");
+    expect(asked).toEqual(["WEB_REMIX", "VISIONOS", "TV_SIMPLY"]);
+    expect(vi.mocked(resolveStream).mock.lastCall![2]).toMatchObject({
+      poToken: `token for ${song}`,
+    });
+  });
+
+  it("tries every client on a Premium-only song when signed out", async () => {
+    cookie = null;
+    resolver = createResolver({} as BotGuardVm);
+    refusals = { VISIONOS: premiumOnly };
+    expect((await resolver.resolve(song)).playerClient).toBe("TV_SIMPLY");
+    refusals = { VISIONOS: premiumOnly, TV_SIMPLY: new Error("503") };
+    await expect(resolver.resolve(song)).rejects.toBe(premiumOnly);
+    expect(asked).toEqual(["VISIONOS", "TV_SIMPLY", "VISIONOS", "TV_SIMPLY"]);
+  });
 });
 
 describe("the signed-in client", () => {
@@ -104,12 +140,6 @@ describe("the signed-in client", () => {
   });
 
   it("sends the cookie as it is after a rotation", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response());
-    resolver = new StreamResolver({
-      fetch,
-      playerScript: async () => ({}) as never,
-      cookie: () => cookie,
-    });
     await resolver.resolve(song);
     const sending = vi.mocked(createSignedInPlayer).mock.calls[0]![0].fetch;
     cookie = "SID=rotated";

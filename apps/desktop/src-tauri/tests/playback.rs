@@ -186,6 +186,35 @@ fn an_appended_track_follows_without_ending_the_queue() {
     assert!(recorder.errors().is_empty(), "{:?}", recorder.errors());
 }
 
+/// The library hands local files over as escaped `file://` URLs, and mpv's
+/// `path` gives the plain path back.
+#[test]
+fn an_appended_local_file_follows_without_ending_the_queue() {
+    let url = tauri::Url::from_file_path(fixture_url("tone.wav")).expect("an absolute path");
+    // An escaped "t", so the URL is not the path with `file://` in front.
+    let url = url.as_str().replace("tone.wav", "%74one.wav");
+
+    let (player, recorder) = player();
+    player
+        .load(track("first", fixture_url("tone.wav")))
+        .expect("load");
+    assert!(
+        recorder.wait_for(Duration::from_secs(10), |r| r.saw_playback()),
+        "never started playing"
+    );
+    player
+        .queue_next("first", Some(track("second", url)))
+        .expect("queue the next track");
+
+    assert!(
+        recorder.wait_for(Duration::from_secs(10), |r| !r.ended().is_empty()),
+        "never reached the end; events: {:?}",
+        recorder.events()
+    );
+    assert_eq!(recorder.advanced(), ["second"]);
+    assert_eq!(recorder.ended(), [Some("second".to_string())]);
+}
+
 #[test]
 fn a_next_track_taken_back_or_meant_for_another_song_is_not_played() {
     let (player, recorder) = player();

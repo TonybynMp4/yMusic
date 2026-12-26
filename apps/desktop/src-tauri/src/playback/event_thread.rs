@@ -6,7 +6,8 @@ use super::{
     Sink, State, OBSERVE_DURATION, OBSERVE_PAUSE, OBSERVE_TIME_POS, OBSERVE_VOLUME,
 };
 use libmpv2::{events::Event, Mpv};
-use std::{sync::Arc, thread};
+use reqwest::Url;
+use std::{path::Path, sync::Arc, thread};
 
 pub(super) fn spawn_event_thread(mpv: Arc<Mpv>, sink: Sink, state: State) {
     thread::Builder::new()
@@ -224,7 +225,7 @@ fn advance(mpv: &Mpv, state: &State) -> Advance {
     let path = mpv.get_property::<String>("path").ok();
     // The path is a stream URL with its signature in, so it stays out of the
     // log: the track ids say what went wrong.
-    if path.as_deref() != Some(next.url.as_str()) {
+    if !path.is_some_and(|path| is_path_of(&path, &next.url)) {
         tracing::warn!(
             track_id = current.as_deref(),
             expected = %next.track_id,
@@ -236,6 +237,17 @@ fn advance(mpv: &Mpv, state: &State) -> Advance {
     *current = Some(next.track_id.clone());
     state.loudness.lock().expect("loudness mutex").track_db = next.loudness_db;
     Advance::Joined(next.track_id)
+}
+
+/// Whether mpv's `path` is the file we loaded from `url`. mpv turns a `file://`
+/// URL into the path it stands for, and gives any other back as it was.
+fn is_path_of(path: &str, url: &str) -> bool {
+    path == url
+        || Url::parse(url)
+            .ok()
+            .filter(|url| url.scheme() == "file")
+            .and_then(|url| url.to_file_path().ok())
+            .is_some_and(|file| file == Path::new(path))
 }
 
 pub(super) fn read_position(mpv: &Mpv) -> Option<Position> {

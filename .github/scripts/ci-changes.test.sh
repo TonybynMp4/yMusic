@@ -39,6 +39,7 @@ expect ".github/workflows/release.yml"                "false false false true fa
 expect ".github/scripts/ci-changes.sh"                "false false false true false"
 expect ".github/workflows/ci.yml"                     "true false true true false"
 expect ".github/actions/setup-linux/action.yml"       "false false true true true"
+expect ".github/actions/setup-rust/action.yml"        "false false true true true"
 expect ".github/actions/setup-web/action.yml"         "true false true true false"
 expect ".github/scripts/release-notes.py"             "true false true true false"
 expect $'.github/dependabot.yml\nREADME.md'           "false true false true false"

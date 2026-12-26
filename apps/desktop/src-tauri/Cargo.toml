@@ -22,7 +22,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-opener = "2"
-tauri-plugin-sharekit = "0.3"
+# A release candidate, because no stable release compiles on Windows with the
+# `windows` crate Tauri uses.
+tauri-plugin-sharekit = "=0.4.0-rc.9"
 # 0.12 rather than 0.13, whose rustls builds aws-lc-rs and needs a C toolchain.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset", "system-proxy", "cookies", "gzip", "brotli"] }
 serde = { version = "1", features = ["derive"] }

@@ -3,14 +3,15 @@
 //! vibrancy. Also how a touchpad pinch reaches the page.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, Runtime, WebviewWindow,
 };
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+use super::is_wayland;
 
 /// What the window-state plugin saves and restores. Visibility stays out: with
 /// "Keep playing in the tray" the window is often hidden when the app quits,
@@ -49,48 +50,6 @@ pub fn save_state(window: &tauri::Window) {
         Ok(()) => *last = geometry,
         Err(error) => tracing::warn!("could not save the window state: {error}"),
     }
-}
-
-/// Whether GTK opens its windows on Wayland. Worked out once from the
-/// environment the way GDK does it, because the plugin is built before GTK
-/// starts.
-#[cfg(target_os = "linux")]
-fn is_wayland() -> bool {
-    static IS_WAYLAND: OnceLock<bool> = OnceLock::new();
-    *IS_WAYLAND.get_or_init(|| {
-        let display = std::env::var("WAYLAND_DISPLAY").ok();
-        let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-        let backend = std::env::var("GDK_BACKEND").ok();
-        // GDK falls back to X11 when it cannot connect, as it does with a
-        // `WAYLAND_DISPLAY` left over from another session.
-        wayland_first(backend.as_deref())
-            && wayland_socket(display.as_deref(), runtime_dir.as_deref())
-                .is_some_and(|socket| std::os::unix::net::UnixStream::connect(socket).is_ok())
-    })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn is_wayland() -> bool {
-    false
-}
-
-/// GDK tries the backends in `GDK_BACKEND` in order, and Wayland first when it
-/// is unset or `*`.
-fn wayland_first(gdk_backend: Option<&str>) -> bool {
-    let first = gdk_backend.and_then(|list| list.split(',').map(str::trim).find(|b| !b.is_empty()));
-    matches!(first, None | Some("wayland" | "*"))
-}
-
-/// The socket libwayland connects to: `WAYLAND_DISPLAY`, or `wayland-0` when
-/// it is unset, under `XDG_RUNTIME_DIR` unless it is absolute. GDK does not
-/// try Wayland at all without `XDG_RUNTIME_DIR`.
-fn wayland_socket(display: Option<&str>, runtime_dir: Option<&Path>) -> Option<PathBuf> {
-    let runtime_dir = runtime_dir?;
-    let display = display.unwrap_or("wayland-0");
-    if display.is_empty() {
-        return None;
-    }
-    Some(runtime_dir.join(display))
 }
 
 /// The main window's entry in the plugin's file, as far as placing it goes.
@@ -372,31 +331,6 @@ mod tests {
         width: 1100,
         height: 720,
     };
-
-    #[test]
-    fn tries_wayland_first_the_way_gdk_does() {
-        assert!(wayland_first(None));
-        assert!(wayland_first(Some("wayland,x11")));
-        assert!(wayland_first(Some("*")));
-        assert!(!wayland_first(Some("x11")));
-        assert!(!wayland_first(Some("x11,wayland")));
-    }
-
-    #[test]
-    fn finds_the_socket_libwayland_connects_to() {
-        let run = Path::new("/run/user/1000");
-        assert_eq!(
-            wayland_socket(Some("wayland-1"), Some(run)),
-            Some(run.join("wayland-1"))
-        );
-        assert_eq!(wayland_socket(None, Some(run)), Some(run.join("wayland-0")));
-        assert_eq!(
-            wayland_socket(Some("/tmp/wl"), Some(run)),
-            Some(PathBuf::from("/tmp/wl"))
-        );
-        assert_eq!(wayland_socket(Some(""), Some(run)), None);
-        assert_eq!(wayland_socket(Some("wayland-0"), None), None);
-    }
 
     #[test]
     fn leaves_a_window_whose_title_bar_is_on_a_screen() {

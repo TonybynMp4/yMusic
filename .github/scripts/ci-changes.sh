@@ -5,7 +5,7 @@
 #   web=true|false      the web job: oxlint, oxfmt, knip, typecheck, tests, build
 #   format=true|false   the format job: the oxfmt check alone, for a change
 #                       that needs nothing else from web; false when web runs
-#   rust=true|false     the rust job
+#   rust=true|false     the rust and rust-windows jobs
 #   github=true|false   the github job: actionlint, shellcheck, the test of
 #                       this script
 #   package=true|false  the package job: the release build of the .deb, and
@@ -42,7 +42,8 @@ classify() {
     apps/desktop/src-tauri/Cargo.toml | apps/desktop/src-tauri/Cargo.lock | \
       apps/desktop/src-tauri/build.rs | apps/desktop/src-tauri/tauri.conf.json | \
       apps/desktop/src-tauri/packaging/* | apps/desktop/src-tauri/icons/* | \
-      .github/workflows/package.yml | .github/actions/setup-linux/*)
+      .github/workflows/package.yml | .github/actions/setup-linux/* | \
+      .github/actions/setup-rust/*)
       package=true
       ;;
     # The Tauri CLI refuses to build when its npm packages and the crate
@@ -60,7 +61,7 @@ classify() {
       github=true
       ;;
     # What the rust job (and the release build) installs with.
-    .github/actions/setup-linux/*)
+    .github/actions/setup-linux/* | .github/actions/setup-rust/*)
       rust=true
       github=true
       ;;

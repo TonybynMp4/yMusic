@@ -139,24 +139,48 @@ jobs:
         env:
           INSTA_UPDATE: "no"
 
-      # rust-cache cleans dependencies by crate name, so every Cargo.lock
-      # change left the old builds behind and the cache grew to 13 GB. Before
-      # it saves, keep only the builds that clippy and test use now, which
-      # their JSON output lists by hash. Nothing but this crate recompiles
-      # (a file tauri writes into OUT_DIR mid-build always leaves it dirty), so
-      # this adds about 20 seconds, on main only.
+      # Nothing but this crate recompiles (a file tauri writes into OUT_DIR
+      # mid-build always leaves it dirty), so this adds about 20 seconds, on
+      # main only, where the cache is saved.
       - name: Prune stale Rust build output
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           { cargo clippy --all-targets --locked --message-format=json -- -D warnings
             cargo test --locked --no-run --message-format=json; } |
-            grep -oE -- '-[0-9a-f]{16}' | cut -c2- | sort -u > "$RUNNER_TEMP/live-hashes"
-          find target/debug/deps target/debug/build target/debug/.fingerprint -mindepth 1 -maxdepth 1 |
-            awk 'NR == FNR { live[$0]; next }
-              match($0, /-[0-9a-f]{16}(\.[a-z]+)?$/) && !(substr($0, RSTART + 1, 16) in live)' \
-              "$RUNNER_TEMP/live-hashes" - |
-            xargs -r rm -rf
+            "$GITHUB_WORKSPACE/.github/scripts/prune-rust-cache.sh"
+
+  # Clippy on Windows, where different code compiles: WebView2, the registry,
+  # the media controls. It only type-checks, so it needs no libmpv. The tests
+  # would have to link it, and Windows is to play through Media Foundation
+  # rather than ship libmpv, so they join once that player exists.
+  rust-windows:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          require-lockfile: true
+
+      - uses: ./.github/actions/setup-rust
+
+      # generate_context! embeds apps/desktop/dist, as in the rust job.
+      - run: pnpm --filter @ymusic/desktop build
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: apps/desktop/src-tauri
+      # As in the rust job.
+      - name: Prune stale Rust build output
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo clippy --all-targets --locked --message-format=json -- -D warnings |
+            "$GITHUB_WORKSPACE/.github/scripts/prune-rust-cache.sh"
 
   # The workflows and the scripts beside them. actionlint checks every
   # workflow, and the shell in their run steps through the shellcheck its
@@ -217,7 +241,7 @@ jobs:
   # pass quietly. pr-title is needed on pull requests only.
   ci-ok:
     if: always()
-    needs: [changes, web, format, rust, github, package, pr-title]
+    needs: [changes, web, format, rust, rust-windows, github, package, pr-title]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -229,6 +253,7 @@ jobs:
           FORMAT_NEEDED: ${{ needs.changes.outputs.format }}
           RUST: ${{ needs.rust.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
+          RUST_WINDOWS: ${{ needs.rust-windows.result }}
           # Not GITHUB and GITHUB_NEEDED, after the job as the others are:
           # GitHub reserves the GITHUB_ prefix for its own variables.
           WORKFLOWS: ${{ needs.github.result }}
@@ -257,6 +282,7 @@ jobs:
           check web "$WEB" "$WEB_NEEDED"
           check format "$FORMAT" "$FORMAT_NEEDED"
           check rust "$RUST" "$RUST_NEEDED"
+          check rust-windows "$RUST_WINDOWS" "$RUST_NEEDED"
           check github "$WORKFLOWS" "$WORKFLOWS_NEEDED"
           check package "$PACKAGE" "$PACKAGE_NEEDED"
           check pr-title "$PR_TITLE" "$PR_TITLE_NEEDED"

@@ -29,8 +29,9 @@ updates:
       cargo:
         update-types: [minor, patch]
 
+  # "/" covers the workflows but not the actions of our own.
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/*]
     schedule:
       interval: weekly
     commit-message:

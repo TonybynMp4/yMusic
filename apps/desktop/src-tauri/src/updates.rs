@@ -31,6 +31,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The packaged binary, which `dpkg -i` has just replaced.
+#[cfg(unix)]
 const INSTALLED_BINARY: &str = "/usr/bin/ymusic";
 
 /// Far above the real package (about 5 MB), so a wrong asset can't fill memory.

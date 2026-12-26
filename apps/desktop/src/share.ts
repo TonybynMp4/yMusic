@@ -31,8 +31,8 @@ export function shareUrl(shared: Shared): string | null {
  * What to do when the system share sheet refuses, from the plugin's error
  * text (its errors reach the page as their messages). Linux has no sheet and
  * gets the app's dialog, as does the browser in development, where there is
- * no Tauri at all. Closing the sheet on Windows is an error too ("Windows API
- * error: Share cancelled") and needs nothing; anything else is shown.
+ * no Tauri at all. Closing the sheet on Windows or macOS is an error too ("Share
+ * cancelled") and needs nothing; anything else is shown.
  */
 export function shareFailure(error: unknown, inTauri: boolean): "dialog" | "cancelled" | "failed" {
   if (!inTauri) return "dialog";

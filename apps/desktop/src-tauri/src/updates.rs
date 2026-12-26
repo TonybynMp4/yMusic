@@ -254,7 +254,7 @@ async fn install_package(current: &Version, package: &Package) -> Result<(), Str
     let deb = download(&client, &package.url, MAX_PACKAGE_BYTES).await?;
     let signature = std::str::from_utf8(&signature)
         .map_err(|_| "The update's signature is not text.".to_string())?;
-    verify(&deb, signature, PUBLIC_KEY)?;
+    verify(&deb, &package.name, signature, PUBLIC_KEY)?;
 
     let sealed = sealed(&deb).map_err(|error| format!("Could not hold the update: {error}"))?;
     drop(deb);
@@ -288,8 +288,10 @@ async fn download(client: &reqwest::Client, url: &str, limit: usize) -> Result<V
 }
 
 /// Checks `data` against a minisign `signature` from `public_key`, both
-/// base64-wrapped the way `tauri signer` writes them.
-pub fn verify(data: &[u8], signature: &str, public_key: &str) -> Result<(), String> {
+/// base64-wrapped the way `tauri signer` writes them. The signature must have
+/// been made for a file called `name`: every release is signed with the same
+/// key, so the bytes alone would let an old package pass for a new one.
+pub fn verify(data: &[u8], name: &str, signature: &str, public_key: &str) -> Result<(), String> {
     let unwrap = |text: &str, what: &str| {
         base64::engine::general_purpose::STANDARD
             .decode(text.trim())
@@ -302,7 +304,19 @@ pub fn verify(data: &[u8], signature: &str, public_key: &str) -> Result<(), Stri
     let signature = minisign_verify::Signature::decode(&unwrap(signature, "update's signature")?)
         .map_err(|error| format!("The update's signature is not valid: {error}"))?;
     key.verify(data, &signature, false)
-        .map_err(|_| "The update's signature does not match. It was not installed.".to_string())
+        .map_err(|_| "The update's signature does not match. It was not installed.".to_string())?;
+    // The trusted comment, `timestamp:<seconds>\tfile:<name>`, is signed too.
+    let signed = signature
+        .trusted_comment()
+        .split('\t')
+        .find_map(|field| field.strip_prefix("file:"));
+    if signed != Some(name) {
+        return Err(format!(
+            "The update is signed as {}, not {name}. It was not installed.",
+            signed.unwrap_or("an unnamed file")
+        ));
+    }
+    Ok(())
 }
 
 /// The verified package in a memfd that nothing can change any more, not even
@@ -518,14 +532,33 @@ mod tests {
 
     #[test]
     fn accepts_a_signature_from_the_key() {
-        assert_eq!(verify(PAYLOAD, TEST_SIGNATURE, TEST_KEY), Ok(()));
+        assert_eq!(verify(PAYLOAD, "payload", TEST_SIGNATURE, TEST_KEY), Ok(()));
     }
 
     #[test]
     fn rejects_a_changed_package_or_another_key() {
-        assert!(verify(b"yMusic update!", TEST_SIGNATURE, TEST_KEY).is_err());
-        assert!(verify(PAYLOAD, TEST_SIGNATURE, PUBLIC_KEY).is_err());
-        assert!(verify(PAYLOAD, "not base64", TEST_KEY).is_err());
+        assert!(verify(b"yMusic update!", "payload", TEST_SIGNATURE, TEST_KEY).is_err());
+        assert!(verify(PAYLOAD, "payload", TEST_SIGNATURE, PUBLIC_KEY).is_err());
+        assert!(verify(PAYLOAD, "payload", "not base64", TEST_KEY).is_err());
+    }
+
+    #[test]
+    fn rejects_a_signed_package_under_another_name() {
+        assert_eq!(
+            verify(PAYLOAD, "ymusic_0.5.0_amd64.deb", TEST_SIGNATURE, TEST_KEY),
+            Err("The update is signed as payload, not ymusic_0.5.0_amd64.deb. It was not installed.".into())
+        );
+    }
+
+    #[test]
+    fn rejects_a_signature_whose_file_name_was_edited() {
+        let engine = &base64::engine::general_purpose::STANDARD;
+        let text = String::from_utf8(engine.decode(TEST_SIGNATURE).unwrap()).unwrap();
+        let edited = engine.encode(text.replace("file:payload", "file:renamed"));
+        assert_eq!(
+            verify(PAYLOAD, "renamed", &edited, TEST_KEY),
+            Err("The update's signature does not match. It was not installed.".into())
+        );
     }
 
     #[test]

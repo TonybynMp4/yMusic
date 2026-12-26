@@ -24,7 +24,7 @@ The **Listening history on this device** setting turns recording off. A play alr
 
 The history lives in `userdata.sqlite3` in the app data directory, apart from `library.sqlite3`. The library index is a cache that drops and rescans on a schema change. The history can't be rebuilt, so it migrates instead. `history/schema.rs` holds an ordered list of SQL migrations, and `PRAGMA user_version` counts how many have run. A change is a new entry at the end, and released entries are never edited.
 
-A file that is damaged, read-only or from a newer build is refused and left as it is. The app then runs on an in-memory stand-in, lost on quit. `history_saved` tells the page, so Recap says the saved history is missing, and Settings disables the clear button, since it could only empty the stand-in.
+A file that is damaged, read-only or from a newer build is refused and left as it is. The app then runs on an in-memory stand-in, lost on quit. `history_saved` tells the page, so Recap says the saved history is missing, and Settings disables the clear button, since it could only empty the stand-in, and the Takeout import, since its plays would be lost on quit.
 
 `userdata.sqlite3` is the user-data database PLAN.md called for: the data a rescan can't rebuild. Links, download records and the like join it as later entries in the same migration list, which moves out of `history/` when the second user of it arrives.
 
@@ -102,7 +102,9 @@ A file can also hold at most two million plays, and a ZIP at most 50,000 entries
 
 Choosing a file (`history_pick_takeout`) keeps its parsed plays in Rust and gives the webview a token for them, so the webview never supplies a path and the file is parsed once. Rust holds one preview at a time. `history_import_takeout` spends the token only when the import succeeds, so a failed one can be tried again. Cancel (`history_discard_takeout_preview`), leaving Settings, choosing another file and clearing the history all drop it. An import looks its token up only once it holds the database, so one that waited for a clear writes nothing.
 
-Because Takeout entries carry no duration or listen time, each imported play estimates its length from the stored duration if known or 180 seconds otherwise, clamped by the gap to the next play. Takeout can list one play twice, so repeats of a song at the same second are dropped before the gaps are worked out. Otherwise the zero-second gap between the two would make the play look skipped. Native plays recorded by yMusic within two minutes for the same canonical song always win. Channels ending in " - Topic" (and localized equivalents) are marked `kind = 'song'` so they do not clutter the unmatched video queue. Recap notes when a range includes imported estimates.
+Because Takeout entries carry no duration or listen time, each imported play estimates its length from the stored duration if known or 180 seconds otherwise, clamped by the gap to the next play. Takeout can list one play twice, so repeats of a song at the same second are dropped before the gaps are worked out. Otherwise the zero-second gap between the two would make the play look skipped. Native plays recorded by yMusic within two minutes for the same canonical song always win. Channels ending in " - Topic" (and localized equivalents) are marked `kind = 'song'` so they do not clutter the unmatched video queue. Recap notes when a range includes imported plays.
+
+Takeout appears to list a song at most once per UTC day: a real export covering years of YouTube Music plays had no song twice in a day. An imported play count is therefore the number of days a song was played, and one played on repeat ranks lower than in YouTube's own Recap. The missing plays can't be recovered, so Recap's note says that repeats are missing.
 
 An import never renames an artist that is already known. The file is older than what the app heard itself, and undoing could not bring the name back.
 

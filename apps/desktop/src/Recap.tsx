@@ -129,7 +129,8 @@ export function RecapView(props: {
 
       {data?.hasEstimates && !recap.isError && (
         <p className="text-xs text-muted-foreground">
-          Listening time includes estimates from imported YouTube Music history.
+          Imported YouTube Music history has each song at most once a day, so repeats are missing
+          and listening time is estimated.
         </p>
       )}
 

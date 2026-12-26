@@ -243,6 +243,9 @@ export class YouTubeEngine {
     return getRadioCover(await this.#browseClient(), playlistId);
   }
 
+  // `setSaved` and `setSubscribed` still go through youtubei.js's own helpers,
+  // which send the cookie as the plain web client and not as `callMusic` does.
+
   /** Saves an album or playlist to the library, or removes it. `id` is the bare playlist id. */
   async setSaved(id: string, saved: boolean): Promise<void> {
     const youtube = await this.#signedIn();

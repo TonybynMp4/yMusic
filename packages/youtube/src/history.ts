@@ -2,6 +2,7 @@ import type { VideoId } from "@ymusic/core";
 import type { Innertube } from "youtubei.js";
 
 import type { FetchLike } from "./client.ts";
+import { callMusic } from "./innertube.ts";
 import { currentPlayerId, playerScriptUrl } from "./player-script.ts";
 
 /**
@@ -50,10 +51,9 @@ export async function getPlaybackTracking(
   signatureTimestamp: number,
   playlistId: string | null = null,
 ): Promise<PlaybackTracking | null> {
-  const response = await youtube.actions.execute("/player", {
+  const response = await callMusic(youtube, "/player", {
     videoId,
     ...(playlistId ? { playlistId } : {}),
-    client: "YTMUSIC",
     playbackContext: { contentPlaybackContext: { signatureTimestamp } },
   });
   return trackingFrom(response.data as RawPlayer);

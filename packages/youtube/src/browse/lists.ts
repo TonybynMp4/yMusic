@@ -1,6 +1,7 @@
 import type { Track } from "@ymusic/core";
 import { YTNodes, type Innertube } from "youtubei.js";
 
+import { callMusicParsed } from "../innertube.ts";
 import { toTrack, type RawSong } from "../parse.ts";
 
 /** Lists that arrive a page at a time: a grid of cards or a shelf of rows. */
@@ -30,11 +31,7 @@ export async function rowsAfter(youtube: Innertube, list: RawList | undefined): 
   const items = [...rowsOf(list)];
   let token = list?.continuation ?? null;
   for (let pages = 1; token && pages < MAX_LIBRARY_PAGES; pages++) {
-    const next = await youtube.actions.execute("/browse", {
-      continuation: token,
-      client: "YTMUSIC",
-      parse: true,
-    });
+    const next = await callMusicParsed(youtube, "/browse", { continuation: token });
     const more = next.continuation_contents as RawList | undefined;
     items.push(...rowsOf(more));
     token = more?.continuation ?? null;

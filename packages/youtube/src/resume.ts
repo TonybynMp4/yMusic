@@ -2,6 +2,7 @@ import { Parser, YTNodes, type Innertube } from "youtubei.js";
 import { videoIdFromTrackId, type Track, type VideoId } from "@ymusic/core";
 
 import { playlistIdFromBrowseId } from "./browse.ts";
+import { callMusic } from "./innertube.ts";
 import { radioFrom } from "./radio.ts";
 import { ratingFrom, type Rating, type RawNext } from "./rating.ts";
 
@@ -41,11 +42,10 @@ interface RawRow {
 
 /** The account's last queue, from whichever device played it. Null when there is none. */
 export async function getServerQueue(youtube: Innertube): Promise<ServerQueue | null> {
-  const response = await youtube.actions.execute("/next", {
+  const response = await callMusic(youtube, "/next", {
     watchNextType: "WATCH_NEXT_TYPE_GET_QUEUE",
     queueContextParams: "",
     isAudioOnly: true,
-    client: "YTMUSIC",
   });
   // Parsed by hand: the parsed answer drops the queue's name and origin,
   // which are read from the raw one.
@@ -145,14 +145,13 @@ export async function setServerQueue(
   videoId: VideoId,
   playlistId: string | null,
 ): Promise<Rating> {
-  const response = await youtube.actions.execute("/next", {
+  const response = await callMusic(youtube, "/next", {
     videoId,
     ...(playlistId ? { playlistId: playlistIdFromBrowseId(playlistId) } : {}),
     enablePersistentPlaylistPanel: true,
     tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
     isAudioOnly: true,
     queueContextParams: "",
-    client: "YTMUSIC",
   });
   return ratingFrom(response.data as RawNext);
 }

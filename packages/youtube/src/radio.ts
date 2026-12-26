@@ -1,6 +1,7 @@
 import { YTNodes, type Innertube } from "youtubei.js";
 import { trackIdForVideo, type Track, type VideoId } from "@ymusic/core";
 
+import { callMusicParsed } from "./innertube.ts";
 import { toTrack, type RawSong } from "./parse.ts";
 import type { RawThumbnail } from "./thumbnails.ts";
 
@@ -45,12 +46,10 @@ export async function getMix(
   playlistId: string,
   videoId: string | null,
 ): Promise<Track[]> {
-  const response = await youtube.actions.execute("/next", {
+  const response = await callMusicParsed(youtube, "/next", {
     playlistId,
     ...(videoId ? { videoId } : {}),
     params: START_MIX,
-    client: "YTMUSIC",
-    parse: true,
   });
   const panel = response.contents_memo?.getType(YTNodes.PlaylistPanel)[0];
   return radioFrom((panel ?? {}) as unknown as UpNextResponse, null);
@@ -62,11 +61,9 @@ export async function getMix(
  * row has no album, as for a music video.
  */
 export async function getSongYear(youtube: Innertube, videoId: VideoId): Promise<number | null> {
-  const response = await youtube.actions.execute("/next", {
+  const response = await callMusicParsed(youtube, "/next", {
     videoId,
     isAudioOnly: true,
-    client: "YTMUSIC",
-    parse: true,
   });
   const panel = response.contents_memo?.getType(YTNodes.PlaylistPanel)[0];
   const tracks = radioFrom((panel ?? {}) as unknown as UpNextResponse, null);

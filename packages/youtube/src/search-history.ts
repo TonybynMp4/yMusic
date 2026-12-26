@@ -1,5 +1,7 @@
 import type { Innertube } from "youtubei.js";
 
+import { callMusic } from "./innertube.ts";
+
 /** A past search on the account. */
 export interface SearchHistoryEntry {
   query: string;
@@ -27,10 +29,7 @@ interface RawSuggestions {
  * history, as `historySuggestionRenderer`s.
  */
 export async function getSearchHistory(youtube: Innertube): Promise<SearchHistoryEntry[]> {
-  const response = await youtube.actions.execute("/music/get_search_suggestions", {
-    input: "",
-    client: "YTMUSIC",
-  });
+  const response = await callMusic(youtube, "/music/get_search_suggestions", { input: "" });
   return searchHistoryFrom(response.data as RawSuggestions);
 }
 
@@ -59,8 +58,5 @@ export async function removeSearchHistory(
   youtube: Innertube,
   feedbackToken: string,
 ): Promise<void> {
-  await youtube.actions.execute("/feedback", {
-    feedbackTokens: [feedbackToken],
-    client: "YTMUSIC",
-  });
+  await callMusic(youtube, "/feedback", { feedbackTokens: [feedbackToken] });
 }

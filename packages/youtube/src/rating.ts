@@ -1,6 +1,8 @@
 import type { Innertube } from "youtubei.js";
 import type { VideoId } from "@ymusic/core";
 
+import { callMusic } from "./innertube.ts";
+
 /** A song's thumbs up or down on the account. `none` is YouTube's `INDIFFERENT`. */
 export type Rating = "like" | "dislike" | "none";
 
@@ -61,15 +63,11 @@ const ENDPOINTS: Record<Rating, string> = {
   none: "/like/removelike",
 };
 
-/**
- * Sent as YouTube Music's web client does. youtubei.js's own `interact.like`
- * goes through the TV client, and a web session's cookie on another client
- * is the mismatch YouTube flags.
- */
+/** youtubei.js's own `interact.like` would send the TV client, see `innertube.ts`. */
 export async function setRating(
   youtube: Innertube,
   videoId: VideoId,
   rating: Rating,
 ): Promise<void> {
-  await youtube.actions.execute(ENDPOINTS[rating], { target: { videoId }, client: "YTMUSIC" });
+  await callMusic(youtube, ENDPOINTS[rating], { target: { videoId } });
 }

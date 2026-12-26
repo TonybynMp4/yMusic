@@ -1,6 +1,7 @@
 import { ArtistPage, BrowseCard, type CardShelf, type Track } from "@ymusic/core";
 import { YTNodes, type Innertube } from "youtubei.js";
 
+import { callMusicParsed } from "../innertube.ts";
 import { toTrack, type RawSong } from "../parse.ts";
 import { squareCrop, toThumbnails } from "../thumbnails.ts";
 import { rowsAfter, listIn } from "./lists.ts";
@@ -100,11 +101,9 @@ export async function getDiscography(
   id: string,
   params: string | null,
 ): Promise<BrowseCard[]> {
-  const first = await youtube.actions.execute("/browse", {
+  const first = await callMusicParsed(youtube, "/browse", {
     browseId: id,
     ...(params ? { params: decodeURIComponent(params) } : {}),
-    client: "YTMUSIC",
-    parse: true,
   });
   const list = listIn(first.contents_memo?.getType(YTNodes.Grid, YTNodes.MusicShelf));
   return cardsOf(await rowsAfter(youtube, list), "album");

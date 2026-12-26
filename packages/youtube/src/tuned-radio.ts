@@ -1,15 +1,15 @@
 import type { Innertube } from "youtubei.js";
 import { radioArtist, type RadioChip, type RadioCover } from "@ymusic/core";
 
+import { callMusic } from "./innertube.ts";
 import { START_MIX } from "./radio.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /** The raw `/next` answer for a mix, as YouTube Music's own "Start radio" asks for it. */
 async function nextOf(youtube: Innertube, playlistId: string): Promise<unknown> {
-  const response = await youtube.actions.execute("/next", {
+  const response = await callMusic(youtube, "/next", {
     playlistId,
     params: START_MIX,
-    client: "YTMUSIC",
   });
   return response.data;
 }
@@ -132,10 +132,7 @@ export async function getRadioCover(
   youtube: Innertube,
   playlistId: string,
 ): Promise<RadioCover | null> {
-  const response = await youtube.actions.execute("/browse", {
-    browseId: `VL${playlistId}`,
-    client: "YTMUSIC",
-  });
+  const response = await callMusic(youtube, "/browse", { browseId: `VL${playlistId}` });
   return radioCoverFrom(response.data);
 }
 

@@ -8,6 +8,7 @@ import {
 } from "@ymusic/core";
 
 import { artistsFromRuns, playlistIdFromBrowseId, type RawText } from "./browse.ts";
+import { callMusic } from "./innertube.ts";
 import { toTrack, type RawSong } from "./parse.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
@@ -54,10 +55,9 @@ export async function searchMusic(
 ): Promise<{ results: SearchResults; more: SearchMore | null }> {
   const trimmed = query.trim();
   if (trimmed.length === 0) return { results: { top: null, shelves: [], filters: [] }, more: null };
-  const response = await youtube.actions.execute("/search", {
+  const response = await callMusic(youtube, "/search", {
     query: trimmed,
     ...(filter ? { params: FILTERS[filter].params } : {}),
-    client: "YTMUSIC",
   });
   const search = new YTMusic.Search(response, youtube.actions, filter !== null);
   return {

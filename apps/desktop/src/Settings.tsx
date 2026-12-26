@@ -360,14 +360,13 @@ const SEARCH_HISTORY_DETAIL: Record<SearchHistory, string> = {
 };
 
 const SHUFFLE_WITH: { value: ShuffleWith; label: string }[] = [
-  { value: "ymusic", label: "New each time" },
+  { value: "ymusic", label: "yMusic's" },
   { value: "youtube", label: "YouTube Music's" },
 ];
 
 const SHUFFLE_DESCRIPTION: Record<ShuffleWith, string> = {
-  ymusic: "Shuffle picks a new order every time.",
-  youtube:
-    "Shuffle on a playlist, album or artist plays YouTube Music's order, which stays the same for a while, as it does in YouTube Music.",
+  ymusic: "yMusic shuffles the songs itself, and Fewer repeats applies.",
+  youtube: "Shuffle on a playlist, album or artist plays the order YouTube Music picks.",
 };
 
 const STABLE_VOLUME: { value: StableVolume; label: string }[] = [

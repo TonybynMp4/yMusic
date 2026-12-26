@@ -42,7 +42,8 @@ tauri-plugin-dialog = "2.7.3"
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 keyring = "4"
 chacha20poly1305 = "0.11"
-tokio = { version = "1", features = ["fs", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "macros", "rt", "sync", "time"] }
+tokio-util = { version = "0.7", default-features = false }
 tauri-plugin-single-instance = "2"
 semver = "1"
 # Checks the updater's package signatures, which `tauri signer` writes as base64.
@@ -57,6 +58,10 @@ tracing = "0.1"
 # `tracing-log` bridges the crates that still log through `log` (tauri, reqwest,
 # keyring) into the same subscriber; `chrono` stamps lines in local time.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "chrono", "env-filter", "fmt", "smallvec", "std", "tracing-log"] }
+unicode-normalization = "0.1"
+ort = { version = "2.0.0-rc.15", features = ["download-binaries", "copy-dylibs"] }
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test", "protocol-asset", "tray-icon"] }

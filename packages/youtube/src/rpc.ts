@@ -51,6 +51,7 @@ export interface EngineWorkerApi {
   removeSearchHistory: YouTubeEngine["removeSearchHistory"];
   radio: YouTubeEngine["radio"];
   songYear: YouTubeEngine["songYear"];
+  trackInfo: YouTubeEngine["trackInfo"];
   album: YouTubeEngine["album"];
   artist: YouTubeEngine["artist"];
   discography: YouTubeEngine["discography"];

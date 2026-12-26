@@ -10,6 +10,7 @@ expression: changed
   "closeToTray": false,
   "includePrereleases": false,
   "keepListeningHistory": true,
+  "matchWithAccount": false,
   "pauseWatchHistory": true,
   "searchHistory": "youtube",
   "skipDisliked": false,

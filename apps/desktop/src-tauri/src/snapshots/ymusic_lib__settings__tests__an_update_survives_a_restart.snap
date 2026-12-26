@@ -10,6 +10,7 @@ expression: "SettingsStore::open(path).get()"
   "skipDisliked": false,
   "pauseWatchHistory": false,
   "keepListeningHistory": true,
+  "matchWithAccount": false,
   "searchHistory": "youtube",
   "closeToTray": false,
   "checkForUpdates": true,

@@ -24,18 +24,19 @@ The **Listening history on this device** setting turns recording off. A play alr
 
 The history lives in `userdata.sqlite3` in the app data directory, apart from `library.sqlite3`. The library index is a cache that drops and rescans on a schema change. The history can't be rebuilt, so it migrates instead. `history/schema.rs` holds an ordered list of SQL migrations, and `PRAGMA user_version` counts how many have run. A change is a new entry at the end, and released entries are never edited.
 
-A file that is damaged, read-only or from a newer build is refused and left as it is. The app then runs on an in-memory stand-in, lost on quit. `history_saved` tells the page, so Recap says the saved history is missing, and Settings disables the clear button, since it could only empty the stand-in.
+A file that is damaged, read-only or from a newer build is refused and left as it is. The app then runs on an in-memory stand-in, lost on quit. `history_saved` tells the page, so Recap says the saved history is missing, and Settings disables the clear button, since it could only empty the stand-in, and the Takeout import, since its plays would be lost on quit.
 
 `userdata.sqlite3` is the user-data database PLAN.md called for: the data a rescan can't rebuild. Links, download records and the like join it as later entries in the same migration list, which moves out of `history/` when the second user of it arrives.
 
 The migrations are a dozen lines, written by hand rather than with `rusqlite_migration`. That crate pins one rusqlite minor version per release, and the app already moved rusqlite twice.
 
-Five tables:
+Six tables (through migration 5):
 
-- `listens` has one row per play: the song, when it started, the time heard, the UTC offset at the time, and whether it counted.
-- `songs` has the track id, title, album, length and, for another version of a known song, the link to it. Plays point at its row number, so the track id is stored once.
+- `listens` has one row per play: the song, when it started, the time heard, the UTC offset at the time, whether it counted, and an optional `import_id` for imported batches.
+- `songs` has the track id, title, album, length, `kind` (`song`, `video`, or `local`), `version_of` for another version of a known song, and `version_by`, which says who decided that: `rule`, `youtube`, `user` or `model` for a link, `none` for a song kept separate, and `reviewed` for one confirmed as it is. `none` stops other songs linking to it too. A `reviewed` song can still have versions of its own. Plays point at its row number, so the track id is stored once.
+- `imports` records each imported batch (service, timestamp, file name) so an import can be undone cleanly.
 - `albums` has the title, YouTube's browse id if any, the artist and the cover.
-- `artists` has the name and, if any, the channel id.
+- `artists` has the name and, if any, the channel id and the picture's URL.
 - `song_artists` links each song to its artists, in order.
 
 Times are stored in whole seconds. The rest of the app counts in milliseconds, and `history/mod.rs` converts on the way in and out. Whether a play counts is decided before rounding.
@@ -57,13 +58,23 @@ Recap opens from the account menu, as on YouTube Music, signed in or not: it rea
 `history_recap` returns, for the range:
 
 - Minutes listened, plays, and how many songs and artists were played.
-- The top ten songs, artists and albums, ranked by plays, then by time. An artist's picture is the art of their most played song, since the history has no artist images.
+- The top ten songs, artists and albums, ranked by plays, then by time. An artist's picture comes from their YouTube Music page (see [Artist pictures](#artist-pictures)).
 
 The page is a grid of cards: the top song, which plays from its cover or its Play button, beside the top artist, then the totals, the chart, the top songs beside the top artists, and the top albums. It lays out by its own width through container queries rather than the window's, since the sidebar takes part of it. Clicking a top song plays the top songs from it. Artists and albums with a YouTube id open their page.
 
 The top song's card glows in its cover's colour from one corner. `coverColor.ts` draws the cover onto an 8 by 8 canvas, averages the pixels weighted by how vivid each is, then lifts the result to a set brightness so a mostly dark cover still shows its hue. Black and white art glows grey. The glow fades in once the colour is read. The canvas can read the pixels because the `img` scheme answers any origin. A blurred copy of the cover was used before, but WebKit drew it with vertical streaks. A light grain over the gradient hides its 8-bit colour steps. It sits inside the layer that fades in: beside it, WebKit ignored the grain's blend mode during the fade, and the card darkened in one step at the end.
 
 While a period not read yet loads, the cards turn into skeletons of their shape and the picked chip shows a spinner, once the read has taken 150 ms. Most reads take a few milliseconds, so this rarely shows. A period with nothing heard says so and still shows the chart, whose own timeframe may have plays.
+
+### Artist pictures
+
+A play doesn't come with a picture of the artist, and an imported one has no cover either. So when Recap shows an artist with a channel id and no saved picture, it reads their artist page and `history_set_artist_picture` keeps the URL in `artists.picture`. That is one request per artist, for the ones in the top list only. It goes out through the client with no cookie, so YouTube sees which artists were asked for but not the account. The setting's description says so.
+
+A saved picture is not refreshed. An artist only heard from local files, or whose page has no picture, gets the cover of their most played song, and an icon when there is none. A page that couldn't be read is asked for again the next time Recap opens.
+
+### Songs with no cover
+
+An imported song has no album, cover or length, because Takeout has none. Recap would play it that way, and the play would save nothing new. So when the current song is a YouTube one without a cover, `useTrackDetails` asks YouTube for it, without the account, and puts the answer in the queue. The history then saves the album with the play, and every earlier play of that song counts for the album too. A song not played again stays without one, so Top albums leaves out much of a fresh import.
 
 ### The chart
 
@@ -75,16 +86,55 @@ The query adds the range's plays up per song once, into a temporary table, and b
 
 ### One song, several ids
 
-YouTube Music has one id for a song and another for its official video, and a local copy has its own. Plays are stored under the id that played. The first time a song is heard, `link_version` looks for one already known with the same title and main artist, and stores the link in `songs.version_of`. It is done once per song and never worked out again. Recap adds the plays of every version to the song they link to, which supplies the title, cover and album. That is the version with an album, whichever was heard first.
+YouTube Music has one id for a song, another for its official video, and often separate Topic ids for single, EP, album, and reissue releases; a local copy has its own id too. Plays are stored under the id that played. The first time a song is heard, `link_version` looks for one already known with the same main artist and an agreeing title key, and stores the link in `songs.version_of` with `version_by = 'rule'`. It is done once per song and never worked out again. Recap adds the plays of every version to the canonical song they link to, which supplies the title, cover, and album. `prefer_album_version` promotes a song with an album (or an official `kind = 'song'` over a video with no album) to canonical while preserving link reasons. It leaves alone the links confirmed in Match songs (`user` and `model`) and "keep separate" rows, and a local file never takes over from an official song.
 
-`history/title.rs` compares titles without case, the artist in front ("Daft Punk - "), guest credits ("feat.") and labels such as "(Official Video)" or "(Audio)". Anything else in brackets names another recording and keeps it apart: "(Live)", "(Remix)", "(2022 Remaster)". Of 211 official videos by 30 artists, checked in December 2026, 171 matched a song this way, and most of the rest were live versions, remixes and covers. The rule misses a title written differently on the two, such as "群青 - Gunjō" and "群青". It also adds up two recordings whose titles differ only by the guest, or not at all, such as an "Intro" on two albums.
+`history/title.rs` generates a set of normalized keys per title and matches two titles when any key agrees. It strips case, upload labels like "(Official Video)", "[4K]", or trailing " - Lyric Video", guest credits ("feat."), multi-artist leading segments ("benny blanco, Marshmello & Vance Joy - You"), trailing "/ Artist", tight "ARTIST-title" prefixes, and quoted titles ("YOASOBI「ラブレター」Official Music Video"). Kept brackets compare as sorted words ("(2022 - Remaster)" equals "(2022 Remaster)"), two-script titles ("群青 - Gunjō") emit one key per script while keeping dropped-side brackets, two titles that both have two scripts must agree in both, leading native-script prefixes before Latin titles ("거미줄 VENOM") keep non-Latin brackets and native version markers ("(라이브)", "日本語版") intact, Latin accents fold without disturbing non-Latin phonemic marks (Japanese dakuten and Devanagari vowel signs stay distinct), "&" folds to "and", "ver." to "version", and punctuation outside brackets is ignored. A song more than 30 seconds longer than its video is treated as another cut and kept apart; videos may run longer for an intro or outro.
 
-YouTube links the two itself, as the `counterpart` of a row in the up-next panel, but only for signed-in accounts. Signed out, no reply carries the link, so the rule can't depend on it. When a queued track came from such a row, `radioFrom` keeps the other id as `Track.counterpart`, and the play sends it along. `link_counterpart` then joins the two groups if the counterpart has been heard, even when their titles differ. A counterpart not heard yet links nothing, and the title rule still applies when it plays. The song a radio grew from has no counterpart: its track comes from wherever it was started, such as search.
+YouTube links a song and video itself as the `counterpart` of a row in the up-next panel, but only for signed-in accounts. Signed out, no reply carries the link, so the rule cannot depend on it. When a queued track came from such a row, `radioFrom` keeps the other id as `Track.counterpart`, and the play sends it along. `link_counterpart` then joins the two groups with `version_by = 'youtube'` if the counterpart has been heard, unless either side carries a link confirmed in Match songs (`'user'` or `'model'`) or a `'none'` ("keep separate") choice.
 
-The history commands run off the main thread, so a long read or a clear never freezes the window. The end of a play invalidates the `recap` query, so an open Recap page picks up the song that just ended.
+### Importing Google Takeout history
+
+Settings > Privacy includes **Import listening history** for Google Takeout YouTube Music exports (`.json` or `.zip`), along with step-by-step export instructions. `history/takeout.rs` reads both formats with a 256 MB uncompressed byte cap and a streaming JSON array visitor so large archives do not materialize plain YouTube entries in memory; ZIP fallback skips non-watch files such as `search-history.json`. If a ZIP has several candidates, the one with the most YouTube Music plays wins, out of the first eight. They share the one 256 MB, since entries in a ZIP can point at the same data.
+
+A file can also hold at most two million plays, and a ZIP at most 50,000 entries, checked before its index is read. Titles and names are cut at 512 characters. An entry dated before 2005 or more than a day ahead counts as removed, because one play in the year 1 would give Recap two thousand years to list. A channel id that is not `UC` and 22 more characters is ignored, and the artist goes by name.
+
+`history/title_index.rs` keeps the titles worked out so far for each artist, so an import compares a new song only with those that share a key. Reading every title of the artist again for each song kept the history locked for minutes when one artist had thousands.
+
+Choosing a file (`history_pick_takeout`) keeps its parsed plays in Rust and gives the webview a token for them, so the webview never supplies a path and the file is parsed once. Rust holds one preview at a time. `history_import_takeout` spends the token only when the import succeeds, so a failed one can be tried again. Cancel (`history_discard_takeout_preview`), leaving Settings, choosing another file and clearing the history all drop it. An import looks its token up only once it holds the database, so one that waited for a clear writes nothing.
+
+Because Takeout entries carry no duration or listen time, each imported play estimates its length from the stored duration if known or 180 seconds otherwise, clamped by the gap to the next play. Takeout can list one play twice, so repeats of a song at the same second are dropped before the gaps are worked out. Otherwise the zero-second gap between the two would make the play look skipped. Native plays recorded by yMusic within two minutes for the same canonical song always win. Channels ending in " - Topic" (and localized equivalents) are marked `kind = 'song'` so they do not clutter the unmatched video queue. Recap notes when a range includes imported plays.
+
+Takeout appears to list a song at most once per UTC day: a real export covering years of YouTube Music plays had no song twice in a day. An imported play count is therefore the number of days a song was played, and one played on repeat ranks lower than in YouTube's own Recap. The missing plays can't be recovered, so Recap's note says that repeats are missing.
+
+An import never renames an artist that is already known. The file is older than what the app heard itself, and undoing could not bring the name back.
+
+Undo needs a second click within four seconds. It removes the import's listens, and the songs they were for that have no other plays. If one of those was the main song of a group, a surviving version takes its place. The exception is a main song that a surviving version was linked to in Match songs: it stays, even with no plays, because that link was the listener's choice.
+
+### Match songs review and optional local model
+
+Recap's **Match songs** button (backed by a fast `history_unmatched_count` query) opens a review dialog (`MatchReview.tsx` and `apps/desktop/src/match/`) listing unlinked videos and local files alongside grouped existing links. Nothing merges silently: every link requires explicit confirmation, and "Keep separate" sets `version_by = 'none'` so automatic linkers respect the choice. "Keep & update info", shown when YouTube returns the same track, takes its details from YouTube and sets `reviewed`. Both leave the list, but only the songs kept separate count for "Restore". Confirming the model's own suggestion stores `model`, and any other confirmed link stores `user`.
+
+Each unmatched item searches YouTube Music signed out (`Songs` first, with automatic fallback to `Videos` when Songs has no clear match and a manual `Songs | Videos` toggle). Signed-in users can also prioritize relevant Liked and Library songs in the display list (guarded by query-token relevance so unrelated genre filler stays down) and audition candidates with 25-second inline audio previews at their configured quality and volume without touching the player queue. Fetching source duration via `/next` stays signed out by default; signed-in counterpart lookup is opt-in, explained beside its switch, and remembered as the `matchWithAccount` setting.
+
+Batch lookups run up to four searches in parallel and space out their starts by 300 ms past the first ten items. HTTP 429 or 403 from any request, including the track details and the Videos fallback, stops the batch with a "try again later" notice. The notice gives no time, because youtubei.js passes on the status code but not YouTube's `Retry-After` header. Three failures in a row stop it too. The next batch tries failed rows again, after the ones not searched yet. A row linked or kept separate while the batch runs is skipped.
+
+Stop, and closing the dialog, cancel the searches in flight. A row goes back to the results it had, or to unsearched if it had none, and a late answer never reaches the model. A preview stops when the main player starts, for example from a media key. Liked Music only counts as loaded once every page is in: a load cut short is thrown away, and one that failed part way shows what it has with a Retry.
+
+Suggestions run through `apps/desktop/src-tauri/src/matcher/` in three stages:
+
+1. YouTube's `/next` counterpart id (`youtube`), when available.
+2. Deterministic artist, title, and duration rules (`rule`), with exact title matches strictly beating single-character uploader typos (`typo`, 0.85 confidence). A typo is one letter in one word of at least five letters, never a digit, a Roman numeral (up to XX) or a version word, and the lengths must be within five seconds. Titles with a kept bracket have to match exactly. So "Side A" is not "Side B". Artist names compare folded and without spaces ("AC/DC" is "ACDC"), and the model also gets to judge names where one contains the other as whole words. A song's own artist can upload a video of any length over it, such as a short film, when the title matches exactly. Anyone else's upload may run 90 seconds over at most. Ties prefer non-Single/non-EP albums over explicit Single/EP or albumless entries, then Liked/Library status.
+3. An optional on-device neural fallback: `mizchi/laya-multilingual-onnx` (fp16 ONNX, ~681 MB), downloaded on opt-in from a pinned Hugging Face commit SHA with streaming size and SHA-256 verification. Only Hugging Face and its CDN (`huggingface.co`, `hf.co` and their subdomains) are followed, over HTTPS, and a download under 1 MB in a minute is given up on. The files are checked against their digests again before the first load of each run, and a model that fails has to be downloaded again. Without a cache folder of the app's own there is no model at all, since anyone on the computer can write to a shared temporary folder. Cancel works at every step, up to the last file's check. Removing the model cancels a download first and waits for it to stop, and deletes only the files the app downloaded. A folder set with `YMUSIC_MATCHER_MODEL_DIR` is never written to or deleted. The ~1.4 GB ONNX session unloads when the dialog closes, or once five minutes pass without a pick. ONNX Runtime's environment stays, because a process can only create one. One task does the waiting, and waits again for whatever is left if a pick came in meanwhile.
+
+A pick reads at most 50 candidates, 16 artists each, and 512 characters of any text.
+
+The shipped matcher uses Laya's pairwise binary `noul` head (`qtype = 2`, 0.65 confidence floor) over the top six candidates in search relevance order, after artist-compatibility and duration pre-guards (a Latin name only stands for an artist in another script when the titles agree, or when the lengths are within ten seconds), rather than the listwise `choice` mode explored earlier in `PLAN.md`. In live Match songs searches with reuploader channels and six candidates, zero-shot listwise `choice` suffered from letter-binding failures and preferred low-confidence wrong picks (~38%) over `none`; pairwise `noul` scores each candidate independently and stays quiet below 0.65, leaving ambiguous items for manual choice.
+
+The history commands run off the main thread, so a long read or a clear never freezes the window. The end of a play invalidates the `recap` and `match-review-count` queries, so an open Recap page and its Match songs button pick up the song that just ended.
 
 ## Not built yet
 
 - Scrobbling to Last.fm or ListenBrainz. The `listens` rows already hold what both need.
+- Importing Spotify's Extended Streaming History (see [PLAN.md](../PLAN.md)).
 - Reporting a linked local file to YouTube, once links exist.
 - Syncing the history between devices, which goes with the sync service in [PLAN.md](../PLAN.md).

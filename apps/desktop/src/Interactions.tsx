@@ -401,10 +401,16 @@ export function usePlaylistEditing(page: PlaylistPage): PlaylistEditing | null {
  * it, as YouTube Music dims disliked songs in a list.
  */
 export function useDisliked(track: Track): boolean {
-  const ratingOf = useContext(RatingOfContext);
-  if (ratingOf === null) throw new Error("ratings read outside InteractionsProvider");
+  const ratingOf = useRatingOf();
   const videoId = videoIdFromTrackId(track.id);
   return videoId !== null && ratingOf(videoId) === "dislike";
+}
+
+/** Reads the signed-in account's known rating for a video id, or null signed out. */
+export function useRatingOf(): (videoId: VideoId) => Rating | null {
+  const ratingOf = useContext(RatingOfContext);
+  if (ratingOf === null) throw new Error("ratings read outside InteractionsProvider");
+  return ratingOf;
 }
 
 /**

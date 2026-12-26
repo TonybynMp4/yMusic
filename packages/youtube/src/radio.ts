@@ -61,18 +61,27 @@ export async function getMix(
 }
 
 /**
- * The year `videoId`'s album came out, from the song's own row in its up-next
- * panel: the one place YouTube puts it for a song on its own. Null when the
- * row has no album, as for a music video.
+ * Metadata for `videoId` from its own row in the up-next panel: duration,
+ * album, release year, artists, thumbnails, and (when signed in) its song or
+ * video counterpart id.
  */
-export async function getSongYear(youtube: Innertube, videoId: VideoId): Promise<number | null> {
+export async function getTrackInfo(youtube: Innertube, videoId: VideoId): Promise<Track | null> {
   const response = await callMusicParsed(youtube, "/next", {
     videoId,
     isAudioOnly: true,
   });
   const panel = response.contents_memo?.getType(YTNodes.PlaylistPanel)[0];
   const tracks = radioFrom((panel ?? {}) as unknown as UpNextResponse, null);
-  return tracks.find((track) => track.id === trackIdForVideo(videoId))?.year ?? null;
+  return tracks.find((track) => track.id === trackIdForVideo(videoId)) ?? null;
+}
+
+/**
+ * The year `videoId`'s album came out, from the song's own row in its up-next
+ * panel: the one place YouTube puts it for a song on its own. Null when the
+ * row has no album, as for a music video.
+ */
+export async function getSongYear(youtube: Innertube, videoId: VideoId): Promise<number | null> {
+  return (await getTrackInfo(youtube, videoId))?.year ?? null;
 }
 
 /** Exported for tests, like `songsFrom`. `seed`, the song the radio grew from, is left out. */

@@ -122,6 +122,9 @@ settings! {
     pause_watch_history: bool = false,
     /// Every song heard, YouTube or local, kept on this device for Recap.
     keep_listening_history: bool = true,
+    /// Match songs asks YouTube, signed in, which song a video belongs to. Off
+    /// until asked for: it sends ids from the listening history.
+    match_with_account: bool = false,
     search_history: SearchHistory = SearchHistory::Youtube,
     /// Closing the window hides it to the tray and playback carries on.
     close_to_tray: bool = false,

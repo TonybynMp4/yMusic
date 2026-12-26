@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   IconDisc,
   IconMusic,
@@ -9,6 +10,8 @@ import {
 import {
   coverThumbnails,
   heardTrack,
+  historySetArtistPicture,
+  isTauri,
   type Recap,
   type RecapAlbum,
   type RecapArtist,
@@ -18,6 +21,7 @@ import type { Track } from "@ymusic/core";
 import { Art } from "@/components/Art";
 import { cn } from "@/lib/utils";
 import type { BrowseActions } from "./Browse.tsx";
+import { engine } from "./engine.ts";
 import { formatListens, formatMinutes } from "./recap.ts";
 import { Byline } from "./TrackList.tsx";
 
@@ -168,14 +172,42 @@ export function openArtist(artist: RecapArtist, onOpen: BrowseActions["onOpen"])
   return channelId === null ? null : () => onOpen({ kind: "artist", id: channelId });
 }
 
+/**
+ * The artist's own picture. The first time, YouTube is asked for it, without
+ * the account, and it is saved. Their most played song's cover stands in for an
+ * artist only heard from local files, or when YouTube has no picture.
+ */
+function useArtistPicture(artist: RecapArtist): string | null {
+  const { channelId } = artist;
+  const missing = isTauri && artist.picture === null && channelId !== null;
+  const fetched = useQuery({
+    queryKey: ["artist-picture", channelId],
+    queryFn: async () => {
+      const page = await engine.artist(channelId!, { signedOut: true });
+      const picture = page.avatar[0]?.url ?? null;
+      if (picture !== null) {
+        await historySetArtistPicture(channelId!, picture).catch((error: unknown) =>
+          console.error("could not save an artist's picture", error),
+        );
+      }
+      return picture;
+    },
+    enabled: missing,
+  });
+  // Nothing until YouTube answers, so a cover does not flash up first.
+  if (missing && fetched.isPending) return null;
+  return artist.picture ?? fetched.data ?? artist.cover;
+}
+
 export function ArtistArt(props: {
   artist: RecapArtist;
   width: number;
   className?: string | undefined;
 }) {
+  const picture = useArtistPicture(props.artist);
   return (
     <Art
-      thumbnails={coverThumbnails(props.artist.cover)}
+      thumbnails={coverThumbnails(picture)}
       width={props.width}
       className={cn("aspect-square rounded-full object-cover", props.className)}
       fallback={<IconUser size={Math.max(24, props.width / 4)} stroke={1.5} />}

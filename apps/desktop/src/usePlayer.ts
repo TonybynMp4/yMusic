@@ -635,13 +635,8 @@ export function usePlayer(
    */
   const shufflePlay = useCallback(
     async (tracks: Track[], from?: PlayFrom): Promise<ShuffleStart> => {
-      const local = () => {
-        const playable = tracks.filter(isPlayable);
-        if (playable.length === 0) return;
-        // Shuffle first, so the queue is laid down shuffled from a random start.
-        dispatch({ type: "setShuffle", shuffle: true });
-        playTrack(tracks, playable[Math.floor(Math.random() * playable.length)]!.id, from);
-      };
+      // A null id shuffles and picks the first song, weighed under fewer repeats.
+      const local = () => playTrack(tracks, null, from);
       const playlistId =
         from?.kind === "playlist" ? from.id : from?.kind === "list" ? from.playlistId : null;
       if (settings.shuffleWith !== "youtube" || playlistId == null) {

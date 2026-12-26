@@ -317,6 +317,16 @@ describe("the next song", () => {
     expect(loads()).toEqual([id(1), id(1)]);
   });
 
+  it("is loaded over what mpv went on to when repeat-one came on too late", async () => {
+    const { player } = render();
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await playing();
+    await run(() => player().setRepeat("one"));
+    await emit({ type: "advanced", trackId: id(2) });
+    expect(player().track?.id).toBe(id(1));
+    expect(loads()).toEqual([id(1), id(1)]);
+  });
+
   it("is loaded once when the queue holds the same song twice in a row", async () => {
     const { player } = render();
     await run(() => player().dispatch({ type: "setQueue", tracks: songs(1, 1), startIndex: 0 }));
@@ -397,6 +407,30 @@ describe("skipping", () => {
     expect(player().track?.id).toBe(id(3));
     await run(() => player().dispatch({ type: "jumpTo", trackId: id(2) }));
     expect(loads()).toEqual([id(1), id(3), id(2)]);
+  });
+
+  it("repeats a disliked song you picked under repeat-one", async () => {
+    disliked(2);
+    const { player } = render({ skipDisliked: true });
+    await run(() => player().playTrack(songs(1, 2, 3), id(2)));
+    await run(() => player().setRepeat("one"));
+    await emit({ type: "ended", trackId: id(2) });
+    await emit({ type: "ended", trackId: id(2) });
+    expect(loads()).toEqual([id(2), id(2), id(2)]);
+    await run(() => player().setRepeat("off"));
+    await emit({ type: "ended", trackId: id(2) });
+    expect(player().track?.id).toBe(id(3));
+  });
+
+  it("repeats a song that came up before skipping disliked ones was turned on", async () => {
+    disliked(2);
+    const { player, rerender } = render({ skipDisliked: false });
+    await run(() => player().playTrack(songs(1, 2, 3), id(1)));
+    await run(() => player().next());
+    await run(() => player().setRepeat("one"));
+    await run(() => rerender({ settings: { skipDisliked: true }, account: "me" }));
+    await emit({ type: "ended", trackId: id(2) });
+    expect(loads()).toEqual([id(1), id(2), id(2)]);
   });
 
   it("passes over an unavailable song and says so when it was picked", async () => {

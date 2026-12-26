@@ -49,7 +49,7 @@ export function useTrackLoader(options: LoaderOptions) {
   const advance = useEffectEvent(options.onAdvance);
   /** The current track, for events that arrive after it may have changed. */
   const currentId = useEffectEvent(() => trackId);
-  /** Bumped to run the load effect again for the same track: by Retry, and when a song ends. */
+  /** Bumped to run the load effect again for the same track: by Retry, and when a song ends or mpv goes on. */
   const [attempt, setAttempt] = useState(0);
   /** A track to load without playing it, as a resumed queue waits in the player bar. */
   const cued = useRef<TrackId | null>(null);
@@ -251,7 +251,8 @@ export function useTrackLoader(options: LoaderOptions) {
 
   // mpv went on to the appended track by itself. The queue moves to it with
   // nothing to load, and if its next track turns out to be a different one,
-  // the load effect loads that over it.
+  // the load effect loads that over it. That can be the song that just ended,
+  // when repeat-one came on too late to take the next one back.
   useEffect(
     () =>
       engine.subscribe((event) => {
@@ -266,6 +267,7 @@ export function useTrackLoader(options: LoaderOptions) {
         );
         retried.current = null;
         queued.current = null;
+        setAttempt((n) => n + 1);
         advance();
       }),
     [engine, setInMpv],

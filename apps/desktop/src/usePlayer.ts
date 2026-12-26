@@ -170,7 +170,9 @@ export function usePlayer(
     passOver,
     onFailed: fail,
     onAdvance: () => {
-      cameUp.current = true;
+      // Repeat-one stays on this song because you asked for it, so it is not
+      // skipped for being disliked.
+      cameUp.current = queue.repeat !== "one";
       dispatch({ type: "next", reason: "trackEnded" });
     },
   });

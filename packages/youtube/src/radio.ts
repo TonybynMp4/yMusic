@@ -20,6 +20,11 @@ interface RawPanelVideo {
   badges?: readonly { icon_type?: unknown }[] | null;
   /** Set on a `PlaylistPanelVideoWrapper`, which holds the row itself. */
   primary?: RawPanelVideo | null;
+  /**
+   * Also on a wrapper: the row's song or music video, whichever it isn't.
+   * YouTube Music sends it only to a signed-in account.
+   */
+  counterpart?: readonly (RawPanelVideo | null)[] | null;
 }
 
 interface UpNextResponse {
@@ -93,7 +98,12 @@ export function radioFrom(panel: UpNextResponse, seed: VideoId | null): Track[] 
       year: video.album?.year === video.album?.name ? undefined : video.album?.year,
     };
     const track = toTrack(raw);
-    if (track !== null) tracks.push(track);
+    if (track === null) continue;
+    const counterpart = row?.counterpart?.[0]?.video_id;
+    if (typeof counterpart === "string" && counterpart !== video.video_id) {
+      track.counterpart = trackIdForVideo(counterpart as VideoId);
+    }
+    tracks.push(track);
   }
   return tracks;
 }

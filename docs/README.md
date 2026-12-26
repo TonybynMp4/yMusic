@@ -14,6 +14,7 @@ How the parts that are built work, and why they are built that way. Plans for wh
 - [Interactions](interactions.md): the menus on songs, albums, playlists and artists, editing your playlists, liking songs, and the snackbar.
 - [Tuned radios](radio.md): building a radio from artists and songs, its playlist id, the cover YouTube draws for it, and the tuning chips above a mix's queue.
 - [Artwork](artwork.md): the `img` scheme, WebP requests and the capped disk cache.
+- [Recap and the listening history](recap.md): what goes to YouTube, the history kept on this device, and the Recap page built from it.
 - [Library page](library-page.md): the chips, sorts and layouts of the page for everything saved.
 - [Local library](library.md): scanning folders, and where songs and folder pages get their cover art.
 - [Versions and releases](releases.md): versioning, the release workflow and CI.

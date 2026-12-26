@@ -24,7 +24,7 @@ export type Route =
 /**
  * Anything the main area can show besides search: a YouTube Music page, local
  * files (`id` is a folder path, or empty for all of them), the library page,
- * an artist's discography or library songs, or the settings.
+ * an artist's discography or library songs, Recap, or the settings.
  */
 export type View =
   | Route
@@ -32,6 +32,7 @@ export type View =
   | { kind: "library"; id: "" }
   | DiscographyView
   | ArtistLibraryView
+  | { kind: "recap"; id: "" }
   | { kind: "settings"; id: "" };
 
 /** Everything of an artist's in your library: `id` is the channel id. */

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * straight from Google's CDN, a share of images fails in the webview. Local
  * artwork, and everything in a plain browser, loads as is.
  */
-function source(url: string): string {
+export function source(url: string): string {
   return isTauri && url.startsWith("https://") ? convertFileSrc(url, "img") : url;
 }
 

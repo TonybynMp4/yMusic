@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** YouTube Music's toggle chip: search filters, radio tuning. */
+/** YouTube Music's toggle chip: search filters, radio tuning, Recap periods. */
 export function Chip(props: { selected: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <Button

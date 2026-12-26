@@ -8,6 +8,7 @@ import {
   autostartSet,
   cacheClear,
   cacheSize,
+  historyClear,
   isTauri,
   openLogsFolder,
   platformSummary,
@@ -40,6 +41,7 @@ import { Art } from "@/components/Art";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ScanSummary } from "./Sidebar.tsx";
+import { useHistorySaved } from "./recap.ts";
 import type { AccountState } from "./useAccount.ts";
 import { searchHistoryIn } from "./useSearchHistory.ts";
 import type { LocalLibrary } from "./useLocalLibrary.ts";
@@ -194,6 +196,17 @@ export function SettingsView({ settings: { settings, update }, library, updates,
             />
           }
         />
+        <Row
+          label="Listening history on this device"
+          description="Every song you hear, from YouTube or your files, kept on this computer for Recap. Nothing leaves it. If you turn this off, the song playing now is still recorded."
+          control={
+            <Switch
+              checked={settings.keepListeningHistory}
+              onCheckedChange={(keepListeningHistory) => update({ keepListeningHistory })}
+            />
+          }
+        />
+        {isTauri && <ClearListeningHistoryRow />}
         <Row
           label="Search history"
           description={SEARCH_HISTORY_DETAIL[searchHistory]}
@@ -440,6 +453,58 @@ function AutostartRow(props: { supported: boolean; inTray: boolean }) {
           disabled={!props.supported || entry.data === undefined || setting.isPending}
           onCheckedChange={(next) => setting.mutate(next)}
         />
+      }
+    />
+  );
+}
+
+/**
+ * Empties the listening history Recap reads. The first click arms the button
+ * and the second, within a few seconds, clears.
+ */
+function ClearListeningHistoryRow() {
+  const saved = useHistorySaved();
+  const [armed, setArmed] = useState(false);
+  const clear = useMutation({
+    mutationFn: historyClear,
+    onError: (error) => console.error("could not clear the listening history", error),
+    onSettled: () => {
+      setArmed(false);
+      // After a failure too: the plays can be gone with only the clean-up left.
+      return queryClient.invalidateQueries({ queryKey: ["recap"] });
+    },
+  });
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return (
+    <Row
+      label="Clear listening history"
+      action
+      description={
+        !saved ? (
+          "The history file could not be opened, so it can't be cleared. The log has the details."
+        ) : clear.isError ? (
+          <span role="alert" className="text-destructive">
+            Clearing did not finish: {errorMessage(clear.error)}
+          </span>
+        ) : clear.isSuccess ? (
+          "Cleared. Recap starts again from the next song."
+        ) : (
+          "Forgets every song on this device. Your YouTube history stays."
+        )
+      }
+      control={
+        <Button
+          variant={armed ? "destructive" : "outline"}
+          disabled={!saved || clear.isPending}
+          onClick={() => (armed ? clear.mutate() : setArmed(true))}
+        >
+          <IconTrash />
+          {armed ? "Clear for good" : "Clear"}
+        </Button>
       }
     />
   );

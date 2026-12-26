@@ -33,6 +33,10 @@ function logFailure(error: unknown): void {
  * the stretches listened to follow as watch time. Signed out, the engine
  * declines and nothing is sent. Local files are never reported, and while
  * `paused` no new play starts, so nothing new reaches the history.
+ *
+ * A play is keyed by the queue's track id, never by what the stream turns out
+ * to be, so a YouTube song played from a local copy still counts as that
+ * YouTube song. The local listening history (`useListenLog`) is separate.
  */
 export function useWatchHistory(
   trackId: TrackId | null,

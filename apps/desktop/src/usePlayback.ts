@@ -18,7 +18,7 @@ export interface PositionStore {
   subscribe(listener: () => void): () => void;
 }
 
-function createPositionStore(): PositionStore & { set(positionMs: number): void } {
+export function createPositionStore(): PositionStore & { set(positionMs: number): void } {
   let position = 0;
   const listeners = new Set<() => void>();
   return {

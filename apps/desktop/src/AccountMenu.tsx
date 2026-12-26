@@ -9,6 +9,7 @@ import {
   IconBrandVivaldi,
   IconBrowser,
   IconLogin2,
+  IconChartBar,
   IconLogout,
   IconSettings,
 } from "@tabler/icons-react";
@@ -33,9 +34,11 @@ import type { AccountState } from "./useAccount.ts";
 export function AccountMenu({
   state,
   onSettings,
+  onRecap,
 }: {
   state: AccountState;
   onSettings: () => void;
+  onRecap: () => void;
 }) {
   if (!isTauri) return null;
   if (state.busy) {
@@ -58,7 +61,7 @@ export function AccountMenu({
             <IconAlertTriangle size={16} className="text-amber-500" />
           </IconButton>
         )}
-        <SignInMenu state={state} onSettings={onSettings} />
+        <SignInMenu state={state} onSettings={onSettings} onRecap={onRecap} />
       </div>
     );
   }
@@ -91,10 +94,7 @@ export function AccountMenu({
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onSettings}>
-          <IconSettings />
-          Settings
-        </DropdownMenuItem>
+        <PageItems onRecap={onRecap} onSettings={onSettings} />
         <DropdownMenuItem onClick={state.signOut}>
           <IconLogout />
           Sign out
@@ -108,7 +108,15 @@ export function AccountMenu({
  * Signing in through Google's page, or taking the session from a browser that
  * is already signed in. The browsers are looked up each time the menu opens.
  */
-function SignInMenu({ state, onSettings }: { state: AccountState; onSettings: () => void }) {
+function SignInMenu({
+  state,
+  onSettings,
+  onRecap,
+}: {
+  state: AccountState;
+  onSettings: () => void;
+  onRecap: () => void;
+}) {
   const [browsers, setBrowsers] = useState<Browser[] | null>(null);
   const load = (open: boolean) => {
     if (!open) return;
@@ -159,12 +167,25 @@ function SignInMenu({ state, onSettings }: { state: AccountState; onSettings: ()
           )}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onSettings}>
-          <IconSettings />
-          Settings
-        </DropdownMenuItem>
+        <PageItems onRecap={onRecap} onSettings={onSettings} />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The app's own pages, in the menu signed in or not. */
+function PageItems(props: { onRecap: () => void; onSettings: () => void }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={props.onRecap}>
+        <IconChartBar />
+        Your recap
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={props.onSettings}>
+        <IconSettings />
+        Settings
+      </DropdownMenuItem>
+    </>
   );
 }
 

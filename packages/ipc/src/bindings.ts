@@ -123,6 +123,19 @@ export const commands = {
 	 */
 	libraryReveal: (id: string) => __TAURI_INVOKE<null>("library_reveal", { id }),
 	/**
+	 *  Adds a play to the listening history on this device, or brings one already
+	 *  there up to the time now heard.
+	 */
+	historyRecord: (listen: Listen) => __TAURI_INVOKE<null>("history_record", { listen }),
+	historyRecap: (range: RecapRange) => __TAURI_INVOKE<Recap>("history_recap", { range }),
+	historyChart: (range: RecapChartRange) => __TAURI_INVOKE<RecapChart>("history_chart", { range }),
+	historyClear: () => __TAURI_INVOKE<null>("history_clear"),
+	/**
+	 *  Whether the listening history is kept in its file. False when the file could
+	 *  not be opened, and what is heard now is lost on quit.
+	 */
+	historySaved: () => __TAURI_INVOKE<boolean>("history_saved"),
+	/**
 	 *  The saved session's cookie header, for the engine worker to send. None when
 	 *  signed out.
 	 */
@@ -202,7 +215,7 @@ export const commands = {
 };
 
 /* Constants */
-export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
+export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
 /* Types */
 /**
@@ -259,6 +272,9 @@ export type Browser = {
 	name: string,
 };
 
+/**  The stretch of time one bar of the listening chart covers. */
+export type Bucket = "day" | "month";
+
 /**
  *  Mirrors `Thumbnail` in `@ymusic/core`. Cover art is extracted to the cache
  *  directory during a scan; the frontend converts `path` with Tauri's
@@ -268,6 +284,25 @@ export type CoverArt = {
 	path: string,
 	width: number,
 	height: number,
+};
+
+/**  Mirrors `Artist` in `@ymusic/core`. */
+export type HeardArtist = {
+	name: string,
+	channelId: string | null,
+};
+
+/**  The parts of a `Track` that Recap shows, as they were when it was heard. */
+export type HeardSong = {
+	/**  The queue's track id: `yt:` or `local:`. */
+	id: string,
+	title: string,
+	artists: HeardArtist[],
+	album: string | null,
+	albumId: string | null,
+	durationMs: number | null,
+	/**  The URL of the largest cover. Kept on the album when there is one. */
+	cover: string | null,
 };
 
 /**  What the app can do with an update. */
@@ -295,6 +330,26 @@ export type Install =
  *  for a `cargo run`.
  */
 export type InstallFlavor = "deb" | "windows-installer" | "unknown";
+
+/**  One play of one song, from its first moment playing to when it ended. */
+export type Listen = {
+	song: HeardSong,
+	/**  Milliseconds since the Unix epoch. */
+	startedAt: number,
+	/**
+	 *  The listener's time zone when it started, as minutes east of UTC. Kept
+	 *  with the play, so daylight saving and travel don't move it to another
+	 *  hour or day later.
+	 */
+	utcOffsetMinutes: number,
+	/**  The time actually spent listening: seeks and pauses do not count. */
+	listenedMs: number,
+	/**
+	 *  The track id of the song's music video, or the video's song, when
+	 *  YouTube Music named it. Only a signed-in account's up-next rows do.
+	 */
+	counterpart?: string | null,
+};
 
 export type LoadRequest = {
 	/**
@@ -420,6 +475,84 @@ export type QueuePosition = {
 	positionMs: number,
 };
 
+export type Recap = {
+	/**  Every play adds to the time, even one too short to count. */
+	listenedMs: number,
+	/**  Plays long enough to count, by `counts`. */
+	listens: number,
+	/**  Songs and artists with a play that counts, as in the top lists. */
+	songs: number,
+	artists: number,
+	topSongs: RecapSong[],
+	topArtists: RecapArtist[],
+	topAlbums: RecapAlbum[],
+	/**  When the history starts, across every range. */
+	firstListenAt: number | null,
+};
+
+export type RecapAlbum = {
+	title: string,
+	albumId: string | null,
+	artist: string | null,
+	cover: string | null,
+	listens: number,
+	listenedMs: number,
+};
+
+export type RecapArtist = {
+	name: string,
+	channelId: string | null,
+	/**  The cover of the artist's most played song, for want of a picture of them. */
+	cover: string | null,
+	listens: number,
+	listenedMs: number,
+};
+
+/**
+ *  Time listened in one day or month, by `RecapChartRange::bucket`, in the
+ *  time zone each play was heard in.
+ */
+export type RecapBucket = {
+	/**  The bucket's first day, in days since the Unix epoch. */
+	start: number,
+	listenedMs: number,
+};
+
+/**  The listening chart for a `RecapChartRange`. */
+export type RecapChart = {
+	/**  Only the buckets with something heard, oldest first. */
+	buckets: RecapBucket[],
+	/**  Time listened in each hour of the day, midnight first. */
+	hours: number[],
+};
+
+/**
+ *  What the listening chart covers: listens that started in `[from, to)`, in
+ *  milliseconds since the Unix epoch, added up by `bucket`.
+ */
+export type RecapChartRange = {
+	from: number,
+	to: number,
+	bucket: Bucket,
+};
+
+/**
+ *  What Recap covers: listens that started in `[from, to)`, in milliseconds
+ *  since the Unix epoch.
+ */
+export type RecapRange = {
+	from: number,
+	to: number,
+	/**  How many songs, artists and albums each top list holds. */
+	limit: number,
+};
+
+export type RecapSong = {
+	song: HeardSong,
+	listens: number,
+	listenedMs: number,
+};
+
 /**  Why a track has no lease, as the webview gets it. */
 export type ResolveError = {
 	/**
@@ -485,6 +618,8 @@ export type Settings = {
 	audioDevice: string,
 	skipDisliked: boolean,
 	pauseWatchHistory: boolean,
+	/**  Every song heard, YouTube or local, kept on this device for Recap. */
+	keepListeningHistory: boolean,
 	searchHistory: SearchHistory,
 	/**  Closing the window hides it to the tray and playback carries on. */
 	closeToTray: boolean,
@@ -506,6 +641,7 @@ export type SettingsPatch = {
 	audioDevice?: string,
 	skipDisliked?: boolean,
 	pauseWatchHistory?: boolean,
+	keepListeningHistory?: boolean,
 	searchHistory?: SearchHistory,
 	closeToTray?: boolean,
 	checkForUpdates?: boolean,

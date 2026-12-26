@@ -19,8 +19,8 @@ struct TempHome(PathBuf);
 
 impl TempHome {
     fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("ymusic-library-test-{name}-{}", std::process::id()));
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("library-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         Self(dir)
@@ -308,4 +308,139 @@ fn a_deleted_file_is_pruned_on_the_next_scan() {
 
     assert_eq!(report.removed, 1);
     assert_eq!(library.tracks().expect("tracks").len(), 1);
+}
+
+#[test]
+fn a_folder_that_is_not_there_keeps_its_tracks() {
+    let home = TempHome::new("unplugged");
+    let library = home.library();
+
+    let drive = home.0.join("drive");
+    std::fs::create_dir_all(&drive).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), drive.join("a.flac")).unwrap();
+    library.add_folder(&drive).expect("add folder");
+    assert_eq!(library.scan_all().expect("scan").added, 1);
+
+    let unplugged = home.0.join("unplugged");
+    std::fs::rename(&drive, &unplugged).unwrap();
+    let report = library.scan_all().expect("rescan");
+    assert_eq!(report.removed, 0);
+    let unreadable: Vec<_> = report.unreadable_folders.iter().map(|f| &f.path).collect();
+    assert_eq!(unreadable, [&drive.to_string_lossy()]);
+    assert_eq!(library.tracks().expect("tracks").len(), 1);
+
+    std::fs::rename(&unplugged, &drive).unwrap();
+    let report = library.scan_all().expect("rescan");
+    assert_eq!((report.unchanged, report.added, report.removed), (1, 0, 0));
+    assert_eq!(report.unreadable_folders, vec![]);
+}
+
+/// The parent holds the tracks, as it is scanned first, and reads without an
+/// error once the drive's mount point is gone.
+#[test]
+fn a_missing_folder_inside_another_keeps_its_tracks() {
+    let home = TempHome::new("nested");
+    let library = home.library();
+
+    let media = home.0.join("media");
+    let drive = media.join("drive");
+    std::fs::create_dir_all(&drive).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), drive.join("a.flac")).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/02.mp3"), media.join("b.mp3")).unwrap();
+    library.add_folder(&media).expect("add folder");
+    library.add_folder(&drive).expect("add folder");
+    assert_eq!(library.scan_all().expect("scan").added, 2);
+
+    std::fs::remove_file(media.join("b.mp3")).unwrap();
+    std::fs::rename(&drive, home.0.join("unplugged")).unwrap();
+    assert_eq!(library.scan_all().expect("rescan").removed, 1);
+    let left = library.tracks().expect("tracks");
+    assert_eq!(left.len(), 1);
+    assert!(left[0].path.ends_with("a.flac"), "got: {}", left[0].path);
+}
+
+/// Only a folder inside the one scanned says anything about its songs: one
+/// around it can be closed, as another user's home is, while this one opens.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_parent_folder_does_not_keep_deleted_songs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome::new("closed-parent");
+    let library = home.library();
+
+    let parent = home.0.join("parent");
+    let music = parent.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), music.join("a.flac")).unwrap();
+    library.add_folder(&parent).expect("add the parent");
+    library.add_folder(&music).expect("add the folder inside");
+    assert_eq!(library.scan_folder(&music).expect("scan").added, 1);
+
+    std::fs::remove_file(music.join("a.flac")).unwrap();
+    // Can be passed through but not listed.
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o311)).unwrap();
+    let report = library.scan_folder(&music);
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(report.expect("rescan").removed, 1);
+}
+
+/// The database holds a name that is not UTF-8 with its bad bytes replaced.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unreadable_subfolder_not_named_in_utf8_keeps_its_tracks() {
+    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+
+    let home = TempHome::new("latin1");
+    let library = home.library();
+
+    let scratch = home.0.join("scratch");
+    let locked = scratch.join(std::ffi::OsStr::from_bytes(b"Caf\xe9"));
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), locked.join("a.flac")).unwrap();
+    library.add_folder(&scratch).expect("add folder");
+    assert_eq!(library.scan_all().expect("scan").added, 1);
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let report = library.scan_all();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(report.expect("rescan").removed, 0);
+}
+
+/// Only what is under the unreadable folder is kept: one that can never be
+/// read, such as a drive's `lost+found`, must not stop the rest from pruning.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_subfolder_keeps_only_its_own_tracks() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome::new("unreadable");
+    let library = home.library();
+
+    let scratch = home.0.join("scratch");
+    let locked = scratch.join("locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/01.flac"), locked.join("a.flac")).unwrap();
+    std::fs::copy(fixture_dir().join("Nebula/02.mp3"), scratch.join("b.mp3")).unwrap();
+    library.add_folder(&scratch).expect("add folder");
+    assert_eq!(library.scan_all().expect("scan").added, 2);
+
+    std::fs::remove_file(scratch.join("b.mp3")).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Root reads it anyway, as CI's container does.
+    let blocked = std::fs::read_dir(&locked).is_err();
+    let report = library.scan_all();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let report = report.expect("rescan");
+    assert_eq!(report.removed, 1);
+    assert_eq!(report.unchanged, usize::from(!blocked));
+    assert_eq!(
+        report.unreadable_folders,
+        vec![],
+        "a subfolder is only logged"
+    );
+    let left = library.tracks().expect("tracks");
+    assert_eq!(left.len(), 1);
+    assert!(left[0].path.ends_with("a.flac"), "got: {}", left[0].path);
 }

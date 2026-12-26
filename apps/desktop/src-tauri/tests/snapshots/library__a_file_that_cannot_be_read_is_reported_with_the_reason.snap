@@ -12,5 +12,6 @@ expression: report
       "reason": "failed to parse Flac file"
     }
   ],
+  "unreadableFolders": [],
   "removed": 0
 }

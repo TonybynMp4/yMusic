@@ -8,6 +8,7 @@ expression: "[first, second]"
     "updated": 0,
     "unchanged": 0,
     "failed": [],
+    "unreadableFolders": [],
     "removed": 0
   },
   {
@@ -15,6 +16,7 @@ expression: "[first, second]"
     "updated": 0,
     "unchanged": 3,
     "failed": [],
+    "unreadableFolders": [],
     "removed": 0
   }
 ]

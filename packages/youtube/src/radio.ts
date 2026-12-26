@@ -3,6 +3,7 @@ import { trackIdForVideo, type Track, type VideoId } from "@ymusic/core";
 
 import { playlistIdFromBrowseId } from "./browse.ts";
 import { callMusicParsed } from "./innertube.ts";
+import { isFeatured } from "./search.ts";
 import { toTrack, type RawSong } from "./parse.ts";
 import type { RawThumbnail } from "./thumbnails.ts";
 
@@ -65,6 +66,11 @@ export async function getMix(
 
 /** What YouTube Music's own Shuffle buttons send with a playlist. */
 const SHUFFLE_PARAMS = "wAEB8gECKAE=";
+/**
+ * What "Shuffle play" sends for one of YouTube Music's editorial playlists
+ * (`RDCLAK…`), which come back empty with `SHUFFLE_PARAMS`.
+ */
+const FEATURED_SHUFFLE_PARAMS = "wAEB8gECGAE=";
 
 /** A page of YouTube Music's shuffle and, when there is one, the token for the next. */
 export interface ShufflePage {
@@ -78,12 +84,18 @@ export interface ShufflePage {
  * is one order of the whole playlist, a song the playlist holds twice
  * included, and the token carries its seed, so asking for a page again
  * gives the same songs. The token is a plain string, so unlike a youtubei.js
- * continuation it can cross the worker boundary as it is.
+ * continuation it can cross the worker boundary as it is. Null for a mix
+ * (`RD…` other than an editorial playlist), which has no fixed list to shuffle.
  */
-export async function getShuffle(youtube: Innertube, playlistId: string): Promise<ShufflePage> {
+export async function getShuffle(
+  youtube: Innertube,
+  playlistId: string,
+): Promise<ShufflePage | null> {
+  const id = playlistIdFromBrowseId(playlistId);
+  if (id.startsWith("RD") && !isFeatured(id)) return null;
   const response = await callMusicParsed(youtube, "/next", {
-    playlistId: playlistIdFromBrowseId(playlistId),
-    params: SHUFFLE_PARAMS,
+    playlistId: id,
+    params: isFeatured(id) ? FEATURED_SHUFFLE_PARAMS : SHUFFLE_PARAMS,
     isAudioOnly: true,
   });
   return shufflePageFrom(response.contents_memo?.getType(YTNodes.PlaylistPanel)[0]);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { VideoId } from "@ymusic/core";
+import type { Innertube } from "youtubei.js";
 
-import { radioFrom, shufflePageFrom } from "./radio.ts";
+import { getShuffle, radioFrom, shufflePageFrom } from "./radio.ts";
 
 /** Stands in for youtubei.js's `Text`, which is read through `toString`. */
 const text = (value: string) => ({ toString: () => value });
@@ -82,5 +83,13 @@ describe("shufflePageFrom", () => {
   it("ends when the last page has no token", () => {
     expect(shufflePageFrom({ contents: [row("one", "One")], continuation: null }).more).toBeNull();
     expect(shufflePageFrom(undefined)).toEqual({ tracks: [], more: null });
+  });
+});
+
+describe("getShuffle", () => {
+  it("asks nothing for a mix, which has no fixed list to shuffle", async () => {
+    const youtube = {} as Innertube;
+    expect(await getShuffle(youtube, "RDAMVMdQw4w9WgXcQ")).toBeNull();
+    expect(await getShuffle(youtube, "VLRDEMabc")).toBeNull();
   });
 });

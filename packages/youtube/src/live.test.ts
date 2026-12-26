@@ -176,10 +176,17 @@ live("YouTube Music's shuffle against the real InnerTube", () => {
     const youtube = await createYouTube({ fetch: globalThis.fetch });
     // Top 100 Songs Global: long enough for a second page.
     const first = await getShuffle(youtube, "PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i");
-    expect(first.tracks.length).toBeGreaterThan(20);
-    expect(first.more).toEqual(expect.any(String));
-    const second = await getShuffleMore(youtube, first.more!);
+    expect(first?.tracks.length).toBeGreaterThan(20);
+    expect(first?.more).toEqual(expect.any(String));
+    const second = await getShuffleMore(youtube, first!.more!);
     expect(second.tracks.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  it("shuffles one of YouTube Music's editorial playlists", async () => {
+    const youtube = await createYouTube({ fetch: globalThis.fetch });
+    // An editorial playlist from the search's Featured playlists.
+    const first = await getShuffle(youtube, "RDCLAK5uy_kBx-sjelcdmAxRchYQcbAMna5ZWfz3qw8");
+    expect(first?.tracks.length).toBeGreaterThan(0);
   }, 30_000);
 });
 

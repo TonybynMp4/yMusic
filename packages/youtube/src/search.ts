@@ -247,7 +247,7 @@ function songOf(row: RawRow, artists: RawSong["artists"] | undefined): RawSong {
 }
 
 /** YouTube Music's own playlists, which it lists apart as "Featured playlists". */
-function isFeatured(playlistId: string): boolean {
+export function isFeatured(playlistId: string): boolean {
   return playlistId.startsWith("RDCLAK");
 }
 

@@ -251,7 +251,7 @@ export class YouTubeEngine {
   }
 
   /** YouTube Music's own shuffle of `playlistId`; `more` pages through `shuffleMore`. */
-  async shuffle(playlistId: string): Promise<ShufflePage> {
+  async shuffle(playlistId: string): Promise<ShufflePage | null> {
     return getShuffle(await this.#browseClient(), playlistId);
   }
 

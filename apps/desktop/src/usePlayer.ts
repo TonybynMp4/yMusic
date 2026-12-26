@@ -647,12 +647,17 @@ export function usePlayer(
       const started = ++replaced.current;
       const first = await youtube.shuffle(playlistId).catch((error: unknown) => {
         console.error("could not get YouTube Music's shuffle", error);
-        return null;
+        return "failed" as const;
       });
       if (replaced.current !== started) return "overtaken";
+      // A mix has no shuffle of its own on the server.
+      if (first === null) {
+        local();
+        return "local";
+      }
       // Songs YouTube Music greys out stay out of the queue, as for Play.
-      const opening = first?.tracks.filter(isPlayable) ?? [];
-      if (first === null || opening.length === 0) {
+      const opening = first === "failed" ? [] : first.tracks.filter(isPlayable);
+      if (first === "failed" || opening.length === 0) {
         local();
         return "fallback";
       }

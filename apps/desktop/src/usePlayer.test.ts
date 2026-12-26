@@ -505,6 +505,23 @@ describe("skipping", () => {
     expect(showSnackbar).toHaveBeenCalledTimes(1);
   });
 
+  it("loads the song again when Next lands back on it while it resolves", async () => {
+    const { player } = render({ skipDisliked: true });
+    await run(() => void player().rate(video(2), "dislike"));
+    await run(() => player().setRepeat("all"));
+    youtube.resolve.mockImplementation(
+      (videoId) => new Promise((resolve) => setTimeout(() => resolve(lease(videoId)), 1000)),
+    );
+    await run(() => player().playTrack(songs(1, 2), id(1)));
+    await run(() => player().next());
+    expect(player().track?.id).toBe(id(1));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(loads()).toEqual([id(1)]);
+    await playing();
+    await emit({ type: "ended", trackId: id(1) });
+    expect(loads()).toEqual([id(1), id(1)]);
+  });
+
   it("goes on when the song playing is disliked here", async () => {
     const { player } = render();
     await run(() => player().playTrack(songs(1, 2), id(1)));

@@ -126,7 +126,9 @@ export function useTrackLoader(options: LoaderOptions) {
       }
       return;
     }
-    if (loadedId.current === trackId) return;
+    // Still loading here means the queue left the song and came back, which
+    // cancelled its load.
+    if (loadedId.current === trackId && !loading.current) return;
     if (passesOver(trackId)) return;
     loadedId.current = trackId;
     loading.current = true;

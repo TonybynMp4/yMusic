@@ -186,6 +186,39 @@ fn an_appended_track_follows_without_ending_the_queue() {
     assert!(recorder.errors().is_empty(), "{:?}", recorder.errors());
 }
 
+/// The library hands local files over as escaped `file://` URLs, and mpv's
+/// `path` gives the plain path back.
+#[test]
+fn an_appended_local_file_follows_without_ending_the_queue() {
+    let dir = std::env::temp_dir().join(format!("ymusic local #{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let next = dir.join("100% été.wav");
+    std::fs::copy(fixture_url("tone.wav"), &next).expect("copy the fixture");
+    let url = tauri::Url::from_file_path(&next).expect("an absolute path");
+    assert!(url.as_str().contains("%23"), "nothing to unescape in {url}");
+
+    let (player, recorder) = player();
+    player
+        .load(track("first", fixture_url("tone.wav")))
+        .expect("load");
+    assert!(
+        recorder.wait_for(Duration::from_secs(10), |r| r.saw_playback()),
+        "never started playing"
+    );
+    player
+        .queue_next("first", Some(track("second", url.into())))
+        .expect("queue the next track");
+
+    assert!(
+        recorder.wait_for(Duration::from_secs(10), |r| !r.ended().is_empty()),
+        "never reached the end; events: {:?}",
+        recorder.events()
+    );
+    assert_eq!(recorder.advanced(), ["second"]);
+    assert_eq!(recorder.ended(), [Some("second".to_string())]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_next_track_taken_back_or_meant_for_another_song_is_not_played() {
     let (player, recorder) = player();

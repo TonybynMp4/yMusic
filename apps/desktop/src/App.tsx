@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { IconArrowLeft, IconHistory, IconSearch, IconX } from "@tabler/icons-react";
 import {
   isPlayable,
@@ -28,7 +37,6 @@ import { errorMessage } from "./errors.ts";
 import { FullPlayer } from "./FullPlayer.tsx";
 import { InteractionsProvider, type Interactions } from "./Interactions.tsx";
 import { LibraryView } from "./Library.tsx";
-import { RecapView } from "./Recap.tsx";
 import { LocalView } from "./Local.tsx";
 import { NowPlaying } from "./NowPlaying.tsx";
 import { recordPlayed } from "./recent.ts";
@@ -54,6 +62,10 @@ import { useSettings } from "./useSettings.ts";
 import { useUpdates } from "./useUpdates.ts";
 import { usePlayer, type PlayFrom } from "./usePlayer.ts";
 import { useYouTubeSearch, type YouTubeSearchState } from "./useYouTubeSearch.ts";
+
+// Loaded when first opened: only Recap uses the chart library, about a
+// quarter of the app's script if it came along at startup.
+const RecapView = lazy(() => import("./Recap.tsx").then((m) => ({ default: m.RecapView })));
 
 const SIDEBAR_KEY = "ymusic.sidebar-collapsed";
 /** How far back Back can go. */
@@ -428,10 +440,12 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                           account={account}
                         />
                       ) : view?.kind === "recap" ? (
-                        <RecapView
-                          actions={browse}
-                          keepingHistory={settings.settings.keepListeningHistory}
-                        />
+                        <Suspense fallback={null}>
+                          <RecapView
+                            actions={browse}
+                            keepingHistory={settings.settings.keepListeningHistory}
+                          />
+                        </Suspense>
                       ) : view?.kind === "library" ? (
                         <LibraryView
                           account={account.account?.name ?? null}

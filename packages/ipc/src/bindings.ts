@@ -658,7 +658,10 @@ export type SettingsPatch = {
 
 /**  Whose shuffle a Shuffle button plays. */
 export type ShuffleWith = 
-/**  The app's own: every song once, in a uniform random order. */
+/**
+ *  The app's own: every song once, in a random order that fewer repeats
+ *  may weigh (see docs/playback.md).
+ */
 "ymusic" | 
 /**  YouTube Music's server shuffle, for a list that is a YouTube playlist. */
 "youtube";

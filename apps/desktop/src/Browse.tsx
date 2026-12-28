@@ -1,10 +1,8 @@
 import {
   IconArrowsShuffle,
   IconDisc,
-  IconHeart,
   IconPencil,
   IconPlayerPlayFilled,
-  IconPlaylist,
   IconRefresh,
   IconUser,
 } from "@tabler/icons-react";
@@ -52,7 +50,7 @@ import {
   type Route,
   type View,
 } from "./useBrowse.ts";
-import { LIKED_MUSIC } from "./libraryPlaylists.ts";
+import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 import type { PlayFrom } from "./usePlayer.ts";
 
 /** What a browse page needs of the player and the navigation stack. */
@@ -209,9 +207,7 @@ function Playlist({
   actions: BrowseActions;
   route: Route;
 }) {
-  // The same icons as the sidebar when the artwork is missing: a heart for
-  // Liked Music, the playlist icon for the rest.
-  const liked = route.id === LIKED_MUSIC;
+  const pictures = usePictures(route.id, page.thumbnails);
   const editing = usePlaylistEditing(page);
   const replaceSaved = useReplaceSaved();
   // Every row is in: not still loading, not stopped early by a failure, and
@@ -226,10 +222,8 @@ function Playlist({
   return (
     <>
       <Header
-        thumbnails={page.thumbnails}
-        fallback={
-          liked ? <IconHeart size={64} stroke={1.25} /> : <IconPlaylist size={64} stroke={1.25} />
-        }
+        thumbnails={pictures}
+        fallback={<PlaylistIcon id={route.id} size={64} stroke={1.25} />}
         title={page.title}
         byline={page.owner?.name}
         subtitle={[page.subtitle, page.privacy && PRIVACY_LABELS[page.privacy]]
@@ -697,7 +691,7 @@ function Description({ text }: { text: string }) {
 }
 
 export function Header(props: {
-  thumbnails: Thumbnail[];
+  thumbnails: readonly Thumbnail[];
   /** Drawn in place of artwork, for pages that have none. */
   fallback?: React.ReactNode;
   title: string;
@@ -860,6 +854,7 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
   const round = card.kind === "artist";
   const route: Route = { kind: card.kind, id: card.id };
   const subject: Subject = { kind: "collection", route };
+  const pictures = usePictures(card.id, card.thumbnails);
   return (
     <InteractionArea subject={subject} className="group relative w-40 shrink-0">
       <button
@@ -868,11 +863,17 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
         className="group/open flex w-full flex-col gap-2 text-left outline-none"
       >
         <Art
-          thumbnails={card.thumbnails}
+          thumbnails={pictures}
           width={160}
           className={cn("size-40", round ? "rounded-full" : "rounded-md")}
           fallback={
-            round ? <IconUser size={32} stroke={1.5} /> : <IconDisc size={32} stroke={1.5} />
+            round ? (
+              <IconUser size={32} stroke={1.5} />
+            ) : card.kind === "playlist" ? (
+              <PlaylistIcon id={card.id} size={32} stroke={1.5} />
+            ) : (
+              <IconDisc size={32} stroke={1.5} />
+            )
           }
         />
         <span className={cn("min-w-0", round && "text-center")}>

@@ -1,18 +1,11 @@
 import type { ReactNode } from "react";
-import {
-  IconDeviceDesktop,
-  IconDisc,
-  IconFolder,
-  IconHeart,
-  IconPlaylist,
-  IconUser,
-} from "@tabler/icons-react";
+import { IconDeviceDesktop, IconDisc, IconFolder, IconUser } from "@tabler/icons-react";
 import type { BrowseCard, Thumbnail, Track } from "@ymusic/core";
 import type { LocalTrack } from "@ymusic/ipc";
 
 import { formatTotal, plural } from "./format.ts";
 import type { Subject } from "./Interactions.tsx";
-import { LIKED_MUSIC } from "./libraryPlaylists.ts";
+import { PlaylistIcon } from "./playlistIcon.tsx";
 import type { Sort } from "./libraryPrefs.ts";
 import { viewKey, type View } from "./useBrowse.ts";
 import { folderName, tracksIn } from "./useLocalLibrary.ts";
@@ -34,7 +27,6 @@ export interface Item {
 
 export function cardItem(card: BrowseCard): Item {
   const view: View = { kind: card.kind, id: card.id };
-  const liked = card.kind === "playlist" && card.id === LIKED_MUSIC;
   return {
     key: viewKey(view),
     view,
@@ -42,15 +34,14 @@ export function cardItem(card: BrowseCard): Item {
     subtitle: card.subtitle,
     thumbnails: card.thumbnails,
     round: card.kind === "artist",
-    icon: liked ? (
-      <IconHeart size={32} stroke={1.5} />
-    ) : card.kind === "artist" ? (
-      <IconUser size={32} stroke={1.5} />
-    ) : card.kind === "album" ? (
-      <IconDisc size={32} stroke={1.5} />
-    ) : (
-      <IconPlaylist size={32} stroke={1.5} />
-    ),
+    icon:
+      card.kind === "artist" ? (
+        <IconUser size={32} stroke={1.5} />
+      ) : card.kind === "album" ? (
+        <IconDisc size={32} stroke={1.5} />
+      ) : (
+        <PlaylistIcon id={card.id} size={32} stroke={1.5} />
+      ),
     subject: { kind: "collection", route: { kind: card.kind, id: card.id } },
     added: 0,
   };

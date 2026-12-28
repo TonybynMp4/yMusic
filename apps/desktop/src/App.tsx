@@ -61,6 +61,7 @@ import { usePlaybackFailures } from "./usePlaybackFailures.ts";
 import { useResume } from "./useResume.ts";
 import { useSavedQueue } from "./useSavedQueue.ts";
 import { searchHistoryIn, useSearchHistory, type RecentSearch } from "./useSearchHistory.ts";
+import { AutoPlaylistIconsContext } from "./playlistIcon.tsx";
 import { useSettings } from "./useSettings.ts";
 import { useUpdates } from "./useUpdates.ts";
 import { usePlayer, type PlayFrom } from "./usePlayer.ts";
@@ -310,7 +311,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
     rate,
   };
 
-  return (
+  const app = (
     <InteractionsProvider value={interactions}>
       <div className="flex h-full flex-col bg-background text-foreground">
         <TitleBar />
@@ -578,6 +579,11 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
         <UpdateNotice updates={updates} />
       </div>
     </InteractionsProvider>
+  );
+  return (
+    <AutoPlaylistIconsContext value={settings.settings.autoPlaylistIcons}>
+      {app}
+    </AutoPlaylistIconsContext>
   );
 }
 

@@ -4,12 +4,10 @@ import {
   IconDeviceDesktop,
   IconFolder,
   IconFolderPlus,
-  IconHeart,
   IconHome,
   IconLibrary,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
-  IconPlaylist,
   IconPlaylistAdd,
   IconRefresh,
   IconSearch,
@@ -29,6 +27,7 @@ import { InteractionArea, useCreateRadio, useNewPlaylist, type Subject } from ".
 import { viewKey, type View } from "./useBrowse.ts";
 import { folderName } from "./useLocalLibrary.ts";
 import { LIKED_MUSIC } from "./libraryPlaylists.ts";
+import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 
 const HOME: View = { kind: "home", id: "" };
 const LIBRARY: View = { kind: "library", id: "" };
@@ -71,9 +70,7 @@ export function Sidebar(props: Props) {
   const newPlaylist = useNewPlaylist();
   const createRadio = useCreateRadio();
   const entries: Entry[] = [
-    ...props.playlists
-      .filter((p) => p.id === LIKED_MUSIC)
-      .map((p) => playlistEntry(p, <IconHeart size={18} stroke={1.75} />)),
+    ...props.playlists.filter((p) => p.id === LIKED_MUSIC).map(playlistEntry),
     ...(props.supermix ? [playlistEntry(props.supermix)] : []),
     {
       view: { kind: "local", id: "" },
@@ -84,7 +81,7 @@ export function Sidebar(props: Props) {
     ...props.playlists
       // A Supermix saved to the library is listed there too.
       .filter((p) => p.id !== LIKED_MUSIC && p.id !== props.supermix?.id)
-      .map((p) => playlistEntry(p)),
+      .map(playlistEntry),
     ...props.folders.map((path): Entry => ({
       view: { kind: "local", id: path },
       title: folderName(path),
@@ -223,25 +220,26 @@ interface Entry {
   onRemove?: () => void;
 }
 
-function playlistEntry(
-  card: BrowseCard,
-  fallback: ReactNode = <IconPlaylist size={18} stroke={1.75} />,
-): Entry {
+function playlistEntry(card: BrowseCard): Entry {
   return {
     view: { kind: "playlist", id: card.id },
     title: card.title,
     // YouTube's own subtitle (owner, song count). Folders say "Folder", so
     // naming the source here would only push those details out of view.
     subtitle: card.subtitle || "Playlist",
-    art: (
-      <Art
-        thumbnails={card.thumbnails}
-        width={40}
-        className="size-10 rounded"
-        fallback={fallback}
-      />
-    ),
+    art: <PlaylistArt card={card} />,
   };
+}
+
+function PlaylistArt({ card }: { card: BrowseCard }) {
+  return (
+    <Art
+      thumbnails={usePictures(card.id, card.thumbnails)}
+      width={40}
+      className="size-10 rounded"
+      fallback={<PlaylistIcon id={card.id} size={18} stroke={1.75} />}
+    />
+  );
 }
 
 /**

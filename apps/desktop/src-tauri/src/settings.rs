@@ -123,6 +123,8 @@ settings! {
     /// Every song heard, YouTube or local, kept on this device for Recap.
     keep_listening_history: bool = true,
     search_history: SearchHistory = SearchHistory::Youtube,
+    /// Liked songs and My Supermix show an icon in place of YouTube's picture.
+    auto_playlist_icons: bool = false,
     /// Closing the window hides it to the tray and playback carries on.
     close_to_tray: bool = false,
     check_for_updates: bool = true,

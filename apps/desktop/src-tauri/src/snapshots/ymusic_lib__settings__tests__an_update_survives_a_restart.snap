@@ -11,6 +11,7 @@ expression: "SettingsStore::open(path).get()"
   "pauseWatchHistory": false,
   "keepListeningHistory": true,
   "searchHistory": "youtube",
+  "autoPlaylistIcons": false,
   "closeToTray": false,
   "checkForUpdates": true,
   "includePrereleases": false,

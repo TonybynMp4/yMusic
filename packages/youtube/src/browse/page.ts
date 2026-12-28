@@ -1,6 +1,7 @@
-import { type Artist, BrowseCard, type CardShelf, type Thumbnail } from "@ymusic/core";
+import { type Artist, BrowseCard, type CardShelf, type Pin, type Thumbnail } from "@ymusic/core";
 
 import { toArtists } from "../parse.ts";
+import { pinOf, type RawMenu } from "../pins.ts";
 import { toThumbnails, type RawThumbnail } from "../thumbnails.ts";
 
 /**
@@ -32,6 +33,8 @@ export interface RawButton {
   type?: unknown;
   is_toggled?: unknown;
   endpoint?: RawEndpoint | null;
+  /** On the header's dots, which are a `Menu` among the buttons. */
+  items?: readonly unknown[] | null;
 }
 
 export interface RawHeader {
@@ -49,6 +52,8 @@ export interface RawHeader {
   /** An artist's. */
   subscription_button?: { subscribed?: unknown } | null;
   start_radio_button?: RawButton | null;
+  /** An artist's dots. An album's and a playlist's are among the buttons. */
+  menu?: RawMenu | null;
 }
 
 interface RawCard {
@@ -61,6 +66,7 @@ interface RawCard {
   /** An array on a card, a `MusicThumbnail` on a list row. */
   thumbnail?: readonly RawThumbnail[] | { contents?: readonly RawThumbnail[] | null } | null;
   endpoint?: RawEndpoint | null;
+  menu?: RawMenu | null;
 }
 
 export interface RawSection {
@@ -132,6 +138,7 @@ export function toCard(raw: RawCard): BrowseCard | null {
     title,
     subtitle: text(raw.subtitle),
     thumbnails: toThumbnails(cardThumbnails(raw.thumbnail)),
+    pin: pinOf(raw.menu),
   });
   return card.success ? card.data : null;
 }
@@ -184,6 +191,11 @@ export function savedIn(header: RawHeader): boolean | null {
     (b) => b.type === "ToggleButton" && b.endpoint?.name === "likeEndpoint",
   );
   return typeof toggle?.is_toggled === "boolean" ? toggle.is_toggled : null;
+}
+
+/** The pin toggle in a page's own menu. */
+export function headerPin(header: RawHeader): Pin | undefined {
+  return pinOf(header.menu ?? header.buttons?.find((b) => b.type === "Menu"));
 }
 
 export function playlistOf(raw: RawButton | null | undefined): string | null {

@@ -24,7 +24,8 @@ export type QueueFrom = z.infer<typeof QueueFrom>;
  * or by hand, reads as nothing saved.
  */
 export const SavedQueue = z.object({
-  items: z.array(Track).readonly(),
+  /** Without their pins, whose state goes stale and whose tokens are one account's. */
+  items: z.array(Track.omit({ pin: true })).readonly(),
   order: z.array(z.number().int().nonnegative()).readonly(),
   cursor: z.number().int().nonnegative(),
   repeat: z.enum(["off", "all", "one"]),

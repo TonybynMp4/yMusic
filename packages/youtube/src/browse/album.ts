@@ -9,6 +9,7 @@ import {
   text,
   artistsFromRuns,
   savedIn,
+  headerPin,
   playlistOf,
   headerThumbnails,
 } from "./page.ts";
@@ -63,6 +64,7 @@ export function albumFrom(
     tracks,
     audioPlaylistId: playlistOf(header.buttons?.find((b) => b.type === "MusicPlayButton")),
     saved: savedIn(header),
+    pin: headerPin(header),
     shelves: (raw.sections ?? []).flatMap((section) => shelfOf(section) ?? []),
   });
 }

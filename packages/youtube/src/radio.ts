@@ -3,6 +3,7 @@ import { trackIdForVideo, type Track, type VideoId } from "@ymusic/core";
 
 import { callMusicParsed } from "./innertube.ts";
 import { toTrack, type RawSong } from "./parse.ts";
+import type { RawMenu } from "./pins.ts";
 import type { RawThumbnail } from "./thumbnails.ts";
 
 /** The `/next` params YouTube Music's own "Start radio" buttons send. */
@@ -18,6 +19,7 @@ interface RawPanelVideo {
   artists?: readonly { name?: unknown; channel_id?: unknown }[] | null;
   thumbnail?: readonly RawThumbnail[] | null;
   badges?: readonly { icon_type?: unknown }[] | null;
+  menu?: RawMenu | null;
   /** Set on a `PlaylistPanelVideoWrapper`, which holds the row itself. */
   primary?: RawPanelVideo | null;
   /**
@@ -125,6 +127,7 @@ export function radioFrom(panel: UpNextResponse, seed: VideoId | null): Track[] 
       artists: video.artists ?? null,
       thumbnails: video.thumbnail ?? null,
       badges: video.badges ?? null,
+      menu: video.menu ?? null,
       // youtubei.js only reads an album off a byline with an album run, and
       // takes the last run as its year. With no year run that is the album's
       // own name, which an album called "1999" would pass off as a year.

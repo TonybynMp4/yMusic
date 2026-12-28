@@ -63,6 +63,7 @@ export function exposeEngine(endpoint: Endpoint = self as unknown as Endpoint): 
     artist: (id) => engine.artist(id),
     home: (params) => engine.home(params),
     homeMore: (more) => engine.homeMore(more),
+    pin: (token) => engine.pin(token),
     shelfPage: (id, params) => engine.shelfPage(id, params),
     discography: (id, params) => engine.discography(id, params),
     playlist: (id) => engine.playlist(id),

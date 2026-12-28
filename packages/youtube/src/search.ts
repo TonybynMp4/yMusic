@@ -10,6 +10,7 @@ import {
 import { artistsFromRuns, playlistIdFromBrowseId, type RawText } from "./browse.ts";
 import { callMusic } from "./innertube.ts";
 import { toTrack, type RawSong } from "./parse.ts";
+import { pinOf, type RawMenu } from "./pins.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /**
@@ -130,6 +131,7 @@ interface RawCardShelf {
   on_tap?: { payload?: RawPayload | null } | null;
   thumbnail?: { contents?: readonly RawThumbnail[] | null } | null;
   contents?: readonly unknown[] | null;
+  menu?: RawMenu | null;
 }
 
 interface RawSearch {
@@ -242,6 +244,7 @@ function songOf(row: RawRow, artists: RawSong["artists"] | undefined): RawSong {
     thumbnails: row.thumbnails ?? null,
     badges: row.badges ?? null,
     year: row.year,
+    menu: row.menu ?? null,
     flex_columns: (row.flex_columns ?? null) as NonNullable<RawSong["flex_columns"]> | null,
   };
 }
@@ -266,6 +269,7 @@ function unknownVideo(row: RawRow): Track | null {
     title: run?.text,
     thumbnails: row.thumbnails ?? null,
     artists: rawArtists(byline?.title),
+    menu: row.menu ?? null,
   });
 }
 
@@ -284,6 +288,7 @@ function cardFrom(row: RawRow, kind: BrowseCard["kind"]): BrowseCard | null {
     title,
     subtitle: subtitleOf(row),
     thumbnails: toThumbnails(row.thumbnails ?? undefined),
+    pin: pinOf(row.menu),
   });
   return card.success ? card.data : null;
 }
@@ -319,6 +324,7 @@ function topFrom(shelf: RawCardShelf): SearchResults["top"] {
       title,
       thumbnails: shelf.thumbnail?.contents ?? null,
       artists: rawArtists(shelf.subtitle),
+      menu: shelf.menu ?? null,
     });
     return track && { item: { kind: "track", track }, tracks };
   }
@@ -332,6 +338,7 @@ function topFrom(shelf: RawCardShelf): SearchResults["top"] {
     title,
     subtitle: shelf.subtitle?.toString().trim() || null,
     thumbnails,
+    pin: pinOf(shelf.menu),
   });
   return card.success ? { item: { kind: "card", card: card.data }, tracks } : null;
 }

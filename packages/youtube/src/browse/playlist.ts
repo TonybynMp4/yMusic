@@ -10,6 +10,7 @@ import {
   text,
   artistsFromRuns,
   savedIn,
+  headerPin,
   descriptionOf,
   headerThumbnails,
 } from "./page.ts";
@@ -89,6 +90,7 @@ export function playlistFrom(
     thumbnails: headerThumbnails(header),
     ...rowsFrom(rows),
     saved: savedIn(header),
+    pin: headerPin(header),
     owner: artistsFromRuns(header.strapline_text_one)[0] ?? null,
     description: descriptionOf(header),
     privacy: privacy.success ? privacy.data : null,

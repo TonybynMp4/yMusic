@@ -61,6 +61,7 @@ import {
   type WatchReport,
 } from "./history.ts";
 import { inProcessPlayerScript } from "./player-extract.ts";
+import { sendPin } from "./pins.ts";
 import type { PlayerScriptSource } from "./player-script.ts";
 import type { BotGuardVm } from "./po-token.ts";
 import { getMix, getRadio, getSongYear, openMix, type MixMore } from "./radio.ts";
@@ -210,6 +211,11 @@ export class YouTubeEngine {
 
   async removeSearchHistory(feedbackToken: string): Promise<void> {
     await removeSearchHistory(await this.#signedIn(), feedbackToken);
+  }
+
+  /** Pins something to Home's "Listen again", or unpins it: `token` is one of its `Pin`'s. */
+  async pin(token: string): Promise<void> {
+    await sendPin(await this.#signedIn(), token);
   }
 
   /** Songs YouTube Music would play after `videoId`, for autoplay and song radio. */

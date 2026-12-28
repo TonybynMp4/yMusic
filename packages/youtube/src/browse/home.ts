@@ -163,6 +163,7 @@ function cardTrack(raw: YTNodes.MusicTwoRowItem): Track | null {
     thumbnails: raw.thumbnail,
     // Wrapped here, where a song row has a plain array.
     badges: raw.badges?.is_array ? raw.badges.array().filterType(YTNodes.MusicInlineBadge) : null,
+    menu: raw.menu,
   });
 }
 

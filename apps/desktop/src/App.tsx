@@ -57,6 +57,7 @@ import { reloadSupermix, useSupermix } from "./useSupermix.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 import { forgetSaved } from "./useSavedLibrary.ts";
 import { useMediaSession } from "./useMediaSession.ts";
+import { usePins } from "./usePins.ts";
 import { usePlaybackFailures } from "./usePlaybackFailures.ts";
 import { useResume } from "./useResume.ts";
 import { useSavedQueue } from "./useSavedQueue.ts";
@@ -123,6 +124,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
   const player = usePlayer(settings, account.account?.name ?? null, props.volume.volume);
   const playlists = useLibraryPlaylists(account.account?.name ?? null);
   const supermix = useSupermix(account.account?.name ?? null);
+  const pins = usePins(account.account?.name ?? null);
   useMediaSession(player);
   useRecordPlays(player, library);
   const resumed = useResume(player, account.account?.name ?? null, !account.busy);
@@ -309,6 +311,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
     playlistDeleted,
     ratingOf: player.ratingOf,
     rate,
+    pins,
   };
 
   const app = (
@@ -353,6 +356,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                 reloadSupermix();
                 forgetSaved();
                 refreshHome();
+                pins.forget();
                 if (library.folders.length > 0) void library.rescan();
               }}
             />

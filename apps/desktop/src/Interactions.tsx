@@ -10,6 +10,8 @@ import {
   IconLibraryMinus,
   IconLibraryPlus,
   IconPencil,
+  IconPin,
+  IconPinnedOff,
   IconPlayerTrackNext,
   IconPlaylist,
   IconPlaylistAdd,
@@ -36,6 +38,7 @@ import {
   type PlaylistPage,
   type Track,
   type TrackId,
+  type TrackOrCard,
   type VideoId,
 } from "@ymusic/core";
 import type { Rating } from "@ymusic/youtube/host";
@@ -83,6 +86,7 @@ import {
   type Page,
   type Route,
 } from "./useBrowse.ts";
+import type { Pins } from "./usePins.ts";
 import type { PlayFrom } from "./usePlayer.ts";
 import { InteractionsContext, useInteractions, type Context } from "./interactionsContext.ts";
 import { DeletePlaylistDialog, EditPlaylistDialog, NewPlaylistDialog } from "./PlaylistDialogs.tsx";
@@ -110,6 +114,7 @@ export interface Interactions {
   /** A song's rating as last seen; null while signed out. */
   ratingOf: (videoId: VideoId) => Rating | null;
   rate: (videoId: VideoId, rating: Rating) => void;
+  pins: Pins;
 }
 
 /** A menu to show: what it acts on, and the element it was asked from. */
@@ -417,7 +422,8 @@ export type Subject =
    * `onRemoveFromPlaylist` on a row of one of your playlists.
    */
   | { kind: "song"; track: Track; onRemove?: () => void; onRemoveFromPlaylist?: () => void }
-  | { kind: "collection"; route: Route }
+  /** `card` is what it was opened from, when that was a card: it says whether it is pinned. */
+  | { kind: "collection"; route: Route; card?: BrowseCard }
   | { kind: "folder"; path: string };
 
 type AreaProps = React.HTMLAttributes<HTMLElement> & {
@@ -506,7 +512,7 @@ function Items({ subject }: { subject: Subject }) {
         />
       );
     case "collection":
-      return <CollectionItems route={subject.route} />;
+      return <CollectionItems route={subject.route} card={subject.card} />;
     case "folder":
       return <FolderItems path={subject.path} />;
   }
@@ -599,6 +605,7 @@ function SongItems({
       )}
       <GoToArtist artists={track.artists} />
       <ShareItem shared={videoId ? { kind: "song", videoId } : null} />
+      <PinItem item={{ kind: "track", track }} />
       {sourceOf(track.id) === "local" && (
         <>
           <DropdownMenuSeparator />
@@ -628,6 +635,24 @@ function ShareItem({ shared }: { shared: Shared | null }) {
   );
 }
 
+/** "Pin to Listen again", which Home shows first. Only for what YouTube offers it on. */
+function PinItem({ item }: { item: TrackOrCard }) {
+  const x = useInteractions();
+  const pinned = x.pins.pinned(item);
+  if (pinned === null) return null;
+  return (
+    <DropdownMenuItem
+      onClick={reporting(x, async () => {
+        await x.pins.setPinned(item, !pinned);
+        x.notify(pinned ? "Unpinned from Listen again" : "Pinned to Listen again");
+      })}
+    >
+      {pinned ? <IconPinnedOff /> : <IconPin />}
+      {pinned ? "Unpin from Listen again" : "Pin to Listen again"}
+    </DropdownMenuItem>
+  );
+}
+
 /** Like and dislike, each undone by picking it again, as on the player bar. */
 function RatingItems({ videoId }: { videoId: VideoId }) {
   const x = useInteractions();
@@ -653,10 +678,11 @@ function RatingItems({ videoId }: { videoId: VideoId }) {
  * An album, playlist or artist. Its page loads when the menu opens, through
  * the same cache opening it would use, for its tracks and its saved state.
  */
-function CollectionItems({ route }: { route: Route }) {
+function CollectionItems({ route, card }: { route: Route; card: BrowseCard | undefined }) {
   const x = useInteractions();
   const state = useBrowse(route);
   const page = state.status === "ready" ? state.page : null;
+  const pinnable = card?.pin ? card : page && cardOf(page);
 
   /** Runs `action` once the page, every row included, is in. */
   const run = (action: (page: Page) => Promise<void> | void) => () => {
@@ -738,6 +764,7 @@ function CollectionItems({ route }: { route: Route }) {
         />
       )}
       <ShareItem shared={route} />
+      {pinnable && <PinItem item={{ kind: "card", card: pinnable }} />}
       {x.signedIn && page?.kind === "playlist" && page.page.editable && (
         <>
           <DropdownMenuSeparator />
@@ -999,6 +1026,19 @@ async function tracksOf(page: Page): Promise<{ tracks: Track[]; from?: PlayFrom 
       };
     }
   }
+}
+
+/** A page as the card Home would show for it. */
+function cardOf({ kind, page }: Page): BrowseCard {
+  const artist = kind === "artist";
+  return {
+    kind,
+    id: page.id,
+    title: artist ? page.name : page.title,
+    subtitle: artist ? null : page.subtitle,
+    thumbnails: artist && page.avatar.length > 0 ? page.avatar : page.thumbnails,
+    pin: page.pin,
+  };
 }
 
 /** The radio behind "Start radio", as YouTube Music's own buttons name it. */

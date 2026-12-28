@@ -113,7 +113,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Share a song, album, playlist or artist: the system share sheet on Windows and macOS, a share dialog on Linux
 - [x] Player bar: a click opens the full player, a right click the song's menu
 - [x] Player bar and full player: title, album and artists open their pages, with the release year in the byline
-- [ ] Pin and unpin albums, playlists and artists to quick access on the home page
+- [x] Pin and unpin songs, albums, playlists, mixes and artists to Home's Listen again
 - [x] Like and dislike songs
 - [x] Setting to skip disliked songs
 - [x] Like and dislike from a song's menu

@@ -42,7 +42,7 @@ export function cardItem(card: BrowseCard): Item {
       ) : (
         <PlaylistIcon id={card.id} size={32} stroke={1.5} />
       ),
-    subject: { kind: "collection", route: { kind: card.kind, id: card.id } },
+    subject: { kind: "collection", route: { kind: card.kind, id: card.id }, card },
     added: 0,
   };
 }

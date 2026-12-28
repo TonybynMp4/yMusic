@@ -177,7 +177,7 @@ export function Sidebar(props: Props) {
           {entries.map((entry) => (
             <InteractionArea
               key={viewKey(entry.view)}
-              subject={subjectOf(entry.view)}
+              subject={subjectOf(entry)}
               render={<li />}
               className="group relative"
             >
@@ -212,6 +212,8 @@ export function Sidebar(props: Props) {
 
 interface Entry {
   view: View;
+  /** What YouTube lists it as, when it is one of the account's. */
+  card?: BrowseCard;
   title: string;
   subtitle: string;
   tooltip?: string;
@@ -223,6 +225,7 @@ interface Entry {
 function playlistEntry(card: BrowseCard): Entry {
   return {
     view: { kind: "playlist", id: card.id },
+    card,
     title: card.title,
     // YouTube's own subtitle (owner, song count). Folders say "Folder", so
     // naming the source here would only push those details out of view.
@@ -334,7 +337,7 @@ export function ScanSummary({ report }: { report: ScanReport }) {
 }
 
 /** A folder opens in the file manager; "Local files" is every folder, so has no menu. */
-function subjectOf(view: View): Subject | null {
+function subjectOf({ view, card }: Entry): Subject | null {
   if (
     view.kind === "home" ||
     view.kind === "shelf" ||
@@ -346,6 +349,6 @@ function subjectOf(view: View): Subject | null {
   ) {
     return null;
   }
-  if (view.kind !== "local") return { kind: "collection", route: view };
+  if (view.kind !== "local") return { kind: "collection", route: view, ...(card && { card }) };
   return view.id ? { kind: "folder", path: view.id } : null;
 }

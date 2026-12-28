@@ -853,7 +853,7 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
   // Artists are round, everything else square: YouTube Music's own cue.
   const round = card.kind === "artist";
   const route: Route = { kind: card.kind, id: card.id };
-  const subject: Subject = { kind: "collection", route };
+  const subject: Subject = { kind: "collection", route, card };
   const pictures = usePictures(card.id, card.thumbnails);
   return (
     <InteractionArea subject={subject} className="group relative w-40 shrink-0">

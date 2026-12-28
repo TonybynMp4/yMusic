@@ -1,6 +1,6 @@
-import { IconHeart, IconPlaylist, IconSparkles } from "@tabler/icons-react";
+import { IconDisc, IconHeart, IconPlaylist, IconSparkles, IconUser } from "@tabler/icons-react";
 import { createContext, useContext } from "react";
-import type { Thumbnail } from "@ymusic/core";
+import type { BrowseCard, Thumbnail } from "@ymusic/core";
 
 import { LIKED_MUSIC, SUPERMIX } from "./libraryPlaylists.ts";
 
@@ -28,4 +28,11 @@ export function PlaylistIcon({ id, size, stroke }: { id: string; size: number; s
   if (id === LIKED_MUSIC) return <IconHeart size={size} stroke={stroke} />;
   if (id === SUPERMIX) return <IconSparkles size={size} stroke={stroke} />;
   return <IconPlaylist size={size} stroke={stroke} />;
+}
+
+/** Drawn when an artist, album or playlist has no picture. */
+export function CardIcon({ card, ...icon }: { card: BrowseCard; size: number; stroke: number }) {
+  if (card.kind === "artist") return <IconUser {...icon} />;
+  if (card.kind === "album") return <IconDisc {...icon} />;
+  return <PlaylistIcon id={card.id} {...icon} />;
 }

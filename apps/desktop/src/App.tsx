@@ -177,6 +177,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
     scrolls.current = offsets;
     setHistory(kept.length > 0 ? kept : [HOME]);
     playlists.deleted(id);
+    pins.deleted(id);
     forgetSaved("playlists");
     forgetPage({ kind: "playlist", id });
     notify(`Deleted ${title}`);
@@ -344,6 +345,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               }}
               playlists={playlists.playlists}
               supermix={supermix}
+              pinned={pins.cards}
               folders={library.folders}
               covers={library.covers}
               localCount={library.all.length}
@@ -356,7 +358,6 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                 reloadSupermix();
                 forgetSaved();
                 refreshHome();
-                pins.forget();
                 if (library.folders.length > 0) void library.rescan();
               }}
             />
@@ -473,6 +474,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                           ready={!account.busy}
                           chip={homeChip}
                           onChip={setHomeChip}
+                          added={pins.added}
                           actions={browse}
                         />
                       ) : view?.kind === "shelf" ? (

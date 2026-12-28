@@ -418,7 +418,7 @@ export function useDisliked(track: Track): boolean {
   return videoId !== null && ratingOf(videoId) === "dislike";
 }
 
-/** The pin beside a card's second line, when it is pinned to Listen again. */
+/** The pin beside a card's second line, when it is pinned. */
 export function PinnedMark({ item }: { item: TrackOrCard }) {
   const pinned = useContext(PinnedContext);
   if (pinned === null) throw new Error("pins read outside InteractionsProvider");
@@ -427,7 +427,7 @@ export function PinnedMark({ item }: { item: TrackOrCard }) {
     <IconPinFilled
       size={12}
       role="img"
-      aria-label="Pinned to Listen again"
+      aria-label="Pinned"
       className="shrink-0 text-muted-foreground"
     />
   );
@@ -665,11 +665,13 @@ function PinItem({ item }: { item: TrackOrCard }) {
     <DropdownMenuItem
       onClick={reporting(x, async () => {
         await x.pins.setPinned(item, !pinned);
-        x.notify(pinned ? "Unpinned from Listen again" : "Pinned to Listen again");
+        if (pinned) x.notify("Unpinned");
+        // The sidebar lists what opens a page, which a song doesn't.
+        else x.notify(item.kind === "card" ? "Pinned to Home and the sidebar" : "Pinned to Home");
       })}
     >
       {pinned ? <IconPinnedOff /> : <IconPin />}
-      {pinned ? "Unpin from Listen again" : "Pin to Listen again"}
+      {pinned ? "Unpin" : "Pin"}
     </DropdownMenuItem>
   );
 }

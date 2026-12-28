@@ -1,9 +1,8 @@
-import { useCallback, useState } from "react";
-import type { InfiniteData } from "@tanstack/react-query";
-import type { HomePage, Pin, TrackOrCard } from "@ymusic/core";
+import { useCallback, useMemo, useState } from "react";
+import type { BrowseCard, Pin, TrackOrCard } from "@ymusic/core";
 
 import { engine } from "./engine.ts";
-import { queryClient } from "./query.ts";
+import { homeChanged, useLoadedHome, type AskedPage } from "./useHome.ts";
 
 /** What tells one pinned thing from another, whatever list it is shown in. */
 function keyOf(item: TrackOrCard): string {
@@ -21,24 +20,69 @@ export interface Pins {
   setPinned: (item: TrackOrCard, pinned: boolean) => Promise<void>;
 }
 
+export interface PinLists {
+  /** What is pinned and opens a page, for the sidebar. The latest pinned here first. */
+  cards: readonly BrowseCard[];
+  /** What was pinned here since YouTube last sent Home, which it doesn't have yet. */
+  added: readonly TrackOrCard[];
+  /** Takes a deleted playlist off the lists. */
+  deleted: (playlistId: string) => void;
+}
+
+/** A pin changed in this run. */
+interface Change {
+  /** Null for a playlist that is gone. */
+  item: TrackOrCard | null;
+  pinned: boolean;
+  /** When YouTube took it. An answer asked for before then may not have it. */
+  at: number;
+}
+
 /**
- * Pins to Home's "Listen again" for `account` (null signed out). YouTube says
- * with each item whether it is pinned, and the same song or album can be in
- * any number of lists already loaded, so what is changed here is kept apart
- * and wins over what those say. Another account starts with nothing changed.
+ * The account's pins (null signed out). YouTube says with each item whether it
+ * is pinned, and the same song or album can be in any number of lists already
+ * loaded, so what is changed here is kept apart. The latest word on an item
+ * wins: a change made here, or a Home asked for since. An item that has
+ * neither goes by what its own list says. Another account starts with nothing
+ * changed.
  */
-export function usePins(account: string | null): Pins & { forget: () => void } {
+export function usePins(account: string | null): Pins & PinLists {
   const [state, setState] = useState(() => ({ account, changed: NOTHING }));
   if (state.account !== account) setState({ account, changed: NOTHING });
   const { changed } = state;
+  const pages = useLoadedHome(account);
+  const home = useMemo(() => pinsIn(account === null ? [] : pages), [account, pages]);
+
+  const current = useMemo(() => {
+    const newest = new Map<string, Change>(home);
+    for (const [key, change] of changed) {
+      const listed = home.get(key);
+      if (!listed || listed.at <= change.at) newest.set(key, change);
+    }
+    return newest;
+  }, [home, changed]);
 
   const pinned = useCallback(
     (item: TrackOrCard) => {
       const pin = pinIn(item);
       if (account === null || !pin) return null;
-      return changed.get(keyOf(item)) ?? pin.pinned;
+      return current.get(keyOf(item))?.pinned ?? pin.pinned;
     },
-    [account, changed],
+    [account, current],
+  );
+
+  const change = useCallback(
+    (key: string, item: TrackOrCard | null, to: boolean) => {
+      setState((now) => {
+        if (now.account !== account) return now;
+        const next = new Map(now.changed);
+        // Set again after deleting, so the latest is last.
+        next.delete(key);
+        next.set(key, { item, pinned: to, at: item ? Date.now() : Infinity });
+        return { account, changed: next };
+      });
+    },
+    [account],
   );
 
   const setPinned = useCallback(
@@ -46,53 +90,60 @@ export function usePins(account: string | null): Pins & { forget: () => void } {
       const pin = pinIn(item);
       if (account === null || !pin) throw new Error("YouTube does not offer to pin this");
       await engine.pin(to ? pin.pinToken : pin.unpinToken);
-      setState((now) =>
-        now.account === account
-          ? { account, changed: new Map(now.changed).set(keyOf(item), to) }
-          : now,
-      );
-      showOnHome(account, item, to);
+      change(keyOf(item), item, to);
+      homeChanged();
     },
-    [account],
+    [account, change],
   );
 
-  /** For Refresh, which asks YouTube again: a pin may have changed on another device. */
-  const forget = useCallback(() => setState((now) => ({ ...now, changed: NOTHING })), []);
+  const deleted = useCallback((id: string) => change(`playlist:${id}`, null, false), [change]);
 
-  return { pinned, setPinned, forget };
+  const { cards, added } = useMemo(() => {
+    const here = [...changed]
+      .filter(([key, own]) => own.pinned && current.get(key) === own)
+      .flatMap(([, own]) => own.item ?? [])
+      .toReversed();
+    const mine = new Set(here.map(keyOf));
+    const listed = [...current]
+      .filter(([key, { pinned: on }]) => on && !mine.has(key))
+      .flatMap(([, { item }]) => item ?? []);
+    return {
+      added: here,
+      cards: [...here, ...listed].flatMap((item) => (item.kind === "card" ? [item.card] : [])),
+    };
+  }, [changed, current]);
+
+  return { pinned, setPinned, cards, added, deleted };
 }
 
-const NOTHING: ReadonlyMap<string, boolean> = new Map();
+const NOTHING: ReadonlyMap<string, Change> = new Map();
+
+/** What Home says about pins, by item, in its order. */
+function pinsIn(pages: readonly AskedPage[]): Map<string, Change> {
+  const found = new Map<string, Change>();
+  for (const page of pages) {
+    for (const item of page.shelves.flatMap((shelf) => shelf.items)) {
+      const pin = pinIn(item);
+      const key = keyOf(item);
+      if (pin && !found.has(key)) found.set(key, { item, pinned: pin.pinned, at: page.askedAt });
+    }
+  }
+  return found;
+}
 
 /** The shelf that holds the pins, in English as the app asks YouTube for. */
 const LISTEN_AGAIN = "Listen again";
 
 /**
- * Puts something just pinned first in Listen again, where YouTube puts it, and
- * has Home fetched when it next opens. It is not fetched at once: YouTube
- * makes up a new Home each time, and the page would change under the pointer.
- * Something unpinned stays until then, as it may well have been played lately.
+ * A shelf of Home with what was just pinned first, where YouTube puts it.
+ * Something unpinned stays until Home is fetched, as it may well have been
+ * played lately.
  */
-function showOnHome(account: string, item: TrackOrCard, pinned: boolean): void {
-  if (pinned) {
-    queryClient.setQueryData<InfiniteData<HomePage, string | null>>(
-      ["home", account, null],
-      (home) =>
-        home && {
-          ...home,
-          pages: home.pages.map((page) => ({
-            ...page,
-            shelves: page.shelves.map((shelf) =>
-              shelf.title === LISTEN_AGAIN
-                ? {
-                    ...shelf,
-                    items: [item, ...shelf.items.filter((i) => keyOf(i) !== keyOf(item))],
-                  }
-                : shelf,
-            ),
-          })),
-        },
-    );
-  }
-  void queryClient.invalidateQueries({ queryKey: ["home", account], refetchType: "none" });
+export function withAdded(
+  shelf: { title: string; items: readonly TrackOrCard[] },
+  added: readonly TrackOrCard[],
+): readonly TrackOrCard[] {
+  if (shelf.title !== LISTEN_AGAIN || added.length === 0) return shelf.items;
+  const keys = new Set(added.map(keyOf));
+  return [...added, ...shelf.items.filter((item) => !keys.has(keyOf(item)))];
 }

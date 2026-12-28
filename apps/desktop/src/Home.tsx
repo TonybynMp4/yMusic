@@ -24,6 +24,7 @@ import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 import { Byline, TrackList } from "./TrackList.tsx";
 import { shelfOptions, type Route, type ShelfView } from "./useBrowse.ts";
 import { useHome } from "./useHome.ts";
+import { withAdded } from "./usePins.ts";
 
 /**
  * YouTube Music's Home: a row of chips over its shelves, in its order, with
@@ -37,6 +38,8 @@ export function HomeView(props: {
   /** The selected chip's title, null for all of Home. */
   chip: string | null;
   onChip: (chip: string | null) => void;
+  /** Just pinned, and not in what YouTube sent yet. */
+  added: readonly TrackOrCard[];
   actions: BrowseActions;
 }) {
   const { account, ready, actions } = props;
@@ -65,7 +68,11 @@ export function HomeView(props: {
       <>
         {home.shelves.map((shelf, i) => (
           // By position too: two shelves can share a title.
-          <ShelfRow key={`${i}:${shelf.title}`} shelf={shelf} actions={actions} />
+          <ShelfRow
+            key={`${i}:${shelf.title}`}
+            shelf={chip ? shelf : { ...shelf, items: [...withAdded(shelf, props.added)] }}
+            actions={actions}
+          />
         ))}
         {home.moreFailed ? (
           <div className="flex items-center justify-center gap-3 py-4 text-xs text-muted-foreground">

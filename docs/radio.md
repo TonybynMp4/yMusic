@@ -56,4 +56,4 @@ YouTube makes up more songs for a mix for as long as it is asked (`isEndlessMix`
 
 **The queue** asks `/next`, which answers with about 25 songs (50 for a song radio) and a continuation for the ones after them (checked signed out, 2026-12-28). `useMixFeed.ts` follows it while fewer than 100 songs are left to come, skipping songs already queued. It feeds the mix named by "Playing from", the picked chip or else the mix itself, so it covers song radios, "Start radio", "Create a mix", every chip, and a queue restored after a restart.
 
-A batch that fails, or a mix with nothing new, leaves the queue to autoplay until the next song plays, when it tries again. Repeat stops the feed. Turning autoplay off does not, since the songs belong to the mix itself.
+A batch that fails, or a mix with nothing new, leaves the queue to autoplay until the next song plays, when it tries again from where it stopped. It does not start the mix over unless its place is lost, because the first batches come back nearly the same and a long queue already has them. Repeat stops the feed. Turning autoplay off does not, since the songs belong to the mix itself.

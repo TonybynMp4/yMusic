@@ -21,7 +21,9 @@ interface Feed {
  * batch naming the next. See `docs/radio.md`.
  *
  * A batch that fails, or a mix with nothing new, stops the feed until the next
- * song plays, which leaves the queue to autoplay meanwhile.
+ * song plays, which leaves the queue to autoplay meanwhile. It then carries on
+ * from where it stopped: a mix started over repeats its first batches, so a
+ * long queue would never get past the songs it has.
  */
 export function useMixFeed(props: {
   /** The mix the queue plays, or null when it plays none or should not grow. */
@@ -66,12 +68,10 @@ export function useMixFeed(props: {
         }
         if (next.more === null) break;
       }
-      place.current = null;
       stop(wanted);
     })().catch((error: unknown) => {
       console.error("could not load more of the mix", error);
       if (cancelled) return;
-      place.current = null;
       stop(wanted);
     });
     return () => {

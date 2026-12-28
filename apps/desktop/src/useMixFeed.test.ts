@@ -99,6 +99,31 @@ describe("a queue playing a mix", () => {
     expect(engine.openMix.mock.calls.length + engine.mixMore.mock.calls.length).toBe(8);
   });
 
+  it("gets past a long queue's own songs over several songs after losing its place", async () => {
+    // 20 batches queued, more than one song's worth of asking covers.
+    const { result, rerender } = play(songs(0, 20 * BATCH));
+    for (const at of [450, 451, 452]) {
+      rerender({ mix: "RDmix", at });
+      await waitFor(() => expect(result.current.loading).toBe(false));
+    }
+    expect(engine.openMix).toHaveBeenCalledTimes(1);
+    expect(result.current.queued.length).toBeGreaterThan(20 * BATCH);
+  });
+
+  it("carries on from the same batch after a failed request", async () => {
+    const { result, rerender } = play(songs(0));
+    await waitFor(() => expect(result.current.queued).toHaveLength(125));
+    engine.mixMore.mockRejectedValueOnce(new Error("offline"));
+    engine.openMix.mockRejectedValueOnce(new Error("offline"));
+    rerender({ mix: "RDmix", at: 30 });
+    await waitFor(() => expect(result.current.feeding).toBe(false));
+
+    engine.mixMore.mockClear();
+    rerender({ mix: "RDmix", at: 31 });
+    await waitFor(() => expect(result.current.queued).toHaveLength(150));
+    expect(engine.mixMore.mock.calls[0]).toEqual(["5"]);
+  });
+
   it("drops a batch of a mix that was swapped for a chip's", async () => {
     let arrive: (value: ReturnType<typeof batch>) => void = () => {};
     engine.openMix.mockImplementationOnce(() => new Promise((resolve) => (arrive = resolve)));

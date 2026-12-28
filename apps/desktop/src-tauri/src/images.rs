@@ -10,8 +10,8 @@
 //! recently drawn first. Files are named after the URL the page asked for, so a
 //! JPEG cached before still answers it.
 //!
-//! Only Google's image hosts are fetched, plus the radio covers YouTube Music
-//! draws on its own host: the scheme is not a general proxy.
+//! Only Google's image hosts are fetched, plus the radio and mix covers YouTube
+//! Music draws on its own host: the scheme is not a general proxy.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -36,10 +36,11 @@ const BACKOFF: Duration = Duration::from_millis(400);
 const TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const ALLOWED_HOSTS: [&str; 3] = [".googleusercontent.com", ".ggpht.com", ".ytimg.com"];
-/// The cover YouTube Music draws for a tuned radio, from the seeds named in its
-/// query. It is the one path on `music.youtube.com` the scheme fetches.
-const RADIO_ART_HOST: &str = "music.youtube.com";
-const RADIO_ART_PATH: &str = "/image/radioart";
+/// The covers YouTube Music draws for a tuned radio and for My Supermix, from
+/// the artists named in the query. They are the only paths on
+/// `music.youtube.com` the scheme fetches.
+const DRAWN_ART_HOST: &str = "music.youtube.com";
+const DRAWN_ART_PATHS: [&str; 2] = ["/image/radioart", "/image/mixart"];
 /// The cache trims itself back to `TRIM_TO_BYTES` once it passes this.
 const CAP_BYTES: u64 = 100 * 1024 * 1024;
 const TRIM_TO_BYTES: u64 = 90 * 1024 * 1024;
@@ -232,7 +233,11 @@ fn retryable(status: StatusCode) -> bool {
 fn target(request: &Request<Vec<u8>>) -> Option<String> {
     let encoded = request.uri().path().trim_start_matches('/');
     let url = percent_decode_str(encoded).decode_utf8().ok()?;
-    allowed(&Url::parse(&url).ok()?).then(|| url.into_owned())
+    if !allowed(&Url::parse(&url).ok()?) {
+        tracing::warn!(%url, "refused artwork from an address that is not allowed");
+        return None;
+    }
+    Some(url.into_owned())
 }
 
 /// Checked on the parsed URL, which is what the client connects to. Reading the
@@ -245,8 +250,8 @@ fn allowed(url: &Url) -> bool {
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none();
-    let radio_art = host == RADIO_ART_HOST && url.path() == RADIO_ART_PATH;
-    plain && (radio_art || ALLOWED_HOSTS.iter().any(|suffix| host.ends_with(suffix)))
+    let drawn_art = host == DRAWN_ART_HOST && DRAWN_ART_PATHS.contains(&url.path());
+    plain && (drawn_art || ALLOWED_HOSTS.iter().any(|suffix| host.ends_with(suffix)))
 }
 
 /// The same image as WebP.
@@ -539,6 +544,8 @@ mod tests {
             "https%3A%2F%2Fgoogleusercontent.com.evil.test%2Fa",
             "https%3A%2F%2Fmusic.youtube.com%2Fyoutubei%2Fv1%2Fbrowse",
             "https%3A%2F%2Fmusic.youtube.com%2Fimage%2Fradioart.evil",
+            "https%3A%2F%2Fmusic.youtube.com%2Fimage%2Fmixart%2F..%2F..%2Fyoutubei",
+            "https%3A%2F%2Fevil.test%2Fimage%2Fmixart",
             // Hosts that only look right until the URL is parsed.
             "https%3A%2F%2Fevil.test%23.ytimg.com%2Fa",
             "https%3A%2F%2F127.0.0.1%23.ytimg.com%2Fa",
@@ -557,12 +564,14 @@ mod tests {
     }
 
     #[test]
-    fn takes_youtube_musics_radio_covers() {
-        let url = "https%3A%2F%2Fmusic.youtube.com%2Fimage%2Fradioart%3Fr%3DEMgBGMgB";
-        assert_eq!(
-            target(&request(&format!("img://localhost/{url}"))).as_deref(),
-            Some("https://music.youtube.com/image/radioart?r=EMgBGMgB"),
-        );
+    fn takes_the_covers_youtube_music_draws() {
+        for art in ["radioart", "mixart"] {
+            let url = format!("https%3A%2F%2Fmusic.youtube.com%2Fimage%2F{art}%3Fr%3DEMgBGMgB");
+            assert_eq!(
+                target(&request(&format!("img://localhost/{url}"))),
+                Some(format!("https://music.youtube.com/image/{art}?r=EMgBGMgB")),
+            );
+        }
     }
 
     /// An empty folder of its own under the system's temporary one.

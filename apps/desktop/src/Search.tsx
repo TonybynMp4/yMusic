@@ -1,10 +1,9 @@
-import { useEffect, useRef } from "react";
 import type { SearchFilter, SearchResults, Track } from "@ymusic/core";
 
 import { Chip } from "@/components/Chip";
+import { LoadMore } from "@/components/LoadMore";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
 import { Card, Shelf, ShelfHeader, type BrowseActions } from "./Browse.tsx";
 import { TrackList } from "./TrackList.tsx";
 import type { YouTubeSearchState } from "./useYouTubeSearch.ts";
@@ -60,7 +59,13 @@ export function YouTubeResults({
   ) : (
     <>
       <Filtered results={results} filter={filter} actions={actions} />
-      {youtube.hasMore && <More loading={youtube.loadingMore} onReach={youtube.loadMore} />}
+      {youtube.hasMore && (
+        <LoadMore
+          loading={youtube.loadingMore}
+          label="Loading more results"
+          onReach={youtube.loadMore}
+        />
+      )}
     </>
   );
 }
@@ -156,39 +161,6 @@ function Filtered({
       {shelf.cards.map((card) => (
         <Card key={`${card.kind}:${card.id}`} card={card} onOpen={actions.onOpen} />
       ))}
-    </div>
-  );
-}
-
-/**
- * The end of a chip's list. Coming within a screen of it loads the next page,
- * as YouTube Music does; there is no button.
- */
-function More({ loading, onReach }: { loading: boolean; onReach: () => void }) {
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const target = end.current;
-    if (!target || loading) return;
-    // The margin only widens the root, so the root has to be the scroll area
-    // the results sit in, not the window.
-    const root = target.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) onReach();
-      },
-      { root, rootMargin: "100% 0px" },
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [loading, onReach]);
-  return (
-    <div ref={end} className="flex h-12 items-center justify-center text-xs text-muted-foreground">
-      {loading && (
-        <span className="flex items-center gap-2">
-          <Spinner size={14} />
-          Loading more results
-        </span>
-      )}
     </div>
   );
 }

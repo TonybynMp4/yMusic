@@ -44,6 +44,8 @@ interface Props {
   onNavigate: (view: View) => void;
   /** YouTube Music playlists, Liked Music first. Empty when signed out. */
   playlists: readonly BrowseCard[];
+  /** The account's Supermix, or null when there is none to show. */
+  supermix: BrowseCard | null;
   folders: readonly string[];
   /** Each folder's own cover image, by path. */
   covers: Readonly<Record<string, Thumbnail[]>>;
@@ -70,13 +72,17 @@ export function Sidebar(props: Props) {
     ...props.playlists
       .filter((p) => p.id === LIKED_MUSIC)
       .map((p) => playlistEntry(p, <IconHeart size={18} stroke={1.75} />)),
+    ...(props.supermix ? [playlistEntry(props.supermix)] : []),
     {
       view: { kind: "local", id: "" },
       title: "Local files",
       subtitle: plural(props.localCount, "song"),
       icon: <IconDeviceDesktop size={18} stroke={1.75} />,
     },
-    ...props.playlists.filter((p) => p.id !== LIKED_MUSIC).map((p) => playlistEntry(p)),
+    ...props.playlists
+      // A Supermix saved to the library is listed there too.
+      .filter((p) => p.id !== LIKED_MUSIC && p.id !== props.supermix?.id)
+      .map((p) => playlistEntry(p)),
     ...props.folders.map((path): Entry => ({
       view: { kind: "local", id: path },
       title: folderName(path),

@@ -8,14 +8,15 @@ import {
   IconRefresh,
   IconUser,
 } from "@tabler/icons-react";
-import type {
-  AlbumPage,
-  ArtistPage,
-  BrowseCard,
-  PlaylistPage,
-  Thumbnail,
-  Track,
-  TrackId,
+import {
+  isEndlessMix,
+  type AlbumPage,
+  type ArtistPage,
+  type BrowseCard,
+  type PlaylistPage,
+  type Thumbnail,
+  type Track,
+  type TrackId,
 } from "@ymusic/core";
 import type { LocalTrack } from "@ymusic/ipc";
 
@@ -24,6 +25,7 @@ import { Fragment, useCallback, useState, type CSSProperties } from "react";
 
 import { Art } from "@/components/Art";
 import { Empty } from "@/components/Empty";
+import { LoadMore } from "@/components/LoadMore";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -108,6 +110,7 @@ export function BrowseView({
           page={page.page}
           loadingMore={state.loadingMore}
           resume={state.resume}
+          loadMore={state.loadMore}
           actions={playingFrom(from)}
           route={route}
         />
@@ -192,6 +195,7 @@ function Playlist({
   page,
   loadingMore,
   resume,
+  loadMore,
   actions,
   route,
 }: {
@@ -199,6 +203,8 @@ function Playlist({
   loadingMore: boolean;
   /** Set when the rest of the playlist failed to load: fetches it again. */
   resume: (() => void) | undefined;
+  /** Set when an endless mix has more songs to ask for. */
+  loadMore: (() => void) | undefined;
   actions: BrowseActions;
   route: Route;
 }) {
@@ -207,8 +213,10 @@ function Playlist({
   const liked = route.id === LIKED_MUSIC;
   const editing = usePlaylistEditing(page);
   const replaceSaved = useReplaceSaved();
-  // Every row is in: not still loading, and not stopped early by a failure.
-  const complete = !loadingMore && !resume;
+  // Every row is in: not still loading, not stopped early by a failure, and
+  // not a mix, which has no end.
+  const complete = !loadingMore && !resume && !loadMore;
+  const endless = !complete && isEndlessMix(route.id);
   // YouTube's count and length until every row is in, then the rows' own,
   // which follow your edits.
   const count = complete ? page.tracks.length : (page.trackCount ?? page.tracks.length);
@@ -226,7 +234,12 @@ function Playlist({
         subtitle={[page.subtitle, page.privacy && PRIVACY_LABELS[page.privacy]]
           .filter(Boolean)
           .join(" • ")}
-        details={[plural(count, "song"), length].filter(Boolean).join(" • ")}
+        // How much of a mix has loaded so far says nothing about it.
+        details={
+          endless && page.trackCount === null
+            ? ""
+            : [plural(count, "song"), length].filter(Boolean).join(" • ")
+        }
         description={page.description}
         tracks={page.tracks}
         actions={actions}
@@ -265,7 +278,14 @@ function Playlist({
           editing && complete ? { onRemove: editing.remove, onMove: editing.move } : undefined
         }
       />
-      {loadingMore && (
+      {endless && !resume && (
+        <LoadMore
+          loading={loadingMore}
+          label="Loading more songs"
+          onReach={loadMore ?? (() => {})}
+        />
+      )}
+      {loadingMore && !endless && (
         <p className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
           <Spinner size={14} />
           Loading more songs ({page.tracks.length} so far)

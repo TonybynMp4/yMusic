@@ -8,6 +8,7 @@ Pages live in the app's TanStack Query client (`query.ts`), one query per page u
 
 - **Fresh for the run.** A page fetched this run is not fetched again unless something marks it stale: saving to a playlist, editing one, or Refresh (`refreshPage`). A stale page keeps showing while its new copy loads, and only a page on screen or followed by the queue refetches at once; any other waits for the next look.
 - **Ten pages.** The cache keeps the 10 most recently opened pages (`capQueries` in `query.ts`, see [Memory](memory.md#the-browse-page-cache)). Query's own garbage collection is by time, so it is off for pages (`gcTime: Infinity`) and the cap counts instead.
+- **One account's.** Signing out, or in as someone else, forgets every page (`resetBrowseCache`), and one on screen loads again. Liked Music and My Supermix have the same id for every account, so a kept page would show the last account's songs. A session that expires and comes back as the same account keeps its pages.
 - **A seam for a persister.** Data stamped before this run started counts as stale, so a page a persister restores shows at once and is fetched again in the background. That is how the SQLite page cache in [the plan](../PLAN.md) would plug in: restore into the client, and the rest already works.
 
 ## Shelves and the discography
@@ -42,6 +43,8 @@ A playlist is one query whose fetch streams: it writes the rows gathered so far 
 - **A failed page** leaves the rows so far in place, and the end of the list says "Couldn't load the rest of this playlist" with a Retry button. Retry asks for the page that failed again: the engine drops a handle only once its page has arrived. If the handle is gone anyway (the engine keeps only the newest sixteen), Retry reloads the playlist from the start, and the rows already showing stay until as many have arrived again.
 - **A refresh that fails** before it has caught up with the rows on screen leaves them there, with the same Retry, which reloads.
 - **The queue** follows a playlist as it loads (`followPlaylist`), so playing a long playlist queues all of it. It stops following when loading stops, a failed page included, so rows a Retry brings in later are not added to a queue already playing.
+
+A mix has no end, so it loads a page at a time instead (see [Endless mixes](radio.md#endless-mixes)).
 
 ## Track lists
 

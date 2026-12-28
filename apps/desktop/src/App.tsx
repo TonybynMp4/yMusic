@@ -51,6 +51,7 @@ import { useAccount } from "./useAccount.ts";
 import { forgetPage, viewKey, type View } from "./useBrowse.ts";
 import { tracksIn, useLocalLibrary, type LocalLibrary } from "./useLocalLibrary.ts";
 import { useLibraryPlaylists } from "./useLibraryPlaylists.ts";
+import { reloadSupermix, useSupermix } from "./useSupermix.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 import { forgetSaved } from "./useSavedLibrary.ts";
 import { useMediaSession } from "./useMediaSession.ts";
@@ -115,6 +116,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
   );
   const player = usePlayer(settings, account.account?.name ?? null, props.volume.volume);
   const playlists = useLibraryPlaylists(account.account?.name ?? null);
+  const supermix = useSupermix(account.account?.name ?? null);
   useMediaSession(player);
   useRecordPlays(player, library);
   const resumed = useResume(player, account.account?.name ?? null, !account.busy);
@@ -327,6 +329,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                 go(next);
               }}
               playlists={playlists.playlists}
+              supermix={supermix}
               folders={library.folders}
               covers={library.covers}
               localCount={library.all.length}
@@ -336,6 +339,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               onRemoveFolder={(path) => void library.removeFolder(path)}
               onRefresh={() => {
                 playlists.reload();
+                reloadSupermix();
                 forgetSaved();
                 if (library.folders.length > 0) void library.rescan();
               }}

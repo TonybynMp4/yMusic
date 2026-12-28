@@ -66,9 +66,10 @@ function placement(viewport: HTMLDivElement, position: number): Away | "clipped"
 
 /**
  * Keeps the playing row in view, as YouTube Music's queue does. Opening the
- * queue centres it, and when the song changes the list follows, unless you
- * have scrolled away from the old one to look at something else. While it is
- * out of view, `away` says which way it lies, for the button that goes back.
+ * queue puts it at the top, above what comes next, and when the song changes
+ * the list follows, unless you have scrolled away from the old one to look at
+ * something else. While it is out of view, `away` says which way it lies, for
+ * the button that goes back.
  *
  * `position` is where the playing row is drawn, which a drag can move.
  */
@@ -79,7 +80,7 @@ function useFollowPlaying(
 ): { away: Away; reveal: () => void } {
   const [away, setAway] = useState<Away>(null);
   const following = useRef(true);
-  /** The list last centred on opening; a new viewport is a queue just opened. */
+  /** The list last scrolled on opening; a new viewport is a queue just opened. */
   const opened = useRef<HTMLDivElement | null>(null);
   /** The position last seen, so only a new one is followed. */
   const previous = useRef<number | null>(null);
@@ -93,13 +94,12 @@ function useFollowPlaying(
     (behavior: ScrollBehavior) => {
       if (!viewport || position === null) return;
       revealing.current = behavior === "smooth";
-      const top = position * ROW_HEIGHT - (viewport.clientHeight - ROW_HEIGHT) / 2;
-      viewport.scrollTo({ top: Math.max(0, top), behavior });
+      viewport.scrollTo({ top: position * ROW_HEIGHT, behavior });
     },
     [viewport, position],
   );
 
-  // A layout effect, so an opening queue is centred before it is painted
+  // A layout effect, so an opening queue is in place before it is painted
   // rather than scrolling in from the top.
   useLayoutEffect(() => {
     if (!viewport || position === null) return;

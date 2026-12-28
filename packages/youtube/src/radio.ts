@@ -51,13 +51,46 @@ export async function getMix(
   playlistId: string,
   videoId: string | null,
 ): Promise<Track[]> {
+  return (await openMix(youtube, playlistId, videoId)).tracks;
+}
+
+/** A mix's songs, some 25 at a time, and how to ask for the ones after them. */
+export interface MixBatch {
+  tracks: Track[];
+  more: MixMore | null;
+}
+export type MixMore = () => Promise<MixBatch>;
+
+/**
+ * The start of a mix, with a way to fetch more. YouTube Music does the same as
+ * its queue runs low, and YouTube never runs out.
+ */
+export async function openMix(
+  youtube: Innertube,
+  playlistId: string,
+  videoId: string | null = null,
+): Promise<MixBatch> {
   const response = await callMusicParsed(youtube, "/next", {
     playlistId,
     ...(videoId ? { videoId } : {}),
     params: START_MIX,
   });
-  const panel = response.contents_memo?.getType(YTNodes.PlaylistPanel)[0];
-  return radioFrom((panel ?? {}) as unknown as UpNextResponse, null);
+  return batchFrom(youtube, response.contents_memo?.getType(YTNodes.PlaylistPanel)[0]);
+}
+
+function batchFrom(youtube: Innertube, node: unknown): MixBatch {
+  const panel = (node ?? {}) as UpNextResponse & { continuation?: unknown };
+  const token = panel.continuation;
+  return {
+    tracks: radioFrom(panel, null),
+    more:
+      typeof token === "string" && token !== ""
+        ? async () => {
+            const next = await callMusicParsed(youtube, "/next", { continuation: token });
+            return batchFrom(youtube, next.continuation_contents);
+          }
+        : null,
+  };
 }
 
 /**

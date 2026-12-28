@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryObserver } from "@tanstack/react-query";
 import type { AlbumPage, PlaylistPage, Track } from "@ymusic/core";
 
 import type { engine as realEngine } from "./engine.ts";
@@ -62,6 +63,32 @@ describe("the browse page cache", () => {
     expect(albumFetches("a0")).toBe(1);
     await visit("a1");
     expect(albumFetches("a1")).toBe(2);
+  });
+
+  it("forgets every page when the account changes, one on screen included", async () => {
+    await visit("a0");
+    engine.playlist.mockResolvedValue({
+      page: { ...playlistPage, tracks: [{ id: "yt:1" }] } as unknown as PlaylistPage,
+      more: "next",
+    });
+    const mix = { kind: "playlist", id: "RDmix" } as const;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["browse", "playlist", "RDmix"],
+      queryFn: () => engine.playlist("RDmix"),
+    });
+    const stop = observer.subscribe(() => {});
+    await browse.settledPage(mix);
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+
+    browse.resetBrowseCache();
+    expect(browse.browseState(mix).status).toBe("loading");
+    await browse.settledPage(mix);
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+    expect(engine.playlistMore).not.toHaveBeenCalled();
+    stop();
+
+    await visit("a0");
+    expect(albumFetches("a0")).toBe(2);
   });
 
   it("never drops a page something follows, and drops it once nothing does", async () => {
@@ -385,6 +412,88 @@ describe("a long playlist", () => {
     expect(seen.slice(1).every((update) => update.count === 300)).toBe(true);
     expect(browse.browseState(route)).not.toHaveProperty("resume");
     stop();
+  });
+});
+
+describe("an endless mix", () => {
+  const route = { kind: "playlist", id: "RDTMAK5uy_mix" } as const;
+
+  /** Opens the mix's page, keeping how it stands after each change. */
+  async function open() {
+    engine.playlist.mockResolvedValue(first(route.id, "1"));
+    engine.playlistMore.mockImplementation(continuations(Infinity, 0));
+    const seen = { count: 0, more: null as (() => void) | null };
+    browse.followPlaylist(route.id, (list) => {
+      seen.count = list.length;
+      const state = browse.browseState(route);
+      seen.more = (state.status === "ready" && state.loadMore) || null;
+    });
+    await vi.waitFor(() => expect(seen.more).not.toBeNull());
+    return seen;
+  }
+
+  it("loads one page, then another each time it is asked", async () => {
+    const seen = await open();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seen.count).toBe(PAGE);
+    expect(engine.playlistMore).not.toHaveBeenCalled();
+
+    seen.more!();
+    await vi.waitFor(() => expect(seen.count).toBe(2 * PAGE));
+    await vi.waitFor(() => expect(seen.more).not.toBeNull());
+    seen.more!();
+    await vi.waitFor(() => expect(seen.count).toBe(3 * PAGE));
+    expect(engine.playlistMore.mock.calls.map(([handle]) => handle)).toEqual(["1", "2"]);
+  });
+
+  it("is settled after its first page, so its menu does not wait for an end", async () => {
+    await open();
+    const page = await browse.settledPage(route);
+    expect(page.kind === "playlist" && page.page.tracks).toHaveLength(PAGE);
+  });
+
+  it("keeps its songs when a page fails, and Retry asks for that page again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const seen = await open();
+    engine.playlistMore.mockRejectedValueOnce(new Error("network"));
+    seen.more!();
+    await vi.waitFor(() => expect(browse.browseState(route)).toHaveProperty("resume"));
+    expect(seen).toEqual({ count: PAGE, more: null });
+
+    const failed = browse.browseState(route);
+    if (failed.status !== "ready") throw new Error("not ready");
+    failed.resume!();
+    await vi.waitFor(() => expect(seen.count).toBe(2 * PAGE));
+    expect(engine.playlistMore.mock.calls.map(([handle]) => handle)).toEqual(["1", "1"]);
+    vi.restoreAllMocks();
+  });
+
+  it("starts over when its page has expired, without the songs already shown", async () => {
+    const seen = await open();
+    engine.playlistMore.mockRejectedValueOnce(new Error("this playlist page has expired"));
+    const again = first(route.id, "7");
+    again.page.tracks = tracks(PAGE - 10, PAGE);
+    engine.playlist.mockResolvedValueOnce(again);
+    seen.more!();
+    await vi.waitFor(() => expect(seen.count).toBe(2 * PAGE - 10));
+    seen.more!();
+    await vi.waitFor(() => expect(engine.playlistMore).toHaveBeenLastCalledWith("7"));
+  });
+
+  it("goes back to one page on Refresh", async () => {
+    const seen = await open();
+    seen.more!();
+    await vi.waitFor(() => expect(seen.count).toBe(2 * PAGE));
+    browse.refreshPage(route);
+    await vi.waitFor(() => expect(seen.count).toBe(PAGE));
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+  });
+
+  it("still loads YouTube's curated playlists whole", async () => {
+    engine.playlist.mockResolvedValue(first("RDCLAK5uy_x", "1"));
+    engine.playlistMore.mockImplementation(continuations(3, 0));
+    const page = await browse.settledPage({ kind: "playlist", id: "RDCLAK5uy_x" });
+    expect(page.kind === "playlist" && page.page.tracks).toHaveLength(3 * PAGE);
   });
 });
 

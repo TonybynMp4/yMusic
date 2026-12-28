@@ -107,6 +107,7 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Albums and playlists: shuffle play, start mix, play next, add to queue, save to library, save to playlist, go to artist
 - [x] Artists: shuffle play, start mix, play next, add to queue, subscribe and unsubscribe
 - [x] Create a mix from artists and songs, tuned for discovery, variety, popularity and mood, with YouTube's cover under "Playing from"
+- [x] My Supermix in the sidebar, signed in
 - [x] Tuning chips above the queue of a mix or radio, as on the web player
 - [x] Edit a mix from its playlist page or the queue, as the Android app does
 - [x] Share a song, album, playlist or artist: the system share sheet on Windows and macOS, a share dialog on Linux

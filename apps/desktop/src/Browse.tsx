@@ -870,10 +870,7 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
         <Art
           thumbnails={card.thumbnails}
           width={160}
-          className={cn(
-            "size-40 transition-opacity group-hover:opacity-80",
-            round ? "rounded-full" : "rounded-md",
-          )}
+          className={cn("size-40", round ? "rounded-full" : "rounded-md")}
           fallback={
             round ? <IconUser size={32} stroke={1.5} /> : <IconDisc size={32} stroke={1.5} />
           }

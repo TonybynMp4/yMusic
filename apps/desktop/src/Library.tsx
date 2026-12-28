@@ -286,10 +286,7 @@ function Tile({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
         <Art
           thumbnails={item.thumbnails}
           width={200}
-          className={cn(
-            "aspect-square w-full transition-opacity group-hover:opacity-80",
-            item.round ? "rounded-full" : "rounded-md",
-          )}
+          className={cn("aspect-square w-full", item.round ? "rounded-full" : "rounded-md")}
           fallback={item.icon}
         />
         <span className={cn("min-w-0", item.round && "text-center")}>
@@ -304,7 +301,11 @@ function Tile({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
       {item.subject && (
         <InteractionButton
           subject={item.subject}
-          className="absolute top-1 right-1 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
+          className={cn(
+            "absolute bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100",
+            // Clear of the circle's edge at any tile width, which a margin's percentage follows.
+            item.round ? "top-0 right-0 m-[14%]" : "top-1 right-1",
+          )}
         />
       )}
     </InteractionArea>

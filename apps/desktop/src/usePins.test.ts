@@ -188,6 +188,19 @@ describe("usePins", () => {
     await vi.waitFor(() => expect(result.current.cards.map((card) => card.id)).toEqual(["a"]));
   });
 
+  it("refreshes even while more of Home was still loading in the background", async () => {
+    engine.home.mockResolvedValue(home([album("a")], "token"));
+    engine.homeMore.mockReturnValue(new Promise(() => {}));
+    const { result, rerender } = await loaded();
+    act(() => result.current.shown.loadMore());
+    await vi.waitFor(() => expect(engine.homeMore).toHaveBeenCalled());
+    rerender({ account: "One", open: false });
+    later();
+    engine.home.mockResolvedValue(home([album("a", true)]));
+    act(() => refreshHome());
+    await vi.waitFor(() => expect(result.current.cards.map((card) => card.id)).toEqual(["a"]));
+  });
+
   it("has Home fetched when next opened after the cache is cleared", async () => {
     const { rerender } = await loaded();
     rerender({ account: "One", open: false });

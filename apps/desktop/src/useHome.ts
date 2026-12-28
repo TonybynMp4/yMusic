@@ -135,7 +135,8 @@ export function refreshHome(): void {
   for (const query of queryClient.getQueryCache().findAll({ queryKey: ["home"] })) {
     if (query.queryKey[1] === null || !query.isDisabled() || !query.state.data) continue;
     query
-      .fetch()
+      // Instead of joining a next page still loading, which would not ask again.
+      .fetch(undefined, { cancelRefetch: true })
       .catch((error: unknown) => console.error("could not refresh the pins from Home", error));
   }
   void queryClient.invalidateQueries({ queryKey: ["shelf"] });

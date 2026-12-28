@@ -889,7 +889,11 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
       </button>
       <InteractionButton
         subject={subject}
-        className="absolute top-1 right-1 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
+        className={cn(
+          "absolute bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100",
+          // In the corner of the square it would cut into the circle's edge.
+          round ? "top-5.5 right-5.5" : "top-1 right-1",
+        )}
       />
     </InteractionArea>
   );

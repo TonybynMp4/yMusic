@@ -16,6 +16,8 @@ export interface HomeState {
   retry: () => void;
   hasMore: boolean;
   loadingMore: boolean;
+  /** The pages already here are being fetched again. The next one waits for that. */
+  refetching: boolean;
   /** The next page failed. `loadMore` asks for it again. */
   moreFailed: boolean;
   loadMore: () => void;
@@ -25,7 +27,7 @@ export interface HomeState {
  * How long Home stays as it is before opening it fetches it again. YouTube's
  * answer says how long to keep it (`maxAgeStoreSeconds`): two to three hours.
  */
-const FRESH_MS = 2 * 60 * 60 * 1000;
+export const HOME_FRESH_MS = 2 * 60 * 60 * 1000;
 
 /** All of Home, and a few of its chips. */
 capQueries(["home"], 10);
@@ -47,20 +49,29 @@ export function useHome(
   params: string | null,
   enabled: boolean,
 ): HomeState {
-  const { data, error, isError, isFetchNextPageError, isFetchingNextPage, hasNextPage, ...query } =
-    useInfiniteQuery({
-      queryKey: ["home", account, params],
-      queryFn: ({ pageParam }) =>
-        pageParam === null ? engine.home(params) : engine.homeMore(pageParam),
-      initialPageParam: null as string | null,
-      getNextPageParam: (last) => last.more,
-      select: combined,
-      enabled,
-      staleTime: FRESH_MS,
-      // Dropped by `capQueries`, not by time.
-      gcTime: Infinity,
-    });
-  const { fetchNextPage, refetch } = query;
+  // By name: a rest element reads every field, and a change to any would render again.
+  const {
+    data,
+    error,
+    isError,
+    isRefetching,
+    isFetchNextPageError,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    refetch,
+  } = useInfiniteQuery({
+    queryKey: ["home", account, params],
+    queryFn: ({ pageParam }) =>
+      pageParam === null ? engine.home(params) : engine.homeMore(pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.more,
+    select: combined,
+    enabled,
+    staleTime: HOME_FRESH_MS,
+    // Dropped by `capQueries`, not by time.
+    gcTime: Infinity,
+  });
   const loadMore = useCallback(() => {
     // Leaves a refetch of the pages already here to finish first.
     void fetchNextPage({ cancelRefetch: false }).then(
@@ -76,12 +87,17 @@ export function useHome(
     retry,
     hasMore: hasNextPage,
     loadingMore: isFetchingNextPage,
+    refetching: isRefetching && !isFetchingNextPage,
     moreFailed: isFetchNextPageError,
     loadMore,
   };
 }
 
-/** Fetches Home again: at once when it is on screen, otherwise when it next opens. */
+/**
+ * Fetches Home and the pages behind its Show all again: at once when on
+ * screen, otherwise when next opened.
+ */
 export function refreshHome(): void {
   void queryClient.invalidateQueries({ queryKey: ["home"] });
+  void queryClient.invalidateQueries({ queryKey: ["shelf"] });
 }

@@ -86,6 +86,22 @@ describe("Home", () => {
     await waitFor(() => expect(titles(result.current)).toEqual(["other"]));
   });
 
+  it("says when the shelves are being fetched again, so the end counts as reached after", async () => {
+    const { result } = render();
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    expect(result.current.refetching).toBe(false);
+    let answer: (page: HomePage) => void = () => {};
+    engine.home.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    act(() => refreshHome());
+    await waitFor(() => expect(result.current.refetching).toBe(true));
+    act(() => result.current.loadMore());
+    expect(engine.homeMore).not.toHaveBeenCalled();
+    act(() => answer(page("newer", "token")));
+    await waitFor(() => expect(result.current.refetching).toBe(false));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(titles(result.current)).toEqual(["newer", "second"]));
+  });
+
   it("refreshes what is on screen", async () => {
     const { result } = render();
     await waitFor(() => expect(titles(result.current)).toEqual(["first"]));

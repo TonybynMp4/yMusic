@@ -20,6 +20,7 @@ import {
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
 import { capQueries, queryClient } from "./query.ts";
+import { HOME_FRESH_MS } from "./useHome.ts";
 
 /** A browse page, by what opens it. The app's navigation stack holds these. */
 export type Route =
@@ -178,6 +179,8 @@ export function shelfOptions(view: ShelfView) {
   return queryOptions({
     queryKey: ["shelf", view.id, view.params] as const,
     queryFn: () => engine.shelfPage(view.id, view.params),
+    // As long as the shelf it is behind.
+    staleTime: HOME_FRESH_MS,
     // Dropped by `capQueries`, not by time.
     gcTime: Infinity,
   });

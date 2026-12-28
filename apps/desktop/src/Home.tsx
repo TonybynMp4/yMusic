@@ -69,7 +69,13 @@ export function HomeView(props: {
           </div>
         ) : (
           home.hasMore && (
-            <LoadMore label="Loading more" loading={home.loadingMore} onReach={home.loadMore} />
+            <LoadMore
+              label="Loading more"
+              // A refetch holds up the next page too, and reaching the end
+              // has to count again once it is done.
+              loading={home.loadingMore || home.refetching}
+              onReach={home.loadMore}
+            />
           )
         )}
       </>
@@ -219,7 +225,9 @@ function TrackCard({ track, actions }: { track: Track; actions: BrowseActions })
         width={wide ? 284 : 160}
         className="mb-2 h-40 w-full rounded-md"
       />
-      <span className="line-clamp-2 text-sm">{track.title}</span>
+      <span className={cn("line-clamp-2 text-sm", !isPlayable(track) && "opacity-40")}>
+        {track.title}
+      </span>
       <Byline track={track} onOpen={actions.onOpen} />
       <InteractionButton
         subject={subject}
@@ -236,7 +244,7 @@ function LargeTrackCard({ track, actions }: { track: Track; actions: BrowseActio
     <InteractionArea subject={subject} className="group relative size-72 shrink-0">
       <PlayPicture track={track} actions={actions} width={288} className="size-full rounded-xl" />
       {/* Clicks fall through to the picture, except on the artist's link. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 rounded-t-xl bg-linear-to-b from-black/85 via-black/60 to-transparent p-4 pr-11 pb-12 text-white [&_button]:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-0 top-0 rounded-t-xl bg-linear-to-b from-black/85 via-black/60 to-transparent p-4 pr-11 pb-12 text-white [&_[role=button]]:pointer-events-auto">
         <span className="line-clamp-2 text-base font-medium">{track.title}</span>
         <Byline track={track} onOpen={actions.onOpen} className="text-sm text-white/75" />
       </div>
@@ -260,15 +268,18 @@ function PlayPicture(props: {
   const isCurrent = track.id === actions.currentId;
   const pauses = isCurrent && actions.playing;
   const Icon = pauses ? IconPlayerPauseFilled : IconPlayerPlayFilled;
+  // Faded and with nothing to play, as in a list of songs.
+  const playable = isPlayable(track);
   return (
     <button
       type="button"
       aria-label={`${pauses ? "Pause" : "Play"} ${track.title}`}
+      disabled={!playable && !isCurrent}
       onClick={() =>
         isCurrent ? actions.onToggle() : actions.onPlay([track], track.id, { kind: "radio" })
       }
       className={cn(
-        "relative block overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative block overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40",
         props.className,
       )}
     >
@@ -278,14 +289,16 @@ function PlayPicture(props: {
         className="size-full"
         fallback={<IconMusic size={32} stroke={1.5} />}
       />
-      <span
-        className={cn(
-          "absolute inset-0 flex items-center justify-center bg-black/50 text-white transition-opacity",
-          !isCurrent && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
-        )}
-      >
-        <Icon size={32} />
-      </span>
+      {(playable || isCurrent) && (
+        <span
+          className={cn(
+            "absolute inset-0 flex items-center justify-center bg-black/50 text-white transition-opacity",
+            !isCurrent && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+          )}
+        >
+          <Icon size={32} />
+        </span>
+      )}
     </button>
   );
 }

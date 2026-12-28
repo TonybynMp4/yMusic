@@ -54,6 +54,10 @@ export function VirtualList({
     overscan,
     scrollMargin: offset,
     getItemKey: getKey,
+    // It only reads the scroll. Left to itself it writes the offset it knows
+    // when it mounts, and StrictMode's second mount put a queue just centred on
+    // the playing song back at the top. Fixed rows need no other correction.
+    scrollToFn: () => {},
     // Rows come in a render React schedules, not one forced inside the scroll
     // event: the overscan keeps them ahead of the viewport, and the scroll
     // itself never waits on React.

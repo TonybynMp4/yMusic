@@ -4,7 +4,7 @@ import { defaultTuning, radioId, type VideoId } from "@ymusic/core";
 import { getAlbum, getArtist, getPlaylist } from "./browse.ts";
 import { createPlayer, createYouTube } from "./client.ts";
 import { fetchSignatureTimestamp, getPlaybackTracking } from "./history.ts";
-import { getMix, getRadio, getSongYear } from "./radio.ts";
+import { getMix, getRadio, getSongYear, openMix } from "./radio.ts";
 import { ratingFrom, type RawNext } from "./rating.ts";
 import { searchMusic, searchSongs } from "./search.ts";
 import { live, unlessBotChecked } from "./live.ts";
@@ -123,6 +123,16 @@ live("song radio against the real InnerTube", () => {
 });
 
 live("tuned radio against the real InnerTube", () => {
+  it("keeps giving a mix new songs", { timeout: 30_000 }, async () => {
+    const youtube = await createYouTube({ fetch: globalThis.fetch });
+    const first = await openMix(youtube, "RDATpYvSM4tQcUt_mQ");
+    const second = await first.more!();
+    const known = new Set(first.tracks.map((t) => t.id));
+    expect(first.tracks.length).toBeGreaterThan(10);
+    expect(second.tracks.filter((t) => !known.has(t.id)).length).toBeGreaterThan(10);
+    expect(second.more).not.toBeNull();
+  });
+
   it("finds an artist's seed from its mix, and plays and draws a tuned radio of it", async () => {
     const youtube = await createYouTube({ fetch: globalThis.fetch });
     const artist = await getArtist(youtube, "UCDPM_n1atn2ijUwHd0NNRQw"); // Coldplay

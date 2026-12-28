@@ -14,6 +14,7 @@ import {
   type QueueState,
   type TrackId,
   type VideoId,
+  isEndlessMix,
   isPlayable,
   videoIdFromTrackId,
   songRadioId,
@@ -33,6 +34,7 @@ import { usePlayback } from "./usePlayback.ts";
 import { useRatings } from "./useRatings.ts";
 import type { SettingsState } from "./useSettings.ts";
 import { useListenLog } from "./useListenLog.ts";
+import { useMixFeed } from "./useMixFeed.ts";
 import { useWatchHistory } from "./useWatchHistory.ts";
 
 /** The `attempt` the Rust log gives the reload on another player client. */
@@ -519,6 +521,8 @@ export function usePlayer(
       }
       const ids = new Set(tracks.map((t) => t.id));
       source.current = { playlistId: from.id, ids };
+      // Its page never finishes loading, and `useMixFeed` brings the rest.
+      if (isEndlessMix(from.id)) return;
       // Whatever the page had when it was clicked is queued already; each
       // later page is added as it arrives, shuffled in if shuffle is on.
       let known = tracks.length;
@@ -657,6 +661,22 @@ export function usePlayer(
       .catch((error: unknown) => console.error("could not share the queue with YouTube", error));
   }, [playing, trackId, learn, now, account, playlistOf]);
 
+  // A mix never ends: its next songs come as the queue runs low. Named by the
+  // saved "Playing from", so a queue restored after a restart goes on too.
+  const mix = playingFrom?.tuned ?? playingFrom?.radio ?? null;
+  const feed = useMixFeed({
+    mix: mix !== null && isEndlessMix(mix) && queue.repeat === "off" && !filling ? mix : null,
+    left: queue.cursor === null ? 0 : queue.order.length - queue.cursor - 1,
+    trackId,
+    queued: queue.items,
+    onSongs: (tracks) => {
+      if (source.current?.playlistId === mix) {
+        for (const t of tracks) source.current.ids.add(t.id);
+      }
+      dispatch({ type: "extend", tracks });
+    },
+  });
+
   // Autoplay: once the queue is complete, ask YouTube Music what would follow
   // its last song, and keep that ready to play when the queue runs out.
   const seed = radioSeed(queue);
@@ -664,6 +684,7 @@ export function usePlayer(
     autoplay &&
     queue.repeat === "off" &&
     !filling &&
+    !feed.feeding &&
     queue.cursor !== null &&
     queue.suggestions.length === 0;
   /** The seed last asked about, so one empty answer is not asked for again and again. */
@@ -787,7 +808,7 @@ export function usePlayer(
   return {
     queue,
     dispatch: send as React.Dispatch<QueueAction>,
-    filling,
+    filling: filling || feed.loading,
     autoplay,
     setAutoplay,
     track,

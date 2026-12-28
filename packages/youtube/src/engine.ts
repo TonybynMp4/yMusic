@@ -58,7 +58,7 @@ import {
 import { inProcessPlayerScript } from "./player-extract.ts";
 import type { PlayerScriptSource } from "./player-script.ts";
 import type { BotGuardVm } from "./po-token.ts";
-import { getMix, getRadio, getSongYear } from "./radio.ts";
+import { getMix, getRadio, getSongYear, openMix, type MixMore } from "./radio.ts";
 import { setRating, type Rating } from "./rating.ts";
 import { getServerQueue, setServerQueue, type ServerQueue } from "./resume.ts";
 import { retryable } from "./retryable.ts";
@@ -82,7 +82,7 @@ const MAX_PLAYS = 4;
 const SIGNATURE_TIMESTAMP_MS = 12 * 60 * 60 * 1000;
 
 /** A page fetcher held for the UI, which cannot hold the closure itself. */
-type Continuation = PlaylistMore | SearchMore;
+type Continuation = PlaylistMore | SearchMore | MixMore;
 
 /** Who is signed in, as far as the UI needs to show it. */
 export interface AccountSummary {
@@ -223,6 +223,17 @@ export class YouTubeEngine {
    */
   async mix(playlistId: string, videoId: string | null = null): Promise<Track[]> {
     return getMix(await this.#browseClient(), playlistId, videoId);
+  }
+
+  /** The start of a mix; `more`, when set, is a handle for `mixMore` to fetch the next songs. */
+  async openMix(playlistId: string): Promise<{ tracks: Track[]; more: string | null }> {
+    const { tracks, more } = await openMix(await this.#browseClient(), playlistId);
+    return { tracks, more: this.#hold(more) };
+  }
+
+  async mixMore(handle: string): Promise<{ tracks: Track[]; more: string | null }> {
+    const { tracks, more } = await this.#fetchMore<MixMore>(handle, "mix");
+    return { tracks, more: this.#hold(more) };
   }
 
   /**
@@ -437,7 +448,7 @@ export class YouTubeEngine {
   /** Fetches a held page. Dropped only once fetched, so a page that failed can be asked for again. */
   async #fetchMore<C extends Continuation>(
     handle: string,
-    what: "playlist" | "search",
+    what: "playlist" | "search" | "mix",
   ): Promise<Awaited<ReturnType<C>>> {
     const next = this.#continuations.get(handle) as C | undefined;
     if (!next) throw new Error(`this ${what} page has expired; open it again`);

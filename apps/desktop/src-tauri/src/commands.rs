@@ -383,6 +383,9 @@ pub fn settings_set<R: Runtime>(
         player.apply_settings(&next);
     }
     crate::tray::sync(&app, next.close_to_tray);
+    if let Some(window) = app.get_webview_window("main") {
+        crate::platform::window::set_zoom(&window, next.zoom);
+    }
     Ok(next)
 }
 

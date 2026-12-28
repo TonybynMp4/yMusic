@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Thumbnail } from "@ymusic/core";
 import { isTauri } from "@ymusic/ipc";
@@ -28,7 +28,8 @@ interface Props {
 }
 
 export function Art({ thumbnails, width, className, style, fallback, lazy = true }: Props) {
-  const urls = useMemo(() => candidates(thumbnails, width), [thumbnails, width]);
+  const density = useSyncExternalStore(onResize, screenDensity);
+  const urls = useMemo(() => candidates(thumbnails, width * density), [thumbnails, width, density]);
   const key = urls.join(" ");
   // Which candidate is showing; past the end means all of them failed.
   const [failed, setFailed] = useState({ key, count: 0 });
@@ -62,11 +63,21 @@ export function Art({ thumbnails, width, className, style, fallback, lazy = true
 }
 
 /**
- * The smallest size that covers `width` at this screen's density goes first,
- * then the rest largest to smallest, so a failure steps to another size.
+ * Screen pixels per CSS pixel. The app's zoom counts too, in WebKitGTK as in
+ * Chromium, and changing it resizes the page.
  */
-function candidates(thumbnails: readonly Thumbnail[], width: number): string[] {
-  const needed = width * (globalThis.devicePixelRatio || 1);
+const screenDensity = () => window.devicePixelRatio || 1;
+
+function onResize(changed: () => void): () => void {
+  window.addEventListener("resize", changed);
+  return () => window.removeEventListener("resize", changed);
+}
+
+/**
+ * The smallest size that covers `needed` screen pixels goes first, then the
+ * rest largest to smallest, so a failure steps to another size.
+ */
+function candidates(thumbnails: readonly Thumbnail[], needed: number): string[] {
   const bySize = [...thumbnails].sort((a, b) => b.width - a.width);
   const fit = bySize.findLast((t) => t.width >= needed) ?? bySize[0];
   if (!fit) return [];

@@ -2,6 +2,10 @@
 
 Remote artwork goes through the core rather than the webview: the page asks for `img://localhost/<encoded url>` and `images.rs` answers. Only Google's image hosts are fetched, plus the covers YouTube Music draws at `music.youtube.com/image/radioart` for tuned radios and `/image/mixart` for My Supermix (see [Radio](radio.md)), which have no WebP option and are fetched as they are. The check runs on the parsed URL, the same one the client connects to, and again on every redirect. A refused address is logged as a warning, because the page only shows the placeholder.
 
+## Which size
+
+YouTube lists each picture in several sizes. `Art.tsx` takes the smallest one that covers the width it is drawn at times `devicePixelRatio`. The app's zoom is part of that ratio, in WebKitGTK as in Chromium, so zooming in swaps pictures already on screen for sharper ones. Changing the zoom fires `resize`, which is when the ratio is read again.
+
 ## Fetching
 
 One pooled client fetches each image, with three attempts and a backoff, because Google's CDN answers a share of requests with errors when a page asks for many at once. Only a 404 or 410 is final and not retried, since the CDN may block a burst with other errors, a 403 or a redirect to a block page included. Each attempt gives up after 10 seconds, 5 of them to connect, so one stalled request does not hold an image back for long.

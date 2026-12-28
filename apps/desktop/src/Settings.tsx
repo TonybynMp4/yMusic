@@ -51,6 +51,7 @@ import { queryClient } from "./query.ts";
 import { errorMessage } from "./errors.ts";
 import type { UpdatesState } from "./useUpdates.ts";
 import type { SettingsState } from "./useSettings.ts";
+import { zoomOptions } from "./zoom.ts";
 
 interface Props {
   settings: SettingsState;
@@ -223,6 +224,20 @@ export function SettingsView({ settings: { settings, update }, library, updates,
       </Section>
 
       <Section title="App">
+        {isTauri && (
+          <Row
+            label="Zoom"
+            description="Ctrl and + or - also change it, and Ctrl and 0 resets it."
+            control={
+              <Choice
+                className="w-28"
+                value={String(settings.zoom)}
+                options={zoomOptions(settings.zoom)}
+                onChange={(zoom) => update({ zoom: Number(zoom) })}
+              />
+            }
+          />
+        )}
         {isTauri && (
           <AutostartRow supported={hasAutostart} inTray={settings.closeToTray && hasTray} />
         )}

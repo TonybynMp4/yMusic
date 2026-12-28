@@ -201,9 +201,11 @@ pub fn run() {
                     context.set_cache_model(CacheModel::DocumentBrowser);
                 }
             });
-            platform::window::keep_on_screen(&window);
             let settings = open_settings(app.handle());
             let startup_settings = settings.get();
+            platform::window::keep_on_screen(&window, startup_settings.zoom);
+            // While the window is still hidden, so it never shows at 100% first.
+            platform::window::set_zoom(&window, startup_settings.zoom);
             app.manage(settings);
             app.manage(open_queue(app.handle()));
 

@@ -138,6 +138,8 @@ The MVP is done when you can sign in, search, play and manage a queue, on both p
 - [x] Listening history on this device: on or off, and clear
 - [x] Search history: on the account, on this device, or off
 - [x] Music folders: add, remove, rescan
+- [x] Zoom the whole app, from Settings or with Ctrl and +, - and 0
+- [ ] Zoom checked on Windows
 - [x] Keep playing in the tray when the window closes
 - [x] Open at login, starting in the tray when the tray is on
 - [x] Update check at startup, with prereleases opt-in, installing in place for a `.deb` and a link to the release otherwise

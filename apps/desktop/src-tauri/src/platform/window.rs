@@ -12,6 +12,7 @@ use tauri::{
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 use super::is_wayland;
+use crate::settings::Zoom;
 
 /// What the window-state plugin saves and restores. Visibility stays out: with
 /// "Keep playing in the tray" the window is often hidden when the app quits,
@@ -136,8 +137,8 @@ pub fn forget_unshown<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// How much of the top of the window has to be on a screen to count as
-/// reachable: the custom title bar's height, the part you drag it by. Keep it
-/// in step with `h-8` in `src/TitleBar.tsx`.
+/// reachable: the custom title bar's height at 100% zoom, the part you drag it
+/// by. Keep it in step with `h-8` in `src/TitleBar.tsx`.
 const TITLE_BAR_HEIGHT: f64 = 32.0;
 
 pub fn apply_backdrop(window: &WebviewWindow) {
@@ -153,6 +154,14 @@ pub fn apply_backdrop(window: &WebviewWindow) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = window;
+    }
+}
+
+/// Scales the whole page. The webview forgets its zoom when the app quits, so
+/// the setting is what remembers it.
+pub fn set_zoom<R: Runtime>(window: &WebviewWindow<R>, zoom: Zoom) {
+    if let Err(error) = window.set_zoom(zoom.scale()) {
+        tracing::warn!(%error, "could not set the zoom");
     }
 }
 
@@ -210,7 +219,7 @@ pub fn forward_touchpad_pinch(window: &WebviewWindow) {
 /// It works from the saved state, not the window: on Linux the plugin's moves
 /// are still queued at this point, and a window that has never been mapped
 /// reads its creation-time geometry. Its own moves queue behind the plugin's.
-pub fn keep_on_screen(window: &WebviewWindow) {
+pub fn keep_on_screen(window: &WebviewWindow, zoom: Zoom) {
     // Wayland reports no position to check, and ignores one set.
     if is_wayland() {
         return;
@@ -246,7 +255,7 @@ pub fn keep_on_screen(window: &WebviewWindow) {
             position: *monitor.position(),
             size: *monitor.size(),
         },
-        title_bar: (TITLE_BAR_HEIGHT * monitor.scale_factor()) as u32,
+        title_bar: (TITLE_BAR_HEIGHT * zoom.scale() * monitor.scale_factor()) as u32,
     });
     let Some((position, fitted)) = placement(position, size, screens, target.work_area()) else {
         return;

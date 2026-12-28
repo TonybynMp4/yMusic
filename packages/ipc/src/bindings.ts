@@ -215,7 +215,7 @@ export const commands = {
 };
 
 /* Constants */
-export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
+export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false,"zoom":100} as const;
 
 /* Types */
 /**
@@ -627,6 +627,8 @@ export type Settings = {
 	includePrereleases: boolean,
 	/**  Loudness, peaks and the stable volume gain, measured as a song plays. */
 	statsForNerds: boolean,
+	/**  How large the whole interface is drawn, in percent. */
+	zoom: Zoom,
 };
 
 /**
@@ -647,6 +649,7 @@ export type SettingsPatch = {
 	checkForUpdates?: boolean,
 	includePrereleases?: boolean,
 	statsForNerds?: boolean,
+	zoom?: Zoom,
 };
 
 /**  How stable volume evens songs out. */
@@ -664,4 +667,10 @@ export type Update = {
 	prerelease: boolean,
 	install: Install,
 };
+
+/**
+ *  The interface's zoom, in percent. One outside the range does not parse: it
+ *  could leave the app too small or too large to reach the setting again.
+ */
+export type Zoom = number;
 

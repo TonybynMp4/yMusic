@@ -74,6 +74,16 @@ export function songRadioId(videoId: string): string {
   return `RDAMVM${videoId}`;
 }
 
+/**
+ * Whether a playlist is a mix or radio, which YouTube makes up more songs for
+ * as long as it is asked, so it is fetched as it is needed and never whole.
+ * YouTube's curated playlists (`RDCLAK…`) share the prefix but have an end.
+ * `id` may carry the `VL` browse prefix.
+ */
+export function isEndlessMix(id: string): boolean {
+  return /^(?:VL)?RD(?!CLAK)/.test(id);
+}
+
 export function parseRadioId(playlistId: string): RadioTuning | null {
   const match =
     /^RDAT(m[YXbca])?(dX)?(p[YX])?(i[YX])?(r[XZ])?(?:a([0-9a-z_]+)((?:I[0-9a-z_]+)*)E)?((?:v[\w-]{11})*)z?$/.exec(

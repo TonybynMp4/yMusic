@@ -43,6 +43,8 @@ A playlist is one query whose fetch streams: it writes the rows gathered so far 
 - **A refresh that fails** before it has caught up with the rows on screen leaves them there, with the same Retry, which reloads.
 - **The queue** follows a playlist as it loads (`followPlaylist`), so playing a long playlist queues all of it. It stops following when loading stops, a failed page included, so rows a Retry brings in later are not added to a queue already playing.
 
+A mix has no end, so it loads a page at a time instead (see [Endless mixes](radio.md#endless-mixes)).
+
 ## Track lists
 
 `TrackList` renders rows of a fixed 48 px. From 60 rows on it is virtualized with `@tanstack/react-virtual` (`components/VirtualList.tsx`), with 25 rows drawn past each edge of the viewport, about two screenfuls, so a quick scroll lands on rows already drawn.

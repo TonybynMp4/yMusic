@@ -9,7 +9,13 @@ import {
   type QueryObserverResult,
   type QueryState,
 } from "@tanstack/react-query";
-import type { AlbumPage, ArtistPage, PlaylistPage, Track } from "@ymusic/core";
+import {
+  isEndlessMix,
+  type AlbumPage,
+  type ArtistPage,
+  type PlaylistPage,
+  type Track,
+} from "@ymusic/core";
 
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
@@ -69,9 +75,16 @@ export type BrowseState =
   /**
    * `loadingMore`: a long playlist is still arriving, a page of rows at a
    * time. `resume`: the rest of it failed to load, and this fetches it again
-   * from where it stopped.
+   * from where it stopped. `loadMore`: an endless mix has more songs, which
+   * come only when this asks for them.
    */
-  | { status: "ready"; page: Page; loadingMore: boolean; resume?: () => void }
+  | {
+      status: "ready";
+      page: Page;
+      loadingMore: boolean;
+      resume?: () => void;
+      loadMore?: () => void;
+    }
   | { status: "error"; error: string };
 
 /**
@@ -80,10 +93,14 @@ export type BrowseState =
  * once every row is in, and while it is still loading, the handle for the
  * next page. A handle only lasts the run, so one from a persisted copy fails
  * as expired and the playlist reloads.
+ *
+ * An endless mix always rests with a handle, so `failed` is what says its last
+ * page did not load.
  */
 interface Loaded {
   page: Page;
   more: string | null;
+  failed?: true;
 }
 
 function keyOf(route: Route) {
@@ -184,9 +201,67 @@ async function loadPlaylist(id: string): Promise<Loaded> {
   const key = keyOf({ kind: "playlist", id });
   const live = claim(key);
   const before = queryClient.getQueryData<Loaded>(key);
+  if (isEndlessMix(id)) return loadMix(id, before);
   if (before?.page.kind !== "playlist") return stream(id, live, await firstPage(id), null);
   if (before.more !== null) return resume(id, live, before.page.page, before.more);
   return stream(id, live, await playlistStart(id), before.page.page);
+}
+
+/**
+ * One page of an endless mix: the first, or the one after those in `before`.
+ * Fetching the rest as a playlist does would never finish.
+ */
+async function loadMix(id: string, before: Loaded | undefined): Promise<Loaded> {
+  if (before?.page.kind !== "playlist" || before.more === null) {
+    const { page, more } = await playlistStart(id);
+    return { page: { kind: "playlist", page }, more };
+  }
+  const shown = before.page.page;
+  let next: Rows & { more: string | null };
+  try {
+    next = await mixPage(id, shown, before.more);
+  } catch (error) {
+    console.error("could not load more of the mix", error);
+    return { ...before, failed: true };
+  }
+  // The page as it stands now, so an edit made meanwhile is kept.
+  const current = queryClient.getQueryData<Loaded>(keyOf({ kind: "playlist", id }));
+  const base = current?.page.kind === "playlist" ? current.page.page : shown;
+  return {
+    page: {
+      kind: "playlist",
+      page: {
+        ...base,
+        tracks: [...shown.tracks, ...next.tracks],
+        itemIds: [...shown.itemIds, ...next.itemIds],
+      },
+    },
+    more: next.more,
+  };
+}
+
+/**
+ * The songs after those `shown`. With the handle expired, the mix starts over,
+ * and the songs already shown are left out.
+ */
+async function mixPage(
+  id: string,
+  shown: PlaylistPage,
+  handle: string,
+): Promise<Rows & { more: string | null }> {
+  try {
+    return await engine.playlistMore(handle);
+  } catch (error) {
+    if (!expired(error)) throw error;
+  }
+  const { page, more } = await playlistStart(id);
+  const known = new Set(shown.tracks.map((track) => track.id));
+  const fresh = page.tracks.map((track) => !known.has(track.id));
+  return {
+    tracks: page.tracks.filter((_, i) => fresh[i]),
+    itemIds: page.itemIds.filter((_, i) => fresh[i]),
+    more,
+  };
 }
 
 const FIRST_PAGE_RETRY_MS = 500;
@@ -403,14 +478,18 @@ function stateOf(route: Route, state: Snapshot): BrowseState {
   }
   const fetching = state.fetchStatus !== "idle";
   // Stopped short, or a reload failed and left the copy before it showing.
-  const stopped = data.more !== null || (route.kind === "playlist" && state.status === "error");
+  const reloadFailed = route.kind === "playlist" && state.status === "error";
+  if (!fetching && !reloadFailed && !data.failed && data.more !== null && isEndlessMix(route.id)) {
+    return { status: "ready", page: data.page, loadingMore: false, loadMore: () => retry(route) };
+  }
+  const stopped = data.more !== null || reloadFailed;
   if (!fetching && stopped) {
     return { status: "ready", page: data.page, loadingMore: false, resume: () => retry(route) };
   }
   return { status: "ready", page: data.page, loadingMore: route.kind === "playlist" && fetching };
 }
 
-/** Fetches a playlist that stopped short again, from where it stopped, or reloads it. */
+/** Fetches a playlist from where it stopped, or reloads one that is whole. */
 function retry(route: Route): void {
   queryClient.fetchQuery({ ...browseOptions(route), staleTime: 0 }).catch(() => {});
 }

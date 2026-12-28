@@ -209,8 +209,8 @@ function Playlist({
   actions: BrowseActions;
   route: Route;
 }) {
-  // The same icons as the sidebar: Liked Music always shows the heart, and a
-  // playlist whose artwork is missing shows the playlist icon.
+  // The same icons as the sidebar when the artwork is missing: a heart for
+  // Liked Music, the playlist icon for the rest.
   const liked = route.id === LIKED_MUSIC;
   const editing = usePlaylistEditing(page);
   const replaceSaved = useReplaceSaved();
@@ -226,7 +226,7 @@ function Playlist({
   return (
     <>
       <Header
-        thumbnails={liked ? [] : page.thumbnails}
+        thumbnails={page.thumbnails}
         fallback={
           liked ? <IconHeart size={64} stroke={1.25} /> : <IconPlaylist size={64} stroke={1.25} />
         }

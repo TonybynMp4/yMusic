@@ -223,19 +223,22 @@ interface Entry {
   onRemove?: () => void;
 }
 
-function playlistEntry(card: BrowseCard, icon?: ReactNode): Entry {
+function playlistEntry(
+  card: BrowseCard,
+  fallback: ReactNode = <IconPlaylist size={18} stroke={1.75} />,
+): Entry {
   return {
     view: { kind: "playlist", id: card.id },
     title: card.title,
     // YouTube's own subtitle (owner, song count). Folders say "Folder", so
     // naming the source here would only push those details out of view.
     subtitle: card.subtitle || "Playlist",
-    art: icon ?? (
+    art: (
       <Art
         thumbnails={card.thumbnails}
         width={40}
         className="size-10 rounded"
-        fallback={<IconPlaylist size={18} stroke={1.75} />}
+        fallback={fallback}
       />
     ),
   };

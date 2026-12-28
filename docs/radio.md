@@ -26,7 +26,7 @@ Songs need no lookup: any video id works.
 
 ## The cover and the name
 
-A tuned radio's page (`VL` + its id) has a header with a name ("Coldplay, Muse Mix", or "Roygbiv Mix • Like Coldplay • Discover") and a cover YouTube draws from the seeds, at `music.youtube.com/image/radioart?r=…`. `engine.radioCover` reads both. The dialog shows them as the radio's preview, and the queue shows them under "Playing from". The cover is saved with the queue (`QueueFrom.thumbnails`). The `img` scheme fetches `radioart` as the one path it allows on `music.youtube.com` (see [Artwork](artwork.md)).
+A tuned radio's page (`VL` + its id) has a header with a name ("Coldplay, Muse Mix", or "Roygbiv Mix • Like Coldplay • Discover") and a cover YouTube draws from the seeds, at `music.youtube.com/image/radioart?r=…`. `engine.radioCover` reads both. The dialog shows them as the radio's preview, and the queue shows them under "Playing from". The cover is saved with the queue (`QueueFrom.thumbnails`). The `img` scheme allows `radioart` and `mixart`, the path of My Supermix's cover, and nothing else on `music.youtube.com` (see [Artwork](artwork.md)).
 
 ## Tuning chips above the queue
 

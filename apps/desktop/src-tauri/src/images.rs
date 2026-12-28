@@ -11,7 +11,8 @@
 //! JPEG cached before still answers it.
 //!
 //! Only Google's image hosts are fetched, plus the radio and mix covers YouTube
-//! Music draws on its own host: the scheme is not a general proxy.
+//! Music draws on its own host and its ready-made covers on Google's static
+//! host: the scheme is not a general proxy.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -41,6 +42,11 @@ const ALLOWED_HOSTS: [&str; 3] = [".googleusercontent.com", ".ggpht.com", ".ytim
 /// `music.youtube.com` the scheme fetches.
 const DRAWN_ART_HOST: &str = "music.youtube.com";
 const DRAWN_ART_PATHS: [&str; 2] = ["/image/radioart", "/image/mixart"];
+/// Google's static host, which serves every Google product. Only the folders
+/// with YouTube Music's own covers are fetched, such as those of Liked songs and
+/// the yearly recap.
+const STATIC_ART_HOST: &str = "www.gstatic.com";
+const STATIC_ART_FOLDERS: [&str; 2] = ["/youtube/media/ytm/images/", "/music/listening_review/"];
 /// The cache trims itself back to `TRIM_TO_BYTES` once it passes this.
 const CAP_BYTES: u64 = 100 * 1024 * 1024;
 const TRIM_TO_BYTES: u64 = 90 * 1024 * 1024;
@@ -251,7 +257,11 @@ fn allowed(url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none();
     let drawn_art = host == DRAWN_ART_HOST && DRAWN_ART_PATHS.contains(&url.path());
-    plain && (drawn_art || ALLOWED_HOSTS.iter().any(|suffix| host.ends_with(suffix)))
+    let static_art = host == STATIC_ART_HOST
+        && STATIC_ART_FOLDERS
+            .iter()
+            .any(|folder| url.path().starts_with(folder));
+    plain && (drawn_art || static_art || ALLOWED_HOSTS.iter().any(|suffix| host.ends_with(suffix)))
 }
 
 /// The same image as WebP.
@@ -546,6 +556,10 @@ mod tests {
             "https%3A%2F%2Fmusic.youtube.com%2Fimage%2Fradioart.evil",
             "https%3A%2F%2Fmusic.youtube.com%2Fimage%2Fmixart%2F..%2F..%2Fyoutubei",
             "https%3A%2F%2Fevil.test%2Fimage%2Fmixart",
+            "https%3A%2F%2Fwww.gstatic.com%2Fa.png",
+            "https%3A%2F%2Fwww.gstatic.com%2Fmusic%2Flistening_review%2F..%2F..%2Fa.png",
+            "https%3A%2F%2Fwww.gstatic.com%2Fmusic%2Flistening_review%2F%252e%252e%2Fa.png",
+            "https%3A%2F%2Fevil.test%2Fmusic%2Flistening_review%2Fa.png",
             // Hosts that only look right until the URL is parsed.
             "https%3A%2F%2Fevil.test%23.ytimg.com%2Fa",
             "https%3A%2F%2F127.0.0.1%23.ytimg.com%2Fa",
@@ -570,6 +584,21 @@ mod tests {
             assert_eq!(
                 target(&request(&format!("img://localhost/{url}"))),
                 Some(format!("https://music.youtube.com/image/{art}?r=EMgBGMgB")),
+            );
+        }
+    }
+
+    #[test]
+    fn takes_the_covers_on_googles_static_host() {
+        for path in [
+            "youtube/media/ytm/images/pbg/liked-songs-delhi-576.png",
+            "music/listening_review/YEARLY_REVIEW_2026_544x544.png",
+        ] {
+            let url = format!("https://www.gstatic.com/{path}");
+            let encoded = url.replace(':', "%3A").replace('/', "%2F");
+            assert_eq!(
+                target(&request(&format!("img://localhost/{encoded}"))),
+                Some(url),
             );
         }
     }

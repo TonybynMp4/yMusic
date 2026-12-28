@@ -177,6 +177,26 @@ describe("homeFrom", () => {
     ]);
   });
 
+  it("reads the explicit badge of a song card", () => {
+    const card = playCard("Humble", "tvTRZJ-4EyI", [{ text: "Song" }]);
+    const badge = {
+      musicInlineBadgeRenderer: {
+        icon: { iconType: "MUSIC_EXPLICIT_BADGE" },
+        accessibilityData: { accessibilityData: { label: "Explicit" } },
+      },
+    };
+    const { shelves } = parse([
+      carousel("Listen again", [
+        { musicTwoRowItemRenderer: { ...card.musicTwoRowItemRenderer, subtitleBadges: [badge] } },
+        card,
+      ]),
+    ]);
+    expect(shelves[0]?.items).toMatchObject([
+      { kind: "track", track: { isExplicit: true } },
+      { kind: "track", track: { isExplicit: false } },
+    ]);
+  });
+
   it("drops a shelf of podcasts and a section that is not a shelf", () => {
     const { shelves } = parse([
       carousel("Popular shows", [

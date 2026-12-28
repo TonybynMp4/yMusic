@@ -3,7 +3,6 @@ import { YTNodes, type Innertube } from "youtubei.js";
 
 import { callMusicParsed } from "../innertube.ts";
 import { toTrack, type RawSong } from "../parse.ts";
-import type { RawThumbnail } from "../thumbnails.ts";
 import { rowsAfter, type RawList } from "./lists.ts";
 import { browseId, type RawEndpoint, type RawSection, type RawText, text, toCard } from "./page.ts";
 
@@ -124,7 +123,10 @@ function moreOf(endpoint: RawEndpoint | null | undefined): HomeShelf["more"] {
 function itemsOf(rows: readonly unknown[]): TrackOrCard[] {
   return rows.flatMap((row): TrackOrCard[] => {
     const raw = row as RawItem;
-    const track = raw.type === "MusicTwoRowItem" ? cardTrack(raw) : toTrack(raw as RawSong);
+    const track =
+      raw.type === "MusicTwoRowItem"
+        ? cardTrack(row as YTNodes.MusicTwoRowItem)
+        : toTrack(raw as RawSong);
     // An album's or artist's list row has an id and a title too, so what a
     // row opens decides first.
     if (track !== null && browseId(raw.endpoint) === null) return [{ kind: "track", track }];
@@ -135,11 +137,7 @@ function itemsOf(rows: readonly unknown[]): TrackOrCard[] {
 
 interface RawItem {
   type?: unknown;
-  title?: RawText | null;
-  subtitle?: RawText | null;
   endpoint?: RawEndpoint | null;
-  thumbnail?: readonly RawThumbnail[] | null;
-  badges?: readonly { icon_type?: unknown }[] | null;
 }
 
 /**
@@ -147,13 +145,14 @@ interface RawItem {
  * English subtitle and counts a channel as a video, so only a card that plays
  * a video id is one.
  */
-function cardTrack(raw: RawItem): Track | null {
+function cardTrack(raw: YTNodes.MusicTwoRowItem): Track | null {
   return toTrack({
-    id: raw.endpoint?.payload?.videoId,
+    id: raw.endpoint.payload?.videoId,
     title: text(raw.title),
     artists: cardArtists(raw.subtitle),
-    thumbnails: raw.thumbnail ?? null,
-    badges: raw.badges ?? null,
+    thumbnails: raw.thumbnail,
+    // Wrapped here, where a song row has a plain array.
+    badges: raw.badges?.is_array ? raw.badges.array().filterType(YTNodes.MusicInlineBadge) : null,
   });
 }
 

@@ -125,8 +125,11 @@ export const HomeShelf = z.object({
   title: z.string(),
   /** The small line over the title ("GET COSY", "SIMILAR TO"). */
   strapline: z.string().nullable(),
-  /** Songs in columns, as Quick picks, rather than a row of cards. */
-  layout: z.enum(["cards", "songs"]),
+  /**
+   * A row of cards, songs in columns (Quick picks), or songs as large cards
+   * (Your daily discover).
+   */
+  layout: z.enum(["cards", "songs", "large"]),
   items: z.array(TrackOrCard).min(1),
   /** The page YouTube's "More" button opens, when the app can show it. */
   more: z.object({ browseId: z.string(), params: z.string().nullable() }).nullable(),

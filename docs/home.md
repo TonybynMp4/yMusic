@@ -10,10 +10,12 @@ Checked signed out on 26 December 2026. Home is one browse page, `FEmusic_home`,
 
 Each chip is the same browse id with `params` that pick it. The answer to a chip has the same shape as Home.
 
-A shelf is one of two layouts:
+A shelf is one of three layouts:
 
 - A row of cards. Most open a playlist, album or artist. A card that plays a video id is a song or video, and clicking it plays it and starts its radio. A video keeps its wide picture.
 - Columns of four song rows (YouTube sends `numItemsPerColumn`). Playing a row starts its radio. YouTube sends no durations here, so the rows leave that column out.
+
+- Your daily discover, as large square cards with the title over the picture, as in YouTube Music's phone apps. youtubei.js drops the shelf's `itemSize`, so its title tells it apart, in English. The phone apps also give a reason for each song. We don't know yet whether the web player gets it, so it isn't shown.
 
 Above a shelf's title there can be a small line, such as "GET COSY".
 
@@ -39,4 +41,4 @@ If the first page fails, Home says why and offers Retry. If a later page fails, 
 
 ## Not checked
 
-The signed-in page has not been recorded. The song and video cards of Listen again are parsed from their known shape, and their tests use JSON written by hand. If a shelf is missing when signed in, look at `itemsOf` and `cardTrack` in `browse/home.ts` first.
+The signed-in page has not been recorded, though it has been opened with an account. The song and video cards of Listen again are parsed from their known shape, and their tests use JSON written by hand. If a shelf is missing when signed in, look at `itemsOf` and `cardTrack` in `browse/home.ts` first.

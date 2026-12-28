@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isPlayable, type HomeShelf, type Track, type TrackOrCard } from "@ymusic/core";
 
 import { Art } from "@/components/Art";
+import { useCarousel, type Carousel } from "@/components/Carousel";
 import { Chip } from "@/components/Chip";
 import { Empty } from "@/components/Empty";
 import { LoadMore } from "@/components/LoadMore";
@@ -103,6 +104,7 @@ export function HomeView(props: {
 
 function ShelfRow({ shelf, actions }: { shelf: HomeShelf; actions: BrowseActions }) {
   const { more } = shelf;
+  const row = useCarousel();
   const tracks = tracksOf(shelf.items);
   const first = tracks.find(isPlayable);
   let action: ReactNode = null;
@@ -138,13 +140,13 @@ function ShelfRow({ shelf, actions }: { shelf: HomeShelf; actions: BrowseActions
   }
   return (
     <section className="mb-8">
-      <ShelfHeader title={shelf.title} strapline={shelf.strapline} action={action} />
+      <ShelfHeader title={shelf.title} strapline={shelf.strapline} action={action} carousel={row} />
       {shelf.layout === "songs" ? (
-        <SongColumns tracks={tracks} actions={actions} />
+        <SongColumns tracks={tracks} actions={actions} carousel={row} />
       ) : (
-        <div className="flex gap-4 overflow-x-auto px-3 pb-2">
+        <div ref={row.ref} className="no-scrollbar flex gap-4 overflow-x-auto px-3">
           {shelf.items.map((item, i) => (
-            <Item key={i} item={item} actions={actions} />
+            <Item key={i} item={item} actions={actions} large={shelf.layout === "large"} />
           ))}
         </div>
       )}
@@ -160,12 +162,20 @@ function tracksOf(items: readonly TrackOrCard[]): Track[] {
 const COLUMN_ROWS = 4;
 
 /** Songs in columns that scroll sideways. Playing one starts its radio. */
-function SongColumns({ tracks, actions }: { tracks: Track[]; actions: BrowseActions }) {
+function SongColumns({
+  tracks,
+  actions,
+  carousel,
+}: {
+  tracks: Track[];
+  actions: BrowseActions;
+  carousel: Carousel;
+}) {
   const columns = Array.from({ length: Math.ceil(tracks.length / COLUMN_ROWS) }, (_, i) =>
     tracks.slice(i * COLUMN_ROWS, (i + 1) * COLUMN_ROWS),
   );
   return (
-    <div className="flex gap-2 overflow-x-auto pb-2">
+    <div ref={carousel.ref} className="no-scrollbar flex gap-2 overflow-x-auto">
       {columns.map((column, i) => (
         <div key={i} className="w-88 max-w-[85%] shrink-0">
           <TrackList
@@ -183,8 +193,10 @@ function SongColumns({ tracks, actions }: { tracks: Track[]; actions: BrowseActi
   );
 }
 
-function Item({ item, actions }: { item: TrackOrCard; actions: BrowseActions }) {
+function Item(props: { item: TrackOrCard; actions: BrowseActions; large?: boolean }) {
+  const { item, actions } = props;
   if (item.kind === "card") return <Card card={item.card} onOpen={actions.onOpen} />;
+  if (props.large) return <LargeTrackCard track={item.track} actions={actions} />;
   return <TrackCard track={item.track} actions={actions} />;
 }
 
@@ -195,38 +207,18 @@ function Item({ item, actions }: { item: TrackOrCard; actions: BrowseActions }) 
 function TrackCard({ track, actions }: { track: Track; actions: BrowseActions }) {
   const [cover] = track.thumbnails;
   const wide = cover !== undefined && cover.width > cover.height * 1.3;
-  const isCurrent = track.id === actions.currentId;
-  const pauses = isCurrent && actions.playing;
-  const Icon = pauses ? IconPlayerPauseFilled : IconPlayerPlayFilled;
   const subject = { kind: "song" as const, track };
   return (
     <InteractionArea
       subject={subject}
       className={cn("group relative shrink-0", wide ? "w-71" : "w-40")}
     >
-      <button
-        type="button"
-        aria-label={`${pauses ? "Pause" : "Play"} ${track.title}`}
-        onClick={() =>
-          isCurrent ? actions.onToggle() : actions.onPlay([track], track.id, { kind: "radio" })
-        }
-        className="relative mb-2 block h-40 w-full overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Art
-          thumbnails={track.thumbnails}
-          width={wide ? 284 : 160}
-          className="size-full"
-          fallback={<IconMusic size={32} stroke={1.5} />}
-        />
-        <span
-          className={cn(
-            "absolute inset-0 flex items-center justify-center bg-black/50 text-white transition-opacity",
-            !isCurrent && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
-          )}
-        >
-          <Icon size={32} />
-        </span>
-      </button>
+      <PlayPicture
+        track={track}
+        actions={actions}
+        width={wide ? 284 : 160}
+        className="mb-2 h-40 w-full rounded-md"
+      />
       <span className="line-clamp-2 text-sm">{track.title}</span>
       <Byline track={track} onOpen={actions.onOpen} />
       <InteractionButton
@@ -234,6 +226,67 @@ function TrackCard({ track, actions }: { track: Track; actions: BrowseActions })
         className="absolute top-1 right-1 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
       />
     </InteractionArea>
+  );
+}
+
+/** A song with its title over a large picture, as in Your daily discover. */
+function LargeTrackCard({ track, actions }: { track: Track; actions: BrowseActions }) {
+  const subject = { kind: "song" as const, track };
+  return (
+    <InteractionArea subject={subject} className="group relative size-72 shrink-0">
+      <PlayPicture track={track} actions={actions} width={288} className="size-full rounded-xl" />
+      {/* Clicks fall through to the picture, except on the artist's link. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 rounded-t-xl bg-linear-to-b from-black/85 via-black/60 to-transparent p-4 pr-11 pb-12 text-white [&_button]:pointer-events-auto">
+        <span className="line-clamp-2 text-base font-medium">{track.title}</span>
+        <Byline track={track} onOpen={actions.onOpen} className="text-sm text-white/75" />
+      </div>
+      <InteractionButton
+        subject={subject}
+        className="absolute top-2 right-2 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
+      />
+    </InteractionArea>
+  );
+}
+
+/** A song's picture, which plays it and its radio, or pauses it. */
+function PlayPicture(props: {
+  track: Track;
+  actions: BrowseActions;
+  /** In CSS pixels, to pick a sharp enough picture. */
+  width: number;
+  className: string;
+}) {
+  const { track, actions } = props;
+  const isCurrent = track.id === actions.currentId;
+  const pauses = isCurrent && actions.playing;
+  const Icon = pauses ? IconPlayerPauseFilled : IconPlayerPlayFilled;
+  return (
+    <button
+      type="button"
+      aria-label={`${pauses ? "Pause" : "Play"} ${track.title}`}
+      onClick={() =>
+        isCurrent ? actions.onToggle() : actions.onPlay([track], track.id, { kind: "radio" })
+      }
+      className={cn(
+        "relative block overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        props.className,
+      )}
+    >
+      <Art
+        thumbnails={track.thumbnails}
+        width={props.width}
+        className="size-full"
+        fallback={<IconMusic size={32} stroke={1.5} />}
+      />
+      <span
+        className={cn(
+          "absolute inset-0 flex items-center justify-center bg-black/50 text-white transition-opacity",
+          !isCurrent && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+        )}
+      >
+        <Icon size={32} />
+      </span>
+    </button>
   );
 }
 

@@ -99,15 +99,24 @@ function homeShelf(section: RawHomeSection): HomeShelf | null {
   const shelf = HomeShelf.safeParse({
     title: text(section.header?.title) ?? "",
     strapline: text(section.header?.strapline),
-    layout:
-      section.num_items_per_column !== undefined && items.every((item) => item.kind === "track")
-        ? "songs"
-        : "cards",
+    layout: layoutOf(section, items),
     items,
     more: moreOf(endpoint),
     playAll: endpoint?.name === "watchEndpoint",
   });
   return shelf.success ? shelf.data : null;
+}
+
+/**
+ * YouTube Music's apps show this shelf as large cards. youtubei.js drops the
+ * shelf's `itemSize`, so its title tells it apart, in English as with Podcasts.
+ */
+const DAILY_DISCOVER = "Your daily discover";
+
+function layoutOf(section: RawHomeSection, items: readonly TrackOrCard[]): HomeShelf["layout"] {
+  if (!items.every((item) => item.kind === "track")) return "cards";
+  if (text(section.header?.title) === DAILY_DISCOVER) return "large";
+  return section.num_items_per_column !== undefined ? "songs" : "cards";
 }
 
 /** Explore's page of moods and genres: buttons rather than anything to play or open. */

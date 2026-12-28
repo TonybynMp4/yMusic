@@ -177,6 +177,15 @@ describe("homeFrom", () => {
     ]);
   });
 
+  it("lays out Your daily discover as large cards", () => {
+    const songs = [playCard("Covert", "tvTRZJ-4EyI", [{ text: "Royal Sorrow" }])];
+    const { shelves } = parse([
+      carousel("Your daily discover", songs),
+      carousel("Listen again", songs),
+    ]);
+    expect(shelves.map((shelf) => shelf.layout)).toEqual(["large", "cards"]);
+  });
+
   it("reads the explicit badge of a song card", () => {
     const card = playCard("Humble", "tvTRZJ-4EyI", [{ text: "Song" }]);
     const badge = {

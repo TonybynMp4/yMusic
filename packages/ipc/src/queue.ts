@@ -66,9 +66,21 @@ export async function queueLoad(): Promise<{
 }
 
 /** Replaces the saved queue. Null clears it. */
-export async function queueSave(queue: SavedQueue | null): Promise<void> {
+export async function queueSave(queue: PlayingQueue | null): Promise<void> {
   if (!isTauri) return;
-  await call("queueSave", queue);
+  await call("queueSave", queue && withoutPins(queue));
+}
+
+/** The queue as it plays, whose songs can carry pins. */
+type PlayingQueue = Omit<SavedQueue, "items"> & { items: readonly Track[] };
+
+/** Exported for tests. What `items` says about pins, done before the file is written. */
+export function withoutPins(queue: PlayingQueue): SavedQueue {
+  const items = queue.items.map((item) => {
+    const { pin: _, ...track } = item;
+    return track;
+  });
+  return { ...queue, items };
 }
 
 export async function queueSavePosition(position: QueuePosition): Promise<void> {

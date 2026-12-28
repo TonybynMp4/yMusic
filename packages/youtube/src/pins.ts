@@ -1,7 +1,4 @@
 import { Pin } from "@ymusic/core";
-import type { Innertube } from "youtubei.js";
-
-import { callMusic } from "./innertube.ts";
 
 /**
  * Pinning to Home's "Listen again", which YouTube keeps for the account.
@@ -49,21 +46,4 @@ export function pinOf(menu: RawMenu | null | undefined): Pin | undefined {
     return pin.success ? pin.data : undefined;
   }
   return undefined;
-}
-
-/** Pins or unpins an item, by whichever of its tokens is sent. */
-export async function sendPin(youtube: Innertube, token: string): Promise<void> {
-  const response = await callMusic(youtube, "/feedback", { feedbackTokens: [token] });
-  if (!accepted(response.data)) throw new Error("YouTube did not accept the change");
-}
-
-/**
- * Whether YouTube took the feedback. It answers 200 either way, with
- * `isProcessed` false for a token it would not act on. Exported for tests.
- */
-export function accepted(data: unknown): boolean {
-  const { feedbackResponses } = (data ?? {}) as {
-    feedbackResponses?: readonly { isProcessed?: unknown }[];
-  };
-  return feedbackResponses?.every((answer) => answer.isProcessed !== false) ?? true;
 }

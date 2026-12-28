@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { headerPin } from "./browse/page.ts";
-import { accepted } from "./pins.ts";
-
-describe("accepted", () => {
-  it("is false only when YouTube says it did not act on the token", () => {
-    expect(accepted({ feedbackResponses: [{ isProcessed: true }] })).toBe(true);
-    expect(accepted({ feedbackResponses: [{ isProcessed: false }] })).toBe(false);
-    expect(accepted({})).toBe(true);
-  });
-});
 
 describe("headerPin", () => {
   const items = [

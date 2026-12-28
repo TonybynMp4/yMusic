@@ -11,6 +11,7 @@ import {
   IconLibraryPlus,
   IconPencil,
   IconPin,
+  IconPinFilled,
   IconPinnedOff,
   IconPlayerTrackNext,
   IconPlaylist,
@@ -134,6 +135,9 @@ const OpenMenuContext = createContext<((request: MenuRequest) => void) | null>(n
  */
 const RatingOfContext = createContext<((videoId: VideoId) => Rating | null) | null>(null);
 
+/** `pins.pinned` on its own, for cards, as `ratingOf` is for rows. */
+const PinnedContext = createContext<Pins["pinned"] | null>(null);
+
 const SHARED_TRIGGER = "interactions-menu-trigger";
 
 /**
@@ -186,48 +190,50 @@ export function InteractionsProvider({
   return (
     <OpenMenuContext.Provider value={openMenu}>
       <RatingOfContext.Provider value={value.ratingOf}>
-        <InteractionsContext.Provider value={context}>
-          {children}
-          <DropdownMenu
-            open={open}
-            onOpenChange={setOpen}
-            triggerId={SHARED_TRIGGER}
-            // Kept until the menu has faded out, so it does not empty as it goes.
-            onOpenChangeComplete={(isOpen) => isOpen || setMenu(null)}
-          >
-            {/* Never seen or pressed. Base UI links a submenu to its menu
+        <PinnedContext.Provider value={value.pins.pinned}>
+          <InteractionsContext.Provider value={context}>
+            {children}
+            <DropdownMenu
+              open={open}
+              onOpenChange={setOpen}
+              triggerId={SHARED_TRIGGER}
+              // Kept until the menu has faded out, so it does not empty as it goes.
+              onOpenChangeComplete={(isOpen) => isOpen || setMenu(null)}
+            >
+              {/* Never seen or pressed. Base UI links a submenu to its menu
               through the trigger, so a menu without one breaks its submenus. */}
-            <DropdownMenuTrigger
-              id={SHARED_TRIGGER}
-              nativeButton={false}
-              render={
-                <span aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0" />
+              <DropdownMenuTrigger
+                id={SHARED_TRIGGER}
+                nativeButton={false}
+                render={
+                  <span aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0" />
+                }
+              />
+              {menu && <SharedMenu menu={menu} />}
+            </DropdownMenu>
+            <NewPlaylistDialog songs={songs} onClose={() => setSongs(null)} />
+            <EditPlaylistDialog page={editing} onClose={() => setEditing(null)} />
+            <DeletePlaylistDialog page={deleting} onClose={() => setDeleting(null)} />
+            <ShareDialog
+              url={sharing}
+              onClose={() => setSharing(null)}
+              onError={(error) => value.notify(errorMessage(error))}
+            />
+            <RadioBuilderDialog
+              seeds={radioSeeds}
+              signedIn={value.signedIn}
+              onClose={() => setRadioSeeds(null)}
+              onPlay={(tracks, cover, radio) =>
+                value.play(tracks, tracks[0]!.id, {
+                  kind: "list",
+                  title: cover?.title ?? "Mix",
+                  radio,
+                  ...(cover ? { thumbnails: cover.thumbnails } : {}),
+                })
               }
             />
-            {menu && <SharedMenu menu={menu} />}
-          </DropdownMenu>
-          <NewPlaylistDialog songs={songs} onClose={() => setSongs(null)} />
-          <EditPlaylistDialog page={editing} onClose={() => setEditing(null)} />
-          <DeletePlaylistDialog page={deleting} onClose={() => setDeleting(null)} />
-          <ShareDialog
-            url={sharing}
-            onClose={() => setSharing(null)}
-            onError={(error) => value.notify(errorMessage(error))}
-          />
-          <RadioBuilderDialog
-            seeds={radioSeeds}
-            signedIn={value.signedIn}
-            onClose={() => setRadioSeeds(null)}
-            onPlay={(tracks, cover, radio) =>
-              value.play(tracks, tracks[0]!.id, {
-                kind: "list",
-                title: cover?.title ?? "Mix",
-                radio,
-                ...(cover ? { thumbnails: cover.thumbnails } : {}),
-              })
-            }
-          />
-        </InteractionsContext.Provider>
+          </InteractionsContext.Provider>
+        </PinnedContext.Provider>
       </RatingOfContext.Provider>
     </OpenMenuContext.Provider>
   );
@@ -410,6 +416,21 @@ export function useDisliked(track: Track): boolean {
   if (ratingOf === null) throw new Error("ratings read outside InteractionsProvider");
   const videoId = videoIdFromTrackId(track.id);
   return videoId !== null && ratingOf(videoId) === "dislike";
+}
+
+/** The pin beside a card's second line, when it is pinned to Listen again. */
+export function PinnedMark({ item }: { item: TrackOrCard }) {
+  const pinned = useContext(PinnedContext);
+  if (pinned === null) throw new Error("pins read outside InteractionsProvider");
+  if (!pinned(item)) return null;
+  return (
+    <IconPinFilled
+      size={12}
+      role="img"
+      aria-label="Pinned to Listen again"
+      className="shrink-0 text-muted-foreground"
+    />
+  );
 }
 
 /**

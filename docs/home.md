@@ -35,6 +35,8 @@ YouTube has no endpoint that takes an id. Each item's menu carries a toggle with
 
 The same song can be in many lists already loaded, so `usePins` keeps what was changed in this run apart, and that wins over what the lists say. Refresh in the sidebar forgets it, as does signing in as someone else.
 
+A pinned card has a small pin before its second line, wherever the card shows. YouTube Music's web player marks nothing, so the icon is ours. Song rows leave it out: only their menu says.
+
 A new pin goes to the front of Listen again at once. Home is marked stale rather than fetched, since YouTube makes up a new one each time and the page would change under the pointer. It is fetched the next time it opens.
 
 The toggles on mixes, albums and song rows, and a pinned mix's, were seen in a recording of a signed-in Home on 28 December 2026. Those on artists and on a page's own header are read from the same shape but were not seen, nor was the answer to a pin.

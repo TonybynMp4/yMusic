@@ -33,6 +33,7 @@ import { formatTotal, plural } from "./format.ts";
 import {
   InteractionArea,
   InteractionButton,
+  PinnedMark,
   usePlaylistEditing,
   useReplaceSaved,
   type Subject,
@@ -880,9 +881,12 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
           <span className="line-clamp-2 text-sm group-focus-visible/open:underline">
             {card.title}
           </span>
-          {card.subtitle && (
-            <span className="block truncate text-xs text-muted-foreground">{card.subtitle}</span>
-          )}
+          <span className={cn("flex items-center gap-1", round && "justify-center")}>
+            <PinnedMark item={{ kind: "card", card }} />
+            {card.subtitle && (
+              <span className="truncate text-xs text-muted-foreground">{card.subtitle}</span>
+            )}
+          </span>
         </span>
       </button>
       <InteractionButton

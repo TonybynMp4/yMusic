@@ -126,9 +126,17 @@ export function useHome(
 
 /**
  * Fetches Home and the pages behind its Show all again: at once when on
- * screen, otherwise when next opened.
+ * screen, otherwise when next opened. An account's own Home is always fetched
+ * at once, as the sidebar takes its pins from there.
  */
 export function refreshHome(): void {
   void queryClient.invalidateQueries({ queryKey: ["home"] });
+  // Invalidating leaves out a query that only `useLoadedHome` watches.
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: ["home"] })) {
+    if (query.queryKey[1] === null || !query.isDisabled() || !query.state.data) continue;
+    query
+      .fetch()
+      .catch((error: unknown) => console.error("could not refresh the pins from Home", error));
+  }
   void queryClient.invalidateQueries({ queryKey: ["shelf"] });
 }

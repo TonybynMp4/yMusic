@@ -6,6 +6,7 @@ import type { HomePage, Track, TrackOrCard } from "@ymusic/core";
 import type { engine as realEngine } from "./engine.ts";
 import { queryClient } from "./query.ts";
 import { renderWithQuery } from "./testing.tsx";
+import { clearBrowseCache } from "./useBrowse.ts";
 import { refreshHome, useHome } from "./useHome.ts";
 import { usePins, withAdded } from "./usePins.ts";
 
@@ -175,6 +176,24 @@ describe("usePins", () => {
     later();
     unmount();
     render("One");
+    await vi.waitFor(() => expect(engine.home).toHaveBeenCalledTimes(2));
+  });
+
+  it("follows a pin made elsewhere on Refresh, with Home not on screen", async () => {
+    const { result, rerender } = await loaded();
+    rerender({ account: "One", open: false });
+    later();
+    engine.home.mockResolvedValue(home([album("a", true)]));
+    act(() => refreshHome());
+    await vi.waitFor(() => expect(result.current.cards.map((card) => card.id)).toEqual(["a"]));
+  });
+
+  it("has Home fetched when next opened after the cache is cleared", async () => {
+    const { rerender } = await loaded();
+    rerender({ account: "One", open: false });
+    clearBrowseCache();
+    later();
+    rerender({ account: "One", open: true });
     await vi.waitFor(() => expect(engine.home).toHaveBeenCalledTimes(2));
   });
 

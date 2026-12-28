@@ -47,7 +47,7 @@ The toggles on mixes, albums and song rows, and a pinned mix's, were seen in a r
 
 Home is one query per account and chip, under `["home", account, params]`. YouTube says how long its answer lasts (`maxAgeStoreSeconds`, 9316 seconds when checked), so Home stays as it is for two hours and the next visit after that fetches it again. At most ten are kept, and the first opened goes first. Signing in or out opens a different key, and nothing loads until it is settled who is signed in, so a signed-in start never flashes the signed-out page.
 
-The pages behind Show all keep to the same two hours. Refresh in the sidebar marks them and Home stale. Clearing the cache in Settings drops Home and the Show all pages.
+The pages behind Show all keep to the same two hours. Refresh in the sidebar marks them and Home stale. An account's Home is then fetched at once even when it is not on screen, because the sidebar takes its pins from it. Clearing the cache in Settings drops the Show all pages, and has Home fetched on the next visit.
 
 If the first page fails, Home says why and offers Retry. If a later page fails, the shelves already there stay, and Retry at the end asks for that page again.
 

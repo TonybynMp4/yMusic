@@ -656,7 +656,7 @@ function ShareItem({ shared }: { shared: Shared | null }) {
   );
 }
 
-/** "Pin to Listen again", which Home shows first. Only for what YouTube offers it on. */
+/** "Pin", which Home shows first. Only for what YouTube offers it on. */
 function PinItem({ item }: { item: TrackOrCard }) {
   const x = useInteractions();
   const pinned = x.pins.pinned(item);

@@ -4,6 +4,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { maxRadioSeeds } from "@ymusic/core";
 
 import { Art } from "@/components/Art";
+import { CarouselArrows, useCarousel } from "@/components/Carousel";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -104,10 +105,14 @@ function SeedGallery({
   full: boolean;
   onToggle: (seed: RadioSeed) => void;
 }) {
+  const row = useCarousel();
   return (
     <section aria-label={label} className="flex flex-col gap-1.5">
-      <h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
-      <ul className="-mx-6 flex gap-3 overflow-x-auto px-6 pb-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
+        <CarouselArrows carousel={row} />
+      </div>
+      <ul ref={row.ref} className="no-scrollbar -mx-6 flex gap-3 overflow-x-auto px-6">
         {seeds.map((seed) => {
           const name = seed.kind === "artist" ? seed.name : seed.title;
           const on = picked.has(seedKey(seed));

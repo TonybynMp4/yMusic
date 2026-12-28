@@ -24,6 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useCallback, useState, type CSSProperties } from "react";
 
 import { Art } from "@/components/Art";
+import { CarouselArrows, useCarousel, type Carousel } from "@/components/Carousel";
 import { Empty } from "@/components/Empty";
 import { LoadMore } from "@/components/LoadMore";
 import { Button } from "@/components/ui/button";
@@ -465,6 +466,7 @@ function InYourLibrary({
   actions: BrowseActions;
 }) {
   const { tracks, loading } = useArtistLibrary(account, id, name, local);
+  const row = useCarousel();
   // Nothing until there is something to show: most artists have no songs in
   // the library, and a heading over placeholders that then goes would move
   // the shelves under the pointer. Cards alone wait for the account's songs
@@ -474,6 +476,7 @@ function InYourLibrary({
     <section className="mb-6">
       <ShelfHeader
         title="In your library"
+        carousel={row}
         action={
           !loading &&
           tracks.length > LIBRARY_ROWS && (
@@ -491,7 +494,7 @@ function InYourLibrary({
       {cards.length > 0 && (
         <>
           {tracks.length > 0 && <SubHeading>Albums and playlists</SubHeading>}
-          <CardRow cards={cards} onOpen={actions.onOpen} />
+          <CardRow cards={cards} onOpen={actions.onOpen} carousel={row} />
         </>
       )}
       {tracks.length > 0 && cards.length > 0 && <SubHeading className="mt-4">Songs</SubHeading>}
@@ -786,17 +789,26 @@ export function Shelf({
   /** Beside the title, such as search's "Show all". */
   action?: React.ReactNode;
 }) {
+  const row = useCarousel();
   return (
     <section className="mb-6">
-      <ShelfHeader title={title} action={action} />
-      <CardRow cards={cards} onOpen={onOpen} />
+      <ShelfHeader title={title} action={action} carousel={row} />
+      <CardRow cards={cards} onOpen={onOpen} carousel={row} />
     </section>
   );
 }
 
-function CardRow({ cards, onOpen }: { cards: BrowseCard[]; onOpen: (route: Route) => void }) {
+function CardRow({
+  cards,
+  onOpen,
+  carousel,
+}: {
+  cards: BrowseCard[];
+  onOpen: (route: Route) => void;
+  carousel: Carousel;
+}) {
   return (
-    <div className="flex gap-4 overflow-x-auto px-3 pb-2">
+    <div ref={carousel.ref} className="no-scrollbar flex gap-4 overflow-x-auto px-3">
       {cards.map((card) => (
         <Card key={`${card.kind}:${card.id}`} card={card} onOpen={onOpen} />
       ))}
@@ -818,11 +830,14 @@ export function ShelfHeader({
   title,
   strapline,
   action,
+  carousel,
 }: {
   title: string;
   /** A small line over the title, as some of Home's shelves have. */
   strapline?: string | null;
   action?: React.ReactNode;
+  /** The row under it, for its arrows. */
+  carousel?: Carousel;
 }) {
   return (
     <div className="flex items-baseline-last justify-between gap-4 px-3">
@@ -832,7 +847,10 @@ export function ShelfHeader({
         )}
         <h2 className="text-xl font-semibold">{title}</h2>
       </div>
-      {action}
+      <div className="flex shrink-0 items-center gap-2">
+        {action}
+        {carousel && <CarouselArrows carousel={carousel} />}
+      </div>
     </div>
   );
 }

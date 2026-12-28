@@ -8,6 +8,7 @@ Pages live in the app's TanStack Query client (`query.ts`), one query per page u
 
 - **Fresh for the run.** A page fetched this run is not fetched again unless something marks it stale: saving to a playlist, editing one, or Refresh (`refreshPage`). A stale page keeps showing while its new copy loads, and only a page on screen or followed by the queue refetches at once; any other waits for the next look.
 - **Ten pages.** The cache keeps the 10 most recently opened pages (`capQueries` in `query.ts`, see [Memory](memory.md#the-browse-page-cache)). Query's own garbage collection is by time, so it is off for pages (`gcTime: Infinity`) and the cap counts instead.
+- **One account's.** Signing out, or in as someone else, forgets every page (`resetBrowseCache`), and one on screen loads again. Liked Music and My Supermix have the same id for every account, so a kept page would show the last account's songs. A session that expires and comes back as the same account keeps its pages.
 - **A seam for a persister.** Data stamped before this run started counts as stale, so a page a persister restores shows at once and is fetched again in the background. That is how the SQLite page cache in [the plan](../PLAN.md) would plug in: restore into the client, and the rest already works.
 
 ## Shelves and the discography

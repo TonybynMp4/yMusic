@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryObserver } from "@tanstack/react-query";
 import type { AlbumPage, PlaylistPage, Track } from "@ymusic/core";
 
 import type { engine as realEngine } from "./engine.ts";
@@ -62,6 +63,32 @@ describe("the browse page cache", () => {
     expect(albumFetches("a0")).toBe(1);
     await visit("a1");
     expect(albumFetches("a1")).toBe(2);
+  });
+
+  it("forgets every page when the account changes, one on screen included", async () => {
+    await visit("a0");
+    engine.playlist.mockResolvedValue({
+      page: { ...playlistPage, tracks: [{ id: "yt:1" }] } as unknown as PlaylistPage,
+      more: "next",
+    });
+    const mix = { kind: "playlist", id: "RDmix" } as const;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["browse", "playlist", "RDmix"],
+      queryFn: () => engine.playlist("RDmix"),
+    });
+    const stop = observer.subscribe(() => {});
+    await browse.settledPage(mix);
+    expect(engine.playlist).toHaveBeenCalledTimes(1);
+
+    browse.resetBrowseCache();
+    expect(browse.browseState(mix).status).toBe("loading");
+    await browse.settledPage(mix);
+    expect(engine.playlist).toHaveBeenCalledTimes(2);
+    expect(engine.playlistMore).not.toHaveBeenCalled();
+    stop();
+
+    await visit("a0");
+    expect(albumFetches("a0")).toBe(2);
   });
 
   it("never drops a page something follows, and drops it once nothing does", async () => {

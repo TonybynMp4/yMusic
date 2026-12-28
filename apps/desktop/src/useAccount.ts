@@ -11,6 +11,7 @@ import type { AccountSummary } from "@ymusic/youtube";
 
 import { engine, onSessionExpired } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
+import { resetBrowseCache } from "./useBrowse.ts";
 
 export interface AccountState {
   account: AccountSummary | null;
@@ -39,6 +40,10 @@ export function useAccount(): AccountState {
   // The cookie the engine has, which is the one an expiry is about.
   const current = useRef<string | null>(null);
 
+  // Whose pages the browse cache holds. An expiry leaves it alone, so getting
+  // the same account back keeps them.
+  const pagesOf = useRef<string | null>(null);
+
   const adopt = useCallback(async (cookie: string | null) => {
     const expiry = expiries.current;
     let summary: AccountSummary | null;
@@ -51,6 +56,11 @@ export function useAccount(): AccountState {
       throw e;
     }
     if (expiries.current !== expiry) return;
+    const owner = summary && JSON.stringify([summary.name, summary.handle]);
+    if (pagesOf.current !== owner) {
+      pagesOf.current = owner;
+      resetBrowseCache();
+    }
     setAccount(summary);
     setError(null);
   }, []);

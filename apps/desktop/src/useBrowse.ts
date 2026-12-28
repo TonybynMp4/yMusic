@@ -172,6 +172,19 @@ export function clearBrowseCache(): void {
   }
 }
 
+/**
+ * Forgets every page and discography, for when the account changes: Liked
+ * Music and My Supermix have the same id for everyone, and other pages say
+ * what the account has saved. One on screen goes back to loading and is
+ * fetched again.
+ */
+export function resetBrowseCache(): void {
+  clearBrowseCache();
+  for (const queryKey of [["browse"], ["discography"]]) {
+    void queryClient.resetQueries({ queryKey });
+  }
+}
+
 async function load(route: Route): Promise<Loaded> {
   switch (route.kind) {
     case "album":

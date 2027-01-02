@@ -14,5 +14,6 @@ expression: "SettingsStore::open(path).get()"
   "closeToTray": false,
   "checkForUpdates": true,
   "includePrereleases": false,
-  "statsForNerds": false
+  "statsForNerds": false,
+  "zoom": 100
 }

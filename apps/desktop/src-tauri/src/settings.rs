@@ -50,6 +50,41 @@ pub enum SearchHistory {
     Off,
 }
 
+/// The interface's zoom, in percent. One outside the range does not parse: it
+/// could leave the app too small or too large to reach the setting again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(transparent)]
+pub struct Zoom(u16);
+
+impl Zoom {
+    const RANGE: std::ops::RangeInclusive<u16> = 50..=200;
+
+    /// The scale a webview takes, where 1 is 100%.
+    pub fn scale(self) -> f64 {
+        f64::from(self.0) / 100.0
+    }
+}
+
+impl Default for Zoom {
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+impl<'de> Deserialize<'de> for Zoom {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let percent = u16::deserialize(deserializer)?;
+        if !Self::RANGE.contains(&percent) {
+            return Err(serde::de::Error::custom(format!(
+                "zoom {percent} is not between {} and {}",
+                Self::RANGE.start(),
+                Self::RANGE.end()
+            )));
+        }
+        Ok(Self(percent))
+    }
+}
+
 /// Declares `Settings`, its defaults, and `SettingsPatch`, the change
 /// `settings_set` takes, from one list, so a new setting is one line here and
 /// the frontend can change it.
@@ -129,6 +164,8 @@ settings! {
     include_prereleases: bool = false,
     /// Loudness, peaks and the stable volume gain, measured as a song plays.
     stats_for_nerds: bool = false,
+    /// How large the whole interface is drawn, in percent.
+    zoom: Zoom = Zoom::default(),
 }
 
 /// Reads a patch field that is there. A missing one is `None` through
@@ -388,6 +425,19 @@ mod tests {
         .unwrap()
         .settings;
         insta::assert_json_snapshot!(settings);
+    }
+
+    #[test]
+    fn a_zoom_out_of_range_gives_the_default() {
+        let table: Vec<_> = ["49", "50", "125", "200", "201", "-100", "1.5", "\"125\""]
+            .iter()
+            .map(|zoom| {
+                let json = format!(r#"{{ "zoom": {zoom} }}"#);
+                let settings = read(json.as_bytes()).unwrap().settings;
+                format!("{zoom} -> {}", settings.zoom.0)
+            })
+            .collect();
+        insta::assert_snapshot!(table.join("\n"));
     }
 
     #[test]

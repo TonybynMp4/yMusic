@@ -62,6 +62,7 @@ import { searchHistoryIn, useSearchHistory, type RecentSearch } from "./useSearc
 import { useSettings } from "./useSettings.ts";
 import { useUpdates } from "./useUpdates.ts";
 import { usePlayer, type PlayFrom } from "./usePlayer.ts";
+import { useZoomKeys } from "./zoom.ts";
 import { useYouTubeSearch, type YouTubeSearchState } from "./useYouTubeSearch.ts";
 
 // Loaded when first opened: only Recap uses the chart library, about a
@@ -96,6 +97,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
 
   const library = useLocalLibrary(query);
   const settings = useSettings(props.settings);
+  useZoomKeys(settings);
   const account = useAccount();
   const signedIn = account.account !== null;
   // Only "youtube" searches with the account: that is what records them there.

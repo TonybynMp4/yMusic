@@ -84,6 +84,15 @@ Earlier builds had a _Pause search history_ switch, saved as `pauseSearchHistory
 - The entry names the running binary, or the `$APPIMAGE` file for an AppImage. `APPIMAGE` only counts when the binary runs from inside `$APPDIR`, since a build started from another AppImage's environment inherits both. When an enabled entry names a binary that no longer exists, as after a reinstall to another folder, the next start rewrites it, on a thread of its own and with one read of the entry. A path that still works is left alone, since it may be a symlink or launcher chosen on purpose, and so is a bare name like `ymusic`, which the desktop finds through `PATH`.
 - The Linux entry has `TryExec`, so after an uninstall the desktop skips it instead of failing at every login. On Windows nothing removes the `Run` value on uninstall yet. Windows installers are not released yet; when they are, the uninstaller should delete it.
 
+**Zoom** scales the whole window, title bar included, from 50% to 200% in the steps a browser uses. Ctrl with + or - moves one step and Ctrl with 0 goes back to 100% (`zoom.ts`). Rust sets it on the webview (`window::set_zoom`): at startup while the window is still hidden, so it never shows at 100% first, and in `settings_set`.
+
+- The webview forgets its zoom when the app quits. Tauri's own shortcuts (`zoomHotkeysEnabled`) can't fill in for the setting: on Linux they keep the level in a variable in the page, starting from 100% every time, and nothing can read it back.
+- Rust refuses a level outside the range, so a hand edit can't leave the app too large to use. A bad one in the file loads as 100%.
+- The cover cropper uses the same keys to zoom the image. While it has focus it handles them first and cancels the event, which the app's handler checks for.
+- Ctrl and the mouse wheel does nothing, because Chromium reports a touchpad pinch on Windows as exactly that, and a pinch should not zoom the app.
+- Zooming in leaves the page fewer CSS pixels, as if the window had shrunk, so the narrow layouts take over. The window's minimum size stays 420 by 320 whatever the zoom. In a window that small, from about 150% some controls are cut off.
+- Only Linux has been run. WebView2 has the same call, but Windows has not been tried.
+
 **Cache** shows how much album art is cached on disk, and Clear empties it along with the webview's caches and the pages and song years kept in memory, so the app starts cold. Sign-in, settings, history and ratings stay. See [Artwork](artwork.md#clearing).
 
 **Updates.** `update_check` reads GitHub's releases API with its own reqwest client, because the `Http` allowlist stays closed to everything but YouTube. It skips drafts and tags that aren't versions, skips prereleases unless opted in, and compares against the running version with semver. With "Check for updates" on, it runs once at startup, and a newer release shows a notice. The check also says how the update installs (`Update.install`):

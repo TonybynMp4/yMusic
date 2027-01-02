@@ -14,5 +14,6 @@ expression: settings
   "searchHistory": "youtube",
   "skipDisliked": false,
   "stableVolume": "off",
-  "statsForNerds": false
+  "statsForNerds": false,
+  "zoom": 100
 }

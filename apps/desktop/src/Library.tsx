@@ -24,6 +24,7 @@ import { TrackList } from "./TrackList.tsx";
 import type { View } from "./useBrowse.ts";
 import { useSaved, type SavedState } from "./useSavedLibrary.ts";
 import { cardItem, localItems, sortItems, type Item } from "./libraryItems.tsx";
+import { usePictures } from "./playlistIcon.tsx";
 import {
   CHIPS,
   PREFS_KEY,
@@ -276,6 +277,7 @@ function Items(props: {
 
 /** A card, as on YouTube Music's library grid: artists round, everything else square. */
 function Tile({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
+  const pictures = usePictures(item.view.id, item.thumbnails);
   return (
     <InteractionArea subject={item.subject} render={<li />} className="group relative min-w-0">
       <button
@@ -284,12 +286,9 @@ function Tile({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
         className="group/open flex w-full flex-col gap-2 text-left outline-none"
       >
         <Art
-          thumbnails={item.thumbnails}
+          thumbnails={pictures}
           width={200}
-          className={cn(
-            "aspect-square w-full transition-opacity group-hover:opacity-80",
-            item.round ? "rounded-full" : "rounded-md",
-          )}
+          className={cn("aspect-square w-full", item.round ? "rounded-full" : "rounded-md")}
           fallback={item.icon}
         />
         <span className={cn("min-w-0", item.round && "text-center")}>
@@ -304,7 +303,11 @@ function Tile({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
       {item.subject && (
         <InteractionButton
           subject={item.subject}
-          className="absolute top-1 right-1 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
+          className={cn(
+            "absolute bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100",
+            // Clear of the circle's edge at any tile width, which a margin's percentage follows.
+            item.round ? "top-0 right-0 m-[14%]" : "top-1 right-1",
+          )}
         />
       )}
     </InteractionArea>
@@ -312,6 +315,7 @@ function Tile({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
 }
 
 function Row({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
+  const pictures = usePictures(item.view.id, item.thumbnails);
   return (
     <InteractionArea subject={item.subject} render={<li />} className="group relative">
       <button
@@ -320,7 +324,7 @@ function Row({ item, onOpen }: { item: Item; onOpen: (view: View) => void }) {
         className="flex w-full items-center gap-3 rounded-lg p-2 pr-12 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent/60"
       >
         <Art
-          thumbnails={item.thumbnails}
+          thumbnails={pictures}
           width={48}
           className={cn("size-12 shrink-0", item.round ? "rounded-full" : "rounded")}
           fallback={item.icon}

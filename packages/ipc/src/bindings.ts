@@ -215,7 +215,7 @@ export const commands = {
 };
 
 /* Constants */
-export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
+export const defaultSettings = {"audioDevice":"auto","audioQuality":"high","autoPlaylistIcons":false,"autoplay":true,"checkForUpdates":true,"closeToTray":false,"includePrereleases":false,"keepListeningHistory":true,"pauseWatchHistory":false,"searchHistory":"youtube","skipDisliked":false,"stableVolume":"off","statsForNerds":false} as const;
 
 /* Types */
 /**
@@ -621,6 +621,8 @@ export type Settings = {
 	/**  Every song heard, YouTube or local, kept on this device for Recap. */
 	keepListeningHistory: boolean,
 	searchHistory: SearchHistory,
+	/**  Liked songs and My Supermix show an icon in place of YouTube's picture. */
+	autoPlaylistIcons: boolean,
 	/**  Closing the window hides it to the tray and playback carries on. */
 	closeToTray: boolean,
 	checkForUpdates: boolean,
@@ -643,6 +645,7 @@ export type SettingsPatch = {
 	pauseWatchHistory?: boolean,
 	keepListeningHistory?: boolean,
 	searchHistory?: SearchHistory,
+	autoPlaylistIcons?: boolean,
 	closeToTray?: boolean,
 	checkForUpdates?: boolean,
 	includePrereleases?: boolean,

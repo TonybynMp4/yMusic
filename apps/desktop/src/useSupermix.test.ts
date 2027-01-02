@@ -5,7 +5,8 @@ import { act, cleanup, waitFor } from "@testing-library/react";
 import type { engine as realEngine } from "./engine.ts";
 import { queryClient } from "./query.ts";
 import { renderWithQuery } from "./testing.tsx";
-import { reloadSupermix, SUPERMIX, useSupermix } from "./useSupermix.ts";
+import { SUPERMIX } from "./libraryPlaylists.ts";
+import { reloadSupermix, useSupermix } from "./useSupermix.ts";
 
 const engine = vi.hoisted(() => ({
   radioCover: vi.fn<(typeof realEngine)["radioCover"]>(),

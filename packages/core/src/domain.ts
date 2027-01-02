@@ -113,6 +113,45 @@ export const CardShelf = z.object({
 });
 export type CardShelf = z.infer<typeof CardShelf>;
 
+/** One item of a list that mixes both: a song or video to play, or a page to open. */
+export const TrackOrCard = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("track"), track: Track }),
+  z.object({ kind: z.literal("card"), card: BrowseCard }),
+]);
+export type TrackOrCard = z.infer<typeof TrackOrCard>;
+
+/** A shelf of YouTube Music's Home: a row of cards, or columns of songs. */
+export const HomeShelf = z.object({
+  title: z.string(),
+  /** The small line over the title ("GET COSY", "SIMILAR TO"). */
+  strapline: z.string().nullable(),
+  /**
+   * A row of cards, songs in columns (Quick picks), or large cards
+   * (Your daily discover).
+   */
+  layout: z.enum(["cards", "songs", "large"]),
+  items: z.array(TrackOrCard).min(1),
+  /** The page YouTube's "More" button opens, when the app can show it. */
+  more: z.object({ browseId: z.string(), params: z.string().nullable() }).nullable(),
+  /** YouTube offers "Play all": the shelf's songs in order. */
+  playAll: z.boolean(),
+});
+export type HomeShelf = z.infer<typeof HomeShelf>;
+
+/** A mood or activity Home can be narrowed to. `params` asks YouTube for it. */
+export const HomeChip = z.object({ title: z.string().min(1), params: z.string().min(1) });
+export type HomeChip = z.infer<typeof HomeChip>;
+
+/** One page of Home: YouTube sends a few shelves at a time. */
+export const HomePage = z.object({
+  shelves: z.array(HomeShelf),
+  /** Sent with the first page only. */
+  chips: z.array(HomeChip),
+  /** YouTube's continuation token for the next shelves, null at the end. */
+  more: z.string().nullable(),
+});
+export type HomePage = z.infer<typeof HomePage>;
+
 export const AlbumPage = z.object({
   id: z.string().min(1),
   title: z.string(),
@@ -234,10 +273,7 @@ export const SearchResults = z.object({
    */
   top: z
     .object({
-      item: z.discriminatedUnion("kind", [
-        z.object({ kind: z.literal("track"), track: Track }),
-        z.object({ kind: z.literal("card"), card: BrowseCard }),
-      ]),
+      item: TrackOrCard,
       tracks: z.array(Track),
     })
     .nullable(),

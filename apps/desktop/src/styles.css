@@ -310,7 +310,7 @@
   --channel-monitor-foreground: var(--channel-monitor);
 }
 
-/* For `ScrollArea`, which draws its own thumb. */
+/* For `ScrollArea`, which draws its own thumb, and rows with `CarouselArrows`. */
 @layer utilities {
   .no-scrollbar {
     scrollbar-width: none;

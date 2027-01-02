@@ -5,6 +5,7 @@ expression: settings
 {
   "audioDevice": "auto",
   "audioQuality": "high",
+  "autoPlaylistIcons": false,
   "autoplay": true,
   "checkForUpdates": true,
   "closeToTray": false,

@@ -11,6 +11,7 @@ expression: settings
   "pauseWatchHistory": false,
   "keepListeningHistory": true,
   "searchHistory": "youtube",
+  "autoPlaylistIcons": false,
   "closeToTray": true,
   "checkForUpdates": true,
   "includePrereleases": false,

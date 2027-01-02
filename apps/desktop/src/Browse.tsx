@@ -1,10 +1,8 @@
 import {
   IconArrowsShuffle,
   IconDisc,
-  IconHeart,
   IconPencil,
   IconPlayerPlayFilled,
-  IconPlaylist,
   IconRefresh,
   IconUser,
 } from "@tabler/icons-react";
@@ -24,6 +22,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useCallback, useState, type CSSProperties } from "react";
 
 import { Art } from "@/components/Art";
+import { CarouselArrows, useCarousel, type Carousel } from "@/components/Carousel";
 import { Empty } from "@/components/Empty";
 import { LoadMore } from "@/components/LoadMore";
 import { Button } from "@/components/ui/button";
@@ -51,7 +50,7 @@ import {
   type Route,
   type View,
 } from "./useBrowse.ts";
-import { LIKED_MUSIC } from "./libraryPlaylists.ts";
+import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 import type { PlayFrom } from "./usePlayer.ts";
 
 /** What a browse page needs of the player and the navigation stack. */
@@ -208,9 +207,7 @@ function Playlist({
   actions: BrowseActions;
   route: Route;
 }) {
-  // The same icons as the sidebar: Liked Music always shows the heart, and a
-  // playlist whose artwork is missing shows the playlist icon.
-  const liked = route.id === LIKED_MUSIC;
+  const pictures = usePictures(route.id, page.thumbnails);
   const editing = usePlaylistEditing(page);
   const replaceSaved = useReplaceSaved();
   // Every row is in: not still loading, not stopped early by a failure, and
@@ -225,10 +222,8 @@ function Playlist({
   return (
     <>
       <Header
-        thumbnails={liked ? [] : page.thumbnails}
-        fallback={
-          liked ? <IconHeart size={64} stroke={1.25} /> : <IconPlaylist size={64} stroke={1.25} />
-        }
+        thumbnails={pictures}
+        fallback={<PlaylistIcon id={route.id} size={64} stroke={1.25} />}
         title={page.title}
         byline={page.owner?.name}
         subtitle={[page.subtitle, page.privacy && PRIVACY_LABELS[page.privacy]]
@@ -465,6 +460,7 @@ function InYourLibrary({
   actions: BrowseActions;
 }) {
   const { tracks, loading } = useArtistLibrary(account, id, name, local);
+  const row = useCarousel();
   // Nothing until there is something to show: most artists have no songs in
   // the library, and a heading over placeholders that then goes would move
   // the shelves under the pointer. Cards alone wait for the account's songs
@@ -474,6 +470,7 @@ function InYourLibrary({
     <section className="mb-6">
       <ShelfHeader
         title="In your library"
+        carousel={row}
         action={
           !loading &&
           tracks.length > LIBRARY_ROWS && (
@@ -491,7 +488,7 @@ function InYourLibrary({
       {cards.length > 0 && (
         <>
           {tracks.length > 0 && <SubHeading>Albums and playlists</SubHeading>}
-          <CardRow cards={cards} onOpen={actions.onOpen} />
+          <CardRow cards={cards} onOpen={actions.onOpen} carousel={row} />
         </>
       )}
       {tracks.length > 0 && cards.length > 0 && <SubHeading className="mt-4">Songs</SubHeading>}
@@ -694,7 +691,7 @@ function Description({ text }: { text: string }) {
 }
 
 export function Header(props: {
-  thumbnails: Thumbnail[];
+  thumbnails: readonly Thumbnail[];
   /** Drawn in place of artwork, for pages that have none. */
   fallback?: React.ReactNode;
   title: string;
@@ -786,17 +783,26 @@ export function Shelf({
   /** Beside the title, such as search's "Show all". */
   action?: React.ReactNode;
 }) {
+  const row = useCarousel();
   return (
     <section className="mb-6">
-      <ShelfHeader title={title} action={action} />
-      <CardRow cards={cards} onOpen={onOpen} />
+      <ShelfHeader title={title} action={action} carousel={row} />
+      <CardRow cards={cards} onOpen={onOpen} carousel={row} />
     </section>
   );
 }
 
-function CardRow({ cards, onOpen }: { cards: BrowseCard[]; onOpen: (route: Route) => void }) {
+function CardRow({
+  cards,
+  onOpen,
+  carousel,
+}: {
+  cards: BrowseCard[];
+  onOpen: (route: Route) => void;
+  carousel: Carousel;
+}) {
   return (
-    <div className="flex gap-4 overflow-x-auto px-3 pb-2">
+    <div ref={carousel.ref} className="no-scrollbar flex gap-4 overflow-x-auto px-3">
       {cards.map((card) => (
         <Card key={`${card.kind}:${card.id}`} card={card} onOpen={onOpen} />
       ))}
@@ -814,11 +820,31 @@ function SubHeading({ children, className }: { children: React.ReactNode; classN
 }
 
 /** A shelf's title, with an action such as "Show all" at the other end. */
-export function ShelfHeader({ title, action }: { title: string; action?: React.ReactNode }) {
+export function ShelfHeader({
+  title,
+  strapline,
+  action,
+  carousel,
+}: {
+  title: string;
+  /** A small line over the title, as some of Home's shelves have. */
+  strapline?: string | null;
+  action?: React.ReactNode;
+  /** The row under it, for its arrows. */
+  carousel?: Carousel;
+}) {
   return (
-    <div className="flex items-baseline justify-between px-3">
-      <h2 className="mb-2 text-xl font-semibold">{title}</h2>
-      {action}
+    <div className="flex items-baseline-last justify-between gap-4 px-3">
+      <div className="mb-2 min-w-0">
+        {strapline && (
+          <p className="truncate text-xs text-muted-foreground uppercase">{strapline}</p>
+        )}
+        <h2 className="text-xl font-semibold">{title}</h2>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {action}
+        {carousel && <CarouselArrows carousel={carousel} />}
+      </div>
     </div>
   );
 }
@@ -828,6 +854,7 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
   const round = card.kind === "artist";
   const route: Route = { kind: card.kind, id: card.id };
   const subject: Subject = { kind: "collection", route };
+  const pictures = usePictures(card.id, card.thumbnails);
   return (
     <InteractionArea subject={subject} className="group relative w-40 shrink-0">
       <button
@@ -836,14 +863,17 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
         className="group/open flex w-full flex-col gap-2 text-left outline-none"
       >
         <Art
-          thumbnails={card.thumbnails}
+          thumbnails={pictures}
           width={160}
-          className={cn(
-            "size-40 transition-opacity group-hover:opacity-80",
-            round ? "rounded-full" : "rounded-md",
-          )}
+          className={cn("size-40", round ? "rounded-full" : "rounded-md")}
           fallback={
-            round ? <IconUser size={32} stroke={1.5} /> : <IconDisc size={32} stroke={1.5} />
+            round ? (
+              <IconUser size={32} stroke={1.5} />
+            ) : card.kind === "playlist" ? (
+              <PlaylistIcon id={card.id} size={32} stroke={1.5} />
+            ) : (
+              <IconDisc size={32} stroke={1.5} />
+            )
           }
         />
         <span className={cn("min-w-0", round && "text-center")}>
@@ -857,7 +887,11 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
       </button>
       <InteractionButton
         subject={subject}
-        className="absolute top-1 right-1 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
+        className={cn(
+          "absolute bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100",
+          // In the corner of the square it would cut into the circle's edge.
+          round ? "top-5.5 right-5.5" : "top-1 right-1",
+        )}
       />
     </InteractionArea>
   );

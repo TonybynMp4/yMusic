@@ -53,6 +53,9 @@ export interface EngineWorkerApi {
   songYear: YouTubeEngine["songYear"];
   album: YouTubeEngine["album"];
   artist: YouTubeEngine["artist"];
+  home: YouTubeEngine["home"];
+  homeMore: YouTubeEngine["homeMore"];
+  shelfPage: YouTubeEngine["shelfPage"];
   discography: YouTubeEngine["discography"];
   playlist: YouTubeEngine["playlist"];
   playlistMore: YouTubeEngine["playlistMore"];

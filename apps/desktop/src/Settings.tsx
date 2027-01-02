@@ -143,6 +143,16 @@ export function SettingsView({ settings: { settings, update }, library, updates,
       </Section>
 
       <Section title="Library">
+        <Row
+          label="Icons for Liked songs and My Supermix"
+          description="Shows a heart and sparkles instead of YouTube's pictures."
+          control={
+            <Switch
+              checked={settings.autoPlaylistIcons}
+              onCheckedChange={(autoPlaylistIcons) => update({ autoPlaylistIcons })}
+            />
+          }
+        />
         {library.folders.map((path) => (
           <div key={path} className="flex items-center gap-4 py-2 pr-2 pl-4">
             <span className="min-w-0 flex-1 truncate text-sm" title={path}>

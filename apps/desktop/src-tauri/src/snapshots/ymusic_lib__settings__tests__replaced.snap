@@ -5,6 +5,7 @@ expression: file
 {
   "audioDevice": "auto",
   "audioQuality": "low",
+  "autoPlaylistIcons": false,
   "autoplay": false,
   "checkForUpdates": true,
   "closeToTray": false,

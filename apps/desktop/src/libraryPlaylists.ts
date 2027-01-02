@@ -3,6 +3,13 @@ import type { BrowseCard } from "@ymusic/core";
 export const LIKED_MUSIC = "LM";
 
 /**
+ * My Supermix, YouTube Music's endless mix of everything the account plays.
+ * The id is taken to be the same for every account, with the session deciding
+ * whose mix it is. See `docs/radio.md`.
+ */
+export const SUPERMIX = "RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY";
+
+/**
  * Overlay entries kept with the account they were made under, so switching
  * accounts drops them.
  */

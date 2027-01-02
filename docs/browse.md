@@ -17,6 +17,8 @@ Album and artist pages show YouTube's rows of cards in its order: on an artist, 
 
 YouTube cuts a shelf short and adds a "More" that opens the artist's discography (`MPAD` plus the channel id, with params that pick albums or singles). A shelf keeps that link, and its Show all opens the discography as a grid of cards, every page of it. A shelf with no "More" is already whole, which is the usual case for Albums. The grid is a view of its own rather than a browse route: it has no menu, no play buttons and nothing to save. Discographies are cached like pages, ten at most (`discographyOptions` in `useBrowse.ts`), and clearing the cache in Settings drops them too. An empty answer says so rather than leaving the page blank, as it is what a change in YouTube's layout would look like.
 
+A row that scrolls sideways has no scrollbar. Arrows in its heading move it by whole items (`components/Carousel.tsx`), as YouTube Music's do. An arrow is disabled at its end of the row, and both are gone when everything fits. Shift and the wheel, or a touchpad, still scroll it.
+
 ## In your library
 
 An artist page's "In your library" holds the albums and playlists of YouTube's own "From your library" shelf, then the account's songs by the artist and the local files tagged with the artist's name (`useArtistLibrary.ts`). When both cards and songs show, each part has a small heading.

@@ -2,6 +2,7 @@ import type {
   AlbumPage,
   ArtistPage,
   BrowseCard,
+  HomePage,
   PlaylistPage,
   RadioChip,
   RadioCover,
@@ -10,6 +11,7 @@ import type {
   StreamLease,
   Thumbnail,
   Track,
+  TrackOrCard,
   VideoId,
 } from "@ymusic/core";
 import { Constants, type Innertube } from "youtubei.js";
@@ -20,10 +22,13 @@ import {
   getAlbum,
   getArtist,
   getDiscography,
+  getHome,
+  getHomeMore,
   getLibraryArtistSongs,
   getLibraryCards,
   getLibraryPlaylists,
   getPlaylistTargets,
+  getShelfPage,
   openLibrarySongs,
   openPlaylist,
   playlistIdFromBrowseId,
@@ -395,6 +400,24 @@ export class YouTubeEngine {
   async #signedIn(): Promise<Innertube> {
     if (this.#cookie === null) throw new Error("sign in to YouTube Music first");
     return this.#browseClient();
+  }
+
+  /**
+   * YouTube Music's Home, its first few shelves, for the account when signed
+   * in. `params` narrows it to one of its chips.
+   */
+  async home(params: string | null): Promise<HomePage> {
+    return getHome(await this.#browseClient(), params);
+  }
+
+  /** The next shelves of Home. `more` is a plain token, so it needs no handle. */
+  async homeMore(more: string): Promise<HomePage> {
+    return getHomeMore(await this.#browseClient(), more);
+  }
+
+  /** What a Home shelf's "More" opens, in full. */
+  async shelfPage(id: string, params: string | null): Promise<TrackOrCard[]> {
+    return getShelfPage(await this.#browseClient(), id, params);
   }
 
   /** `id` is an album's browse id (`MPREb_…`). */

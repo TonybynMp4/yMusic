@@ -2,14 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { BrowseCard } from "@ymusic/core";
 
 import { engine } from "./engine.ts";
+import { SUPERMIX } from "./libraryPlaylists.ts";
 import { queryClient } from "./query.ts";
-
-/**
- * My Supermix, YouTube Music's endless mix of everything the account plays.
- * The id is taken to be the same for every account, with the session deciding
- * whose mix it is. See `docs/radio.md`.
- */
-export const SUPERMIX = "RDTMAK5uy_kset8DisdE7LSD4TNjEVvrKRTmG7a56sY";
 
 /**
  * The signed-in account's Supermix, named and drawn by YouTube, or null when

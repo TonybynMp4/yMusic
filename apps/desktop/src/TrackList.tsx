@@ -31,6 +31,8 @@ interface Props {
   onOpen?: ((route: Route) => void) | undefined;
   /** Leave the album out of the byline, as on the album's own page. */
   hideAlbum?: boolean;
+  /** Leave the length out, where YouTube never sends one, as on Home. */
+  hideDuration?: boolean;
   /** Set on your own playlist: rows can be removed, and reordered by dragging. */
   editing?:
     | { onRemove: (index: number) => void; onMove: (from: number, to: number) => void }
@@ -49,7 +51,7 @@ const OVERSCAN = 25;
 
 export function TrackList(props: Props) {
   const scroller = useScrollParent();
-  const { tracks, currentId, playing, hideAlbum } = props;
+  const { tracks, currentId, playing, hideAlbum, hideDuration } = props;
   // Rows get handlers that never change and call the latest props, so a
   // memoized row re-renders only when its own song or state does.
   const onPlay = useStableHandler(props.onPlay);
@@ -80,6 +82,7 @@ export function TrackList(props: Props) {
         onToggle={onToggle}
         onOpen={onOpen}
         hideAlbum={hideAlbum}
+        hideDuration={hideDuration}
         onRemove={onRemove}
         onDragStart={onDragStart}
         dragging={drag?.from === index}
@@ -120,6 +123,7 @@ interface RowProps {
   onToggle: () => void;
   onOpen: ((route: Route) => void) | undefined;
   hideAlbum: boolean | undefined;
+  hideDuration: boolean | undefined;
   /** Where the row is in the list, for removing or dragging it. */
   index: number;
   /** Set on your own playlist's rows, which can be removed and dragged. */
@@ -140,6 +144,7 @@ const Row = memo(function Row({
   onToggle,
   onOpen,
   hideAlbum,
+  hideDuration,
   onRemove,
   onDragStart,
   dragging,
@@ -215,9 +220,11 @@ const Row = memo(function Row({
         subject={subject}
         className="text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100"
       />
-      <span className="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-        {formatDuration(track.durationMs)}
-      </span>
+      {!hideDuration && (
+        <span className="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+          {formatDuration(track.durationMs)}
+        </span>
+      )}
     </InteractionArea>
   );
 });

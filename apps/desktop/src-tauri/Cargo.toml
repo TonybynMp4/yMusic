@@ -64,7 +64,7 @@ serde_json = "1"
 insta = { version = "1.49.0", features = ["json", "redactions"] }
 
 [target.'cfg(windows)'.dependencies]
-window-vibrancy = "0.8"
+window-vibrancy = "0.9"
 windows-registry = "0.101"
 
 [target."cfg(unix)".dependencies]

@@ -15,7 +15,7 @@ A shelf is one of three layouts:
 - A row of cards. Most open a playlist, album or artist. A card that plays a video id is a song or video, and clicking it plays it and starts its radio. A video keeps its wide picture.
 - Columns of four song rows (YouTube sends `numItemsPerColumn`). Playing a row starts its radio. YouTube sends no durations here, so the rows leave that column out.
 
-- Your daily discover, as large square cards with the title over the picture, as in YouTube Music's phone apps. youtubei.js drops the shelf's `itemSize`, so its title tells it apart, in English. The phone apps also give a reason for each song. We don't know yet whether the web player gets it, so it isn't shown.
+- Your daily discover, as large square cards with the title over the picture, as in YouTube Music's phone apps. youtubei.js drops the shelf's `itemSize`, so its title tells it apart, in English. Its last card is a playlist, Discover Mix. The phone apps also give a reason for each song. We don't know yet whether the web player gets it, so it isn't shown.
 
 Above a shelf's title there can be a small line, such as "GET COSY".
 

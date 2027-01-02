@@ -114,8 +114,9 @@ function homeShelf(section: RawHomeSection): HomeShelf | null {
 const DAILY_DISCOVER = "Your daily discover";
 
 function layoutOf(section: RawHomeSection, items: readonly TrackOrCard[]): HomeShelf["layout"] {
-  if (!items.every((item) => item.kind === "track")) return "cards";
+  // Before looking at the items: it ends with a playlist, Discover Mix.
   if (text(section.header?.title) === DAILY_DISCOVER) return "large";
+  if (!items.every((item) => item.kind === "track")) return "cards";
   return section.num_items_per_column !== undefined ? "songs" : "cards";
 }
 

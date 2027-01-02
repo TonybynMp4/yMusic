@@ -180,7 +180,10 @@ describe("homeFrom", () => {
   it("lays out Your daily discover as large cards", () => {
     const songs = [playCard("Covert", "tvTRZJ-4EyI", [{ text: "Royal Sorrow" }])];
     const { shelves } = parse([
-      carousel("Your daily discover", songs),
+      carousel("Your daily discover", [
+        ...songs,
+        pageCard("Discover Mix", "VLRDTMAK5uy_x", "MUSIC_PAGE_TYPE_PLAYLIST"),
+      ]),
       carousel("Listen again", songs),
     ]);
     expect(shelves.map((shelf) => shelf.layout)).toEqual(["large", "cards"]);

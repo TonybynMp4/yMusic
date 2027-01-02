@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
 import { IconMusic, IconPlayerPauseFilled, IconPlayerPlayFilled } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { isPlayable, type HomeShelf, type Track, type TrackOrCard } from "@ymusic/core";
+import {
+  isPlayable,
+  type BrowseCard,
+  type HomeShelf,
+  type Track,
+  type TrackOrCard,
+} from "@ymusic/core";
 
 import { Art } from "@/components/Art";
 import { useCarousel, type Carousel } from "@/components/Carousel";
@@ -13,9 +19,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Card, ShelfHeader, type BrowseActions } from "./Browse.tsx";
 import { errorMessage } from "./errors.ts";
-import { InteractionArea, InteractionButton } from "./Interactions.tsx";
+import { InteractionArea, InteractionButton, type Subject } from "./Interactions.tsx";
+import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 import { Byline, TrackList } from "./TrackList.tsx";
-import { shelfOptions, type ShelfView } from "./useBrowse.ts";
+import { shelfOptions, type Route, type ShelfView } from "./useBrowse.ts";
 import { useHome } from "./useHome.ts";
 
 /**
@@ -201,7 +208,13 @@ function SongColumns({
 
 function Item(props: { item: TrackOrCard; actions: BrowseActions; large?: boolean }) {
   const { item, actions } = props;
-  if (item.kind === "card") return <Card card={item.card} onOpen={actions.onOpen} />;
+  if (item.kind === "card") {
+    return props.large ? (
+      <LargeBrowseCard card={item.card} actions={actions} />
+    ) : (
+      <Card card={item.card} onOpen={actions.onOpen} />
+    );
+  }
   if (props.large) return <LargeTrackCard track={item.track} actions={actions} />;
   return <TrackCard track={item.track} actions={actions} />;
 }
@@ -239,17 +252,63 @@ function TrackCard({ track, actions }: { track: Track; actions: BrowseActions })
 
 /** A song with its title over a large picture, as in Your daily discover. */
 function LargeTrackCard({ track, actions }: { track: Track; actions: BrowseActions }) {
-  const subject = { kind: "song" as const, track };
   return (
-    <InteractionArea subject={subject} className="group relative size-72 shrink-0">
+    <LargeCard
+      subject={{ kind: "song", track }}
+      title={track.title}
+      byline={<Byline track={track} onOpen={actions.onOpen} className="text-sm text-white/75" />}
+    >
       <PlayPicture track={track} actions={actions} width={288} className="size-full rounded-xl" />
+    </LargeCard>
+  );
+}
+
+/** The playlist that ends Your daily discover, to go with its large songs. */
+function LargeBrowseCard({ card, actions }: { card: BrowseCard; actions: BrowseActions }) {
+  const route: Route = { kind: card.kind, id: card.id };
+  const pictures = usePictures(card.id, card.thumbnails);
+  return (
+    <LargeCard
+      subject={{ kind: "collection", route }}
+      title={card.title}
+      byline={
+        card.subtitle && <span className="truncate text-sm text-white/75">{card.subtitle}</span>
+      }
+    >
+      <button
+        type="button"
+        aria-label={card.title}
+        onClick={() => actions.onOpen(route)}
+        className="block size-full overflow-hidden rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Art
+          thumbnails={pictures}
+          width={288}
+          className="size-full"
+          fallback={<PlaylistIcon id={card.id} size={32} stroke={1.5} />}
+        />
+      </button>
+    </LargeCard>
+  );
+}
+
+function LargeCard(props: {
+  subject: Subject;
+  title: string;
+  byline: ReactNode;
+  /** The picture, as a button filling the card. */
+  children: ReactNode;
+}) {
+  return (
+    <InteractionArea subject={props.subject} className="group relative size-72 shrink-0">
+      {props.children}
       {/* Clicks fall through to the picture, except on the artist's link. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 rounded-t-xl bg-linear-to-b from-black/85 via-black/60 to-transparent p-4 pr-11 pb-12 text-white [&_[role=button]]:pointer-events-auto">
-        <span className="line-clamp-2 text-base font-medium">{track.title}</span>
-        <Byline track={track} onOpen={actions.onOpen} className="text-sm text-white/75" />
+        <span className="line-clamp-2 text-base font-medium">{props.title}</span>
+        <span className="flex items-center gap-1">{props.byline}</span>
       </div>
       <InteractionButton
-        subject={subject}
+        subject={props.subject}
         className="absolute top-2 right-2 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
       />
     </InteractionArea>

@@ -126,7 +126,7 @@ export const HomeShelf = z.object({
   /** The small line over the title ("GET COSY", "SIMILAR TO"). */
   strapline: z.string().nullable(),
   /**
-   * A row of cards, songs in columns (Quick picks), or songs as large cards
+   * A row of cards, songs in columns (Quick picks), or large cards
    * (Your daily discover).
    */
   layout: z.enum(["cards", "songs", "large"]),

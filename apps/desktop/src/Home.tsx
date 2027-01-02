@@ -272,7 +272,9 @@ function LargeBrowseCard({ card, actions }: { card: BrowseCard; actions: BrowseA
       subject={{ kind: "collection", route }}
       title={card.title}
       byline={
-        card.subtitle && <span className="truncate text-sm text-white/75">{card.subtitle}</span>
+        card.subtitle && (
+          <span className="block truncate text-sm text-white/75">{card.subtitle}</span>
+        )
       }
     >
       <button
@@ -305,7 +307,7 @@ function LargeCard(props: {
       {/* Clicks fall through to the picture, except on the artist's link. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 rounded-t-xl bg-linear-to-b from-black/85 via-black/60 to-transparent p-4 pr-11 pb-12 text-white [&_[role=button]]:pointer-events-auto">
         <span className="line-clamp-2 text-base font-medium">{props.title}</span>
-        <span className="flex items-center gap-1">{props.byline}</span>
+        {props.byline}
       </div>
       <InteractionButton
         subject={props.subject}

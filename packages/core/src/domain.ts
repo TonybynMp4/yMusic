@@ -61,6 +61,17 @@ export type Artist = z.infer<typeof Artist>;
 export const Availability = z.enum(["available", "premium", "unavailable"]);
 export type Availability = z.infer<typeof Availability>;
 
+/**
+ * Whether something is pinned to Home's "Listen again", and the tokens
+ * YouTube takes to pin and unpin it. They belong to the account it was sent to.
+ */
+export const Pin = z.object({
+  pinned: z.boolean(),
+  pinToken: z.string().min(1),
+  unpinToken: z.string().min(1),
+});
+export type Pin = z.infer<typeof Pin>;
+
 export const Track = z.object({
   id: TrackId,
   title: z.string(),
@@ -81,6 +92,8 @@ export const Track = z.object({
    * when YouTube Music names it. Only up-next rows of a signed-in account do.
    */
   counterpart: TrackId.optional(),
+  /** Missing when YouTube does not offer to pin it. */
+  pin: Pin.optional(),
 });
 export type Track = z.infer<typeof Track>;
 
@@ -98,6 +111,8 @@ export const BrowseCard = z.object({
   /** "Album • 1998", "812K monthly audience": YouTube's own summary line. */
   subtitle: z.string().nullable(),
   thumbnails: z.array(Thumbnail),
+  /** Missing when YouTube does not offer to pin it. */
+  pin: Pin.optional(),
 });
 export type BrowseCard = z.infer<typeof BrowseCard>;
 
@@ -168,6 +183,7 @@ export const AlbumPage = z.object({
   saved: z.boolean().nullable().default(null),
   /** "Other versions", "Releases for you" and the like, under the tracks. */
   shelves: z.array(CardShelf).default([]),
+  pin: Pin.optional(),
 });
 export type AlbumPage = z.infer<typeof AlbumPage>;
 
@@ -204,6 +220,7 @@ export const PlaylistPage = z.object({
   length: z.string().nullable().default(null),
   /** Yours to rename, reorder and delete. */
   editable: z.boolean().default(false),
+  pin: Pin.optional(),
 });
 export type PlaylistPage = z.infer<typeof PlaylistPage>;
 
@@ -233,6 +250,7 @@ export const ArtistPage = z.object({
    * "In your library" rather than as a shelf of their own.
    */
   library: z.array(BrowseCard).default([]),
+  pin: Pin.optional(),
 });
 export type ArtistPage = z.infer<typeof ArtistPage>;
 

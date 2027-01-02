@@ -69,7 +69,6 @@ Windows: MSI/NSIS with the WebView2 bootstrapper, updated by `tauri-plugin-updat
   - The Downloader plugin tags new files the same way, so both share one writer.
 
 - **More interactions.**
-  - Pin albums, playlists and artists to a quick-access row on the home page.
   - A button to dismiss the whole queue.
   - A song credits dialog, from a song's menu and from an album's when YouTube has credits for it.
 - **Crossfade.** One mpv instance can't overlap two files, so crossfade needs a second libmpv handle, with the two taking turns as the current player. The system mixer (PipeWire, PulseAudio, WASAPI) mixes their streams.

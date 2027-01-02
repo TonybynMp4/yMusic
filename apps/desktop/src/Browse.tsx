@@ -1,6 +1,5 @@
 import {
   IconArrowsShuffle,
-  IconDisc,
   IconPencil,
   IconPlayerPlayFilled,
   IconRefresh,
@@ -33,6 +32,7 @@ import { formatTotal, plural } from "./format.ts";
 import {
   InteractionArea,
   InteractionButton,
+  PinnedMark,
   usePlaylistEditing,
   useReplaceSaved,
   type Subject,
@@ -50,7 +50,7 @@ import {
   type Route,
   type View,
 } from "./useBrowse.ts";
-import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
+import { CardIcon, PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 import type { PlayFrom } from "./usePlayer.ts";
 
 /** What a browse page needs of the player and the navigation stack. */
@@ -853,7 +853,7 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
   // Artists are round, everything else square: YouTube Music's own cue.
   const round = card.kind === "artist";
   const route: Route = { kind: card.kind, id: card.id };
-  const subject: Subject = { kind: "collection", route };
+  const subject: Subject = { kind: "collection", route, card };
   const pictures = usePictures(card.id, card.thumbnails);
   return (
     <InteractionArea subject={subject} className="group relative w-40 shrink-0">
@@ -866,23 +866,18 @@ export function Card({ card, onOpen }: { card: BrowseCard; onOpen: (route: Route
           thumbnails={pictures}
           width={160}
           className={cn("size-40", round ? "rounded-full" : "rounded-md")}
-          fallback={
-            round ? (
-              <IconUser size={32} stroke={1.5} />
-            ) : card.kind === "playlist" ? (
-              <PlaylistIcon id={card.id} size={32} stroke={1.5} />
-            ) : (
-              <IconDisc size={32} stroke={1.5} />
-            )
-          }
+          fallback={<CardIcon card={card} size={32} stroke={1.5} />}
         />
         <span className={cn("min-w-0", round && "text-center")}>
           <span className="line-clamp-2 text-sm group-focus-visible/open:underline">
             {card.title}
           </span>
-          {card.subtitle && (
-            <span className="block truncate text-xs text-muted-foreground">{card.subtitle}</span>
-          )}
+          <span className={cn("flex items-center gap-1", round && "justify-center")}>
+            <PinnedMark item={{ kind: "card", card }} />
+            {card.subtitle && (
+              <span className="truncate text-xs text-muted-foreground">{card.subtitle}</span>
+            )}
+          </span>
         </span>
       </button>
       <InteractionButton

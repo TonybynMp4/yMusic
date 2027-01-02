@@ -1,5 +1,6 @@
 import { Track, trackIdForVideo, type Artist, type Availability, type VideoId } from "@ymusic/core";
 
+import { pinOf, type RawMenu } from "./pins.ts";
 import { toThumbnails, type RawThumbnail } from "./thumbnails.ts";
 
 /**
@@ -29,6 +30,7 @@ export interface RawSong {
   fixed_columns?: readonly { title?: { toString(): string } | null }[] | null;
   /** `musicItemRendererDisplayPolicy`, kept by `list-item.ts`. */
   display_policy?: unknown;
+  menu?: RawMenu | null;
 }
 
 interface RawRun {
@@ -74,6 +76,7 @@ export function toTrack(raw: RawSong): Track | null {
     isExplicit: (raw.badges ?? []).some((badge) => badge?.icon_type === EXPLICIT_BADGE),
     year: yearFrom(raw.year),
     availability: availabilityOf(raw),
+    pin: pinOf(raw.menu),
   };
 
   const result = Track.safeParse(candidate);

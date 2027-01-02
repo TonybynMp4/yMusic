@@ -23,11 +23,17 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { plural } from "./format.ts";
-import { InteractionArea, useCreateRadio, useNewPlaylist, type Subject } from "./Interactions.tsx";
+import {
+  InteractionArea,
+  PinnedMark,
+  useCreateRadio,
+  useNewPlaylist,
+  type Subject,
+} from "./Interactions.tsx";
 import { viewKey, type View } from "./useBrowse.ts";
 import { folderName } from "./useLocalLibrary.ts";
-import { LIKED_MUSIC } from "./libraryPlaylists.ts";
-import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
+import { sidebarCards } from "./libraryPlaylists.ts";
+import { CardIcon, usePictures } from "./playlistIcon.tsx";
 
 const HOME: View = { kind: "home", id: "" };
 const LIBRARY: View = { kind: "library", id: "" };
@@ -47,6 +53,8 @@ interface Props {
   playlists: readonly BrowseCard[];
   /** The account's Supermix, or null when there is none to show. */
   supermix: BrowseCard | null;
+  /** Pinned albums, playlists, mixes and artists, in order. */
+  pinned: readonly BrowseCard[];
   folders: readonly string[];
   /** Each folder's own cover image, by path. */
   covers: Readonly<Record<string, Thumbnail[]>>;
@@ -69,19 +77,16 @@ export function Sidebar(props: Props) {
   const { collapsed } = props;
   const newPlaylist = useNewPlaylist();
   const createRadio = useCreateRadio();
+  const { first, pinned, rest } = sidebarCards(props.playlists, props.supermix, props.pinned);
   const entries: Entry[] = [
-    ...props.playlists.filter((p) => p.id === LIKED_MUSIC).map(playlistEntry),
-    ...(props.supermix ? [playlistEntry(props.supermix)] : []),
+    ...[...first, ...pinned].map(cardEntry),
     {
       view: { kind: "local", id: "" },
       title: "Local files",
       subtitle: plural(props.localCount, "song"),
       icon: <IconDeviceDesktop size={18} stroke={1.75} />,
     },
-    ...props.playlists
-      // A Supermix saved to the library is listed there too.
-      .filter((p) => p.id !== LIKED_MUSIC && p.id !== props.supermix?.id)
-      .map(playlistEntry),
+    ...rest.map(cardEntry),
     ...props.folders.map((path): Entry => ({
       view: { kind: "local", id: path },
       title: folderName(path),
@@ -177,7 +182,7 @@ export function Sidebar(props: Props) {
           {entries.map((entry) => (
             <InteractionArea
               key={viewKey(entry.view)}
-              subject={subjectOf(entry.view)}
+              subject={subjectOf(entry)}
               render={<li />}
               className="group relative"
             >
@@ -189,6 +194,8 @@ export function Sidebar(props: Props) {
                 subtitle={entry.subtitle}
                 tooltip={entry.tooltip}
                 art={entry.art ?? entry.icon}
+                mark={entry.card && <PinnedMark item={{ kind: "card", card: entry.card }} />}
+                round={entry.card?.kind === "artist"}
               />
               {entry.onRemove && !collapsed && (
                 <IconButton
@@ -212,6 +219,8 @@ export function Sidebar(props: Props) {
 
 interface Entry {
   view: View;
+  /** What YouTube lists it as, when it is one of the account's. */
+  card?: BrowseCard;
   title: string;
   subtitle: string;
   tooltip?: string;
@@ -220,24 +229,28 @@ interface Entry {
   onRemove?: () => void;
 }
 
-function playlistEntry(card: BrowseCard): Entry {
+/** What a card with no line of its own says it is. */
+const KINDS = { album: "Album", playlist: "Playlist", artist: "Artist" };
+
+function cardEntry(card: BrowseCard): Entry {
   return {
-    view: { kind: "playlist", id: card.id },
+    view: { kind: card.kind, id: card.id },
+    card,
     title: card.title,
     // YouTube's own subtitle (owner, song count). Folders say "Folder", so
     // naming the source here would only push those details out of view.
-    subtitle: card.subtitle || "Playlist",
-    art: <PlaylistArt card={card} />,
+    subtitle: card.subtitle || KINDS[card.kind],
+    art: <CardArt card={card} />,
   };
 }
 
-function PlaylistArt({ card }: { card: BrowseCard }) {
+function CardArt({ card }: { card: BrowseCard }) {
   return (
     <Art
       thumbnails={usePictures(card.id, card.thumbnails)}
       width={40}
-      className="size-10 rounded"
-      fallback={<PlaylistIcon id={card.id} size={18} stroke={1.75} />}
+      className={cn("size-10", card.kind === "artist" ? "rounded-full" : "rounded")}
+      fallback={<CardIcon card={card} size={18} stroke={1.75} />}
     />
   );
 }
@@ -254,6 +267,10 @@ function Item(props: {
   subtitle?: string | undefined;
   tooltip?: string | undefined;
   art: ReactNode;
+  /** Before the subtitle. */
+  mark?: ReactNode;
+  /** An artist's picture. */
+  round?: boolean;
   /** A navigation row: icon without a tile behind it, and no subtitle. */
   plain?: boolean;
 }) {
@@ -273,7 +290,8 @@ function Item(props: {
     >
       <span
         className={cn(
-          "flex size-10 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground",
+          "flex size-10 shrink-0 items-center justify-center overflow-hidden text-muted-foreground",
+          props.round ? "rounded-full" : "rounded",
           !props.plain && "bg-secondary",
           props.plain && !props.collapsed && "size-6",
         )}
@@ -284,7 +302,10 @@ function Item(props: {
         <span className="min-w-0 flex-1 pr-6">
           <span className="block truncate text-sm">{props.title}</span>
           {props.subtitle && (
-            <span className="block truncate text-xs text-muted-foreground">{props.subtitle}</span>
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              {props.mark}
+              <span className="truncate">{props.subtitle}</span>
+            </span>
           )}
         </span>
       )}
@@ -334,7 +355,7 @@ export function ScanSummary({ report }: { report: ScanReport }) {
 }
 
 /** A folder opens in the file manager; "Local files" is every folder, so has no menu. */
-function subjectOf(view: View): Subject | null {
+function subjectOf({ view, card }: Entry): Subject | null {
   if (
     view.kind === "home" ||
     view.kind === "shelf" ||
@@ -346,6 +367,6 @@ function subjectOf(view: View): Subject | null {
   ) {
     return null;
   }
-  if (view.kind !== "local") return { kind: "collection", route: view };
+  if (view.kind !== "local") return { kind: "collection", route: view, ...(card && { card }) };
   return view.id ? { kind: "folder", path: view.id } : null;
 }

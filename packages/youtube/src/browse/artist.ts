@@ -16,6 +16,7 @@ import {
   text,
   browseId,
   playlistOf,
+  headerPin,
   descriptionOf,
   headerThumbnails,
 } from "./page.ts";
@@ -70,6 +71,7 @@ export function artistFrom(
         : null,
     shelves,
     library,
+    pin: headerPin(header),
   });
 }
 

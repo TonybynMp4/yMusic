@@ -55,6 +55,7 @@ export interface EngineWorkerApi {
   artist: YouTubeEngine["artist"];
   home: YouTubeEngine["home"];
   homeMore: YouTubeEngine["homeMore"];
+  pin: YouTubeEngine["pin"];
   shelfPage: YouTubeEngine["shelfPage"];
   discography: YouTubeEngine["discography"];
   playlist: YouTubeEngine["playlist"];

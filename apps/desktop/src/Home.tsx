@@ -19,11 +19,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Card, ShelfHeader, type BrowseActions } from "./Browse.tsx";
 import { errorMessage } from "./errors.ts";
-import { InteractionArea, InteractionButton, type Subject } from "./Interactions.tsx";
+import { InteractionArea, InteractionButton, PinnedMark, type Subject } from "./Interactions.tsx";
 import { PlaylistIcon, usePictures } from "./playlistIcon.tsx";
 import { Byline, TrackList } from "./TrackList.tsx";
 import { shelfOptions, type Route, type ShelfView } from "./useBrowse.ts";
 import { useHome } from "./useHome.ts";
+import { withAdded } from "./usePins.ts";
 
 /**
  * YouTube Music's Home: a row of chips over its shelves, in its order, with
@@ -37,6 +38,8 @@ export function HomeView(props: {
   /** The selected chip's title, null for all of Home. */
   chip: string | null;
   onChip: (chip: string | null) => void;
+  /** Just pinned, and not in what YouTube sent yet. */
+  added: readonly TrackOrCard[];
   actions: BrowseActions;
 }) {
   const { account, ready, actions } = props;
@@ -65,7 +68,11 @@ export function HomeView(props: {
       <>
         {home.shelves.map((shelf, i) => (
           // By position too: two shelves can share a title.
-          <ShelfRow key={`${i}:${shelf.title}`} shelf={shelf} actions={actions} />
+          <ShelfRow
+            key={`${i}:${shelf.title}`}
+            shelf={chip ? shelf : { ...shelf, items: [...withAdded(shelf, props.added)] }}
+            actions={actions}
+          />
         ))}
         {home.moreFailed ? (
           <div className="flex items-center justify-center gap-3 py-4 text-xs text-muted-foreground">
@@ -241,7 +248,10 @@ function TrackCard({ track, actions }: { track: Track; actions: BrowseActions })
       <span className={cn("line-clamp-2 text-sm", !isPlayable(track) && "opacity-40")}>
         {track.title}
       </span>
-      <Byline track={track} onOpen={actions.onOpen} />
+      <span className="flex items-center gap-1">
+        <PinnedMark item={{ kind: "track", track }} />
+        <Byline track={track} onOpen={actions.onOpen} />
+      </span>
       <InteractionButton
         subject={subject}
         className="absolute top-1 right-1 bg-black/50 text-white opacity-0 group-hover:opacity-100 hover:bg-black/70 hover:text-white focus-visible:opacity-100 data-popup-open:opacity-100"
@@ -254,6 +264,7 @@ function TrackCard({ track, actions }: { track: Track; actions: BrowseActions })
 function LargeTrackCard({ track, actions }: { track: Track; actions: BrowseActions }) {
   return (
     <LargeCard
+      item={{ kind: "track", track }}
       subject={{ kind: "song", track }}
       title={track.title}
       byline={<Byline track={track} onOpen={actions.onOpen} className="text-sm text-white/75" />}
@@ -269,7 +280,8 @@ function LargeBrowseCard({ card, actions }: { card: BrowseCard; actions: BrowseA
   const pictures = usePictures(card.id, card.thumbnails);
   return (
     <LargeCard
-      subject={{ kind: "collection", route }}
+      item={{ kind: "card", card }}
+      subject={{ kind: "collection", route, card }}
       title={card.title}
       byline={
         card.subtitle && (
@@ -295,6 +307,7 @@ function LargeBrowseCard({ card, actions }: { card: BrowseCard; actions: BrowseA
 }
 
 function LargeCard(props: {
+  item: TrackOrCard;
   subject: Subject;
   title: string;
   byline: ReactNode;
@@ -307,7 +320,10 @@ function LargeCard(props: {
       {/* Clicks fall through to the picture, except on the artist's link. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 rounded-t-xl bg-linear-to-b from-black/85 via-black/60 to-transparent p-4 pr-11 pb-12 text-white [&_[role=button]]:pointer-events-auto">
         <span className="line-clamp-2 text-base font-medium">{props.title}</span>
-        {props.byline}
+        <span className="flex items-center gap-1">
+          <PinnedMark item={props.item} />
+          {props.byline}
+        </span>
       </div>
       <InteractionButton
         subject={props.subject}

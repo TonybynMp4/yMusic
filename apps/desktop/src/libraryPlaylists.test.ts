@@ -9,6 +9,8 @@ import {
   LIKED_MUSIC,
   mergePlaylists,
   prunePending,
+  sidebarCards,
+  SUPERMIX,
   unscoped,
   type Scoped,
 } from "./libraryPlaylists.ts";
@@ -101,5 +103,37 @@ describe("addGone", () => {
   it("drops another account's deleted playlists", () => {
     const gone = addGone(addGone(unscoped(), "them", "a"), "me", "b");
     expect(gone).toEqual({ account: "me", items: ["b"] });
+  });
+});
+
+describe("sidebarCards", () => {
+  const pin = { pinned: true, pinToken: "pin", unpinToken: "unpin" };
+  const pinned = (c: BrowseCard): BrowseCard => ({ ...c, pin });
+  const album = { ...card("MPREa"), kind: "album" } as BrowseCard;
+  const supermix = card(SUPERMIX);
+
+  it("lists pins after Liked Music and the Supermix, and a pinned playlist once", () => {
+    const cards = sidebarCards([liked, card("a"), supermix, card("b")], supermix, [
+      pinned(album),
+      pinned(card("b")),
+    ]);
+    expect(ids(cards.first)).toEqual([LIKED_MUSIC, SUPERMIX]);
+    expect(ids(cards.pinned)).toEqual(["MPREa", "b"]);
+    expect(ids(cards.rest)).toEqual(["a"]);
+  });
+
+  it("keeps the library's name for a pinned playlist, with the pin", () => {
+    const old = pinned({ ...card("b"), title: "Before renaming" });
+    const cards = sidebarCards([liked, card("b")], null, [old]);
+    expect(cards.pinned).toEqual([{ ...card("b"), pin }]);
+  });
+
+  it("leaves Liked Music and the Supermix where they are when pinned", () => {
+    const cards = sidebarCards([liked], supermix, [pinned(liked), pinned(supermix)]);
+    expect(cards.first).toEqual([
+      { ...liked, pin },
+      { ...supermix, pin },
+    ]);
+    expect(cards.pinned).toEqual([]);
   });
 });

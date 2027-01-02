@@ -57,6 +57,7 @@ import { reloadSupermix, useSupermix } from "./useSupermix.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 import { forgetSaved } from "./useSavedLibrary.ts";
 import { useMediaSession } from "./useMediaSession.ts";
+import { usePins } from "./usePins.ts";
 import { usePlaybackFailures } from "./usePlaybackFailures.ts";
 import { useResume } from "./useResume.ts";
 import { useSavedQueue } from "./useSavedQueue.ts";
@@ -123,6 +124,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
   const player = usePlayer(settings, account.account?.name ?? null, props.volume.volume);
   const playlists = useLibraryPlaylists(account.account?.name ?? null);
   const supermix = useSupermix(account.account?.name ?? null);
+  const pins = usePins(account.account?.name ?? null);
   useMediaSession(player);
   useRecordPlays(player, library);
   const resumed = useResume(player, account.account?.name ?? null, !account.busy);
@@ -175,6 +177,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
     scrolls.current = offsets;
     setHistory(kept.length > 0 ? kept : [HOME]);
     playlists.deleted(id);
+    pins.deleted(id);
     forgetSaved("playlists");
     forgetPage({ kind: "playlist", id });
     notify(`Deleted ${title}`);
@@ -309,6 +312,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
     playlistDeleted,
     ratingOf: player.ratingOf,
     rate,
+    pins,
   };
 
   const app = (
@@ -341,6 +345,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
               }}
               playlists={playlists.playlists}
               supermix={supermix}
+              pinned={pins.cards}
               folders={library.folders}
               covers={library.covers}
               localCount={library.all.length}
@@ -469,6 +474,7 @@ export function App(props: { settings: Settings; volume: SavedVolume }) {
                           ready={!account.busy}
                           chip={homeChip}
                           onChip={setHomeChip}
+                          added={pins.added}
                           actions={browse}
                         />
                       ) : view?.kind === "shelf" ? (

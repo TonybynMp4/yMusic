@@ -52,11 +52,3 @@ export function searchHistoryFrom(data: RawSuggestions): SearchHistoryEntry[] {
   }
   return entries;
 }
-
-/** Removes a search from the account's history, as its remove button does on the web. */
-export async function removeSearchHistory(
-  youtube: Innertube,
-  feedbackToken: string,
-): Promise<void> {
-  await callMusic(youtube, "/feedback", { feedbackTokens: [feedbackToken] });
-}

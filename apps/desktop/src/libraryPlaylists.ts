@@ -80,3 +80,35 @@ export function mergePlaylists(
   const rest = kept.filter((p) => p.id !== LIKED_MUSIC);
   return [...liked, ...pending, ...rest];
 }
+
+/**
+ * The cards of the sidebar: Liked Music and the Supermix, then what is pinned,
+ * then the other playlists. A pinned one is listed once, where the pins are,
+ * and keeps the library's name and cover, which are fresher than the pin's.
+ */
+export function sidebarCards(
+  playlists: readonly BrowseCard[],
+  supermix: BrowseCard | null,
+  pinned: readonly BrowseCard[],
+): { first: BrowseCard[]; pinned: BrowseCard[]; rest: BrowseCard[] } {
+  const isPlaylist = (id: string) => (card: BrowseCard) =>
+    card.kind === "playlist" && card.id === id;
+  // Its pin comes from Home: the library doesn't say what is pinned.
+  const withPin = (card: BrowseCard) => {
+    const pin = pinned.find(isPlaylist(card.id))?.pin;
+    return pin ? { ...card, pin } : card;
+  };
+  const liked = playlists.filter(isPlaylist(LIKED_MUSIC));
+  // A Supermix saved to the library is listed there too.
+  const first = [...liked, ...(supermix ? [supermix] : [])].map(withPin);
+  const isFirst = (card: BrowseCard) => first.some(isPlaylist(card.id)) && card.kind === "playlist";
+  const pins = pinned.filter((card) => !isFirst(card));
+  return {
+    first,
+    pinned: pins.map((card) => {
+      const listed = card.kind === "playlist" && playlists.find(isPlaylist(card.id));
+      return listed ? withPin(listed) : card;
+    }),
+    rest: playlists.filter((card) => !isFirst(card) && !pins.some(isPlaylist(card.id))),
+  };
+}

@@ -20,7 +20,7 @@ import {
 import { engine } from "./engine.ts";
 import { errorMessage } from "./errors.ts";
 import { capQueries, queryClient } from "./query.ts";
-import { HOME_FRESH_MS } from "./useHome.ts";
+import { HOME_FRESH_MS, homeChanged } from "./useHome.ts";
 
 /** A browse page, by what opens it. The app's navigation stack holds these. */
 export type Route =
@@ -191,6 +191,8 @@ export function shelfOptions(view: ShelfView) {
  * next visit fetches it again.
  */
 export function clearBrowseCache(): void {
+  // The sidebar holds on to Home for its pins, so it stays until the next visit.
+  homeChanged();
   for (const queryKey of [["browse"], ["discography"], ["home"], ["shelf"]]) {
     queryClient.removeQueries({
       queryKey,

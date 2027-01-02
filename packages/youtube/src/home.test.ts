@@ -209,6 +209,56 @@ describe("homeFrom", () => {
     ]);
   });
 
+  it("reads whether a card or a song row is pinned, and its tokens", () => {
+    // As a signed-in Home sends it: a pinned item's toggle comes the other way round.
+    const side = (text: string, iconType: string, feedbackToken: string) => ({
+      text: { runs: [{ text }] },
+      icon: { iconType },
+      endpoint: { feedbackEndpoint: { feedbackToken } },
+    });
+    const pin = side("Pin to Listen again", "KEEP", "pin-it");
+    const unpin = side("Unpin from Listen again", "KEEP_OFF", "unpin-it");
+    const save = side("Save to library", "BOOKMARK_BORDER", "save-it");
+    const saved = side("Remove from library", "BOOKMARK", "unsave-it");
+    const menu = (...toggles: [typeof pin, typeof pin][]) => ({
+      menuRenderer: {
+        items: toggles.map(([now, after]) => ({
+          toggleMenuServiceItemRenderer: {
+            defaultText: now.text,
+            defaultIcon: now.icon,
+            defaultServiceEndpoint: now.endpoint,
+            toggledText: after.text,
+            toggledIcon: after.icon,
+            toggledServiceEndpoint: after.endpoint,
+          },
+        })),
+      },
+    });
+    const card = pageCard("My Supermix", "VLRDTMAK5uy_x", "MUSIC_PAGE_TYPE_PLAYLIST");
+    const row = songRow("Roygbiv", "SM4tQcUt_mQ");
+    const { shelves } = parse([
+      carousel("Mixed for you", [
+        { musicTwoRowItemRenderer: { ...card.musicTwoRowItemRenderer, menu: menu([unpin, pin]) } },
+        card,
+      ]),
+      carousel("Song mixes", [
+        {
+          musicResponsiveListItemRenderer: {
+            ...row.musicResponsiveListItemRenderer,
+            menu: menu([save, saved], [pin, unpin]),
+          },
+        },
+      ]),
+    ]);
+    const tokens = { pinToken: "pin-it", unpinToken: "unpin-it" };
+    expect(shelves[0]?.items).toMatchObject([
+      { card: { pin: { pinned: true, ...tokens } } },
+      { card: { title: "My Supermix" } },
+    ]);
+    expect(shelves[0]?.items[1]).not.toHaveProperty("card.pin.pinned");
+    expect(shelves[1]?.items).toMatchObject([{ track: { pin: { pinned: false, ...tokens } } }]);
+  });
+
   it("drops a shelf of podcasts and a section that is not a shelf", () => {
     const { shelves } = parse([
       carousel("Popular shows", [

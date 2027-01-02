@@ -10,6 +10,9 @@ import {
   IconLibraryMinus,
   IconLibraryPlus,
   IconPencil,
+  IconPin,
+  IconPinFilled,
+  IconPinnedOff,
   IconPlayerTrackNext,
   IconPlaylist,
   IconPlaylistAdd,
@@ -36,6 +39,7 @@ import {
   type PlaylistPage,
   type Track,
   type TrackId,
+  type TrackOrCard,
   type VideoId,
 } from "@ymusic/core";
 import type { Rating } from "@ymusic/youtube/host";
@@ -83,6 +87,7 @@ import {
   type Page,
   type Route,
 } from "./useBrowse.ts";
+import type { Pins } from "./usePins.ts";
 import type { PlayFrom } from "./usePlayer.ts";
 import { InteractionsContext, useInteractions, type Context } from "./interactionsContext.ts";
 import { DeletePlaylistDialog, EditPlaylistDialog, NewPlaylistDialog } from "./PlaylistDialogs.tsx";
@@ -110,6 +115,7 @@ export interface Interactions {
   /** A song's rating as last seen; null while signed out. */
   ratingOf: (videoId: VideoId) => Rating | null;
   rate: (videoId: VideoId, rating: Rating) => void;
+  pins: Pins;
 }
 
 /** A menu to show: what it acts on, and the element it was asked from. */
@@ -128,6 +134,9 @@ const OpenMenuContext = createContext<((request: MenuRequest) => void) | null>(n
  * it from here re-renders only then.
  */
 const RatingOfContext = createContext<((videoId: VideoId) => Rating | null) | null>(null);
+
+/** `pins.pinned` on its own, for cards, as `ratingOf` is for rows. */
+const PinnedContext = createContext<Pins["pinned"] | null>(null);
 
 const SHARED_TRIGGER = "interactions-menu-trigger";
 
@@ -181,48 +190,50 @@ export function InteractionsProvider({
   return (
     <OpenMenuContext.Provider value={openMenu}>
       <RatingOfContext.Provider value={value.ratingOf}>
-        <InteractionsContext.Provider value={context}>
-          {children}
-          <DropdownMenu
-            open={open}
-            onOpenChange={setOpen}
-            triggerId={SHARED_TRIGGER}
-            // Kept until the menu has faded out, so it does not empty as it goes.
-            onOpenChangeComplete={(isOpen) => isOpen || setMenu(null)}
-          >
-            {/* Never seen or pressed. Base UI links a submenu to its menu
+        <PinnedContext.Provider value={value.pins.pinned}>
+          <InteractionsContext.Provider value={context}>
+            {children}
+            <DropdownMenu
+              open={open}
+              onOpenChange={setOpen}
+              triggerId={SHARED_TRIGGER}
+              // Kept until the menu has faded out, so it does not empty as it goes.
+              onOpenChangeComplete={(isOpen) => isOpen || setMenu(null)}
+            >
+              {/* Never seen or pressed. Base UI links a submenu to its menu
               through the trigger, so a menu without one breaks its submenus. */}
-            <DropdownMenuTrigger
-              id={SHARED_TRIGGER}
-              nativeButton={false}
-              render={
-                <span aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0" />
+              <DropdownMenuTrigger
+                id={SHARED_TRIGGER}
+                nativeButton={false}
+                render={
+                  <span aria-hidden tabIndex={-1} className="pointer-events-none fixed size-0" />
+                }
+              />
+              {menu && <SharedMenu menu={menu} />}
+            </DropdownMenu>
+            <NewPlaylistDialog songs={songs} onClose={() => setSongs(null)} />
+            <EditPlaylistDialog page={editing} onClose={() => setEditing(null)} />
+            <DeletePlaylistDialog page={deleting} onClose={() => setDeleting(null)} />
+            <ShareDialog
+              url={sharing}
+              onClose={() => setSharing(null)}
+              onError={(error) => value.notify(errorMessage(error))}
+            />
+            <RadioBuilderDialog
+              seeds={radioSeeds}
+              signedIn={value.signedIn}
+              onClose={() => setRadioSeeds(null)}
+              onPlay={(tracks, cover, radio) =>
+                value.play(tracks, tracks[0]!.id, {
+                  kind: "list",
+                  title: cover?.title ?? "Mix",
+                  radio,
+                  ...(cover ? { thumbnails: cover.thumbnails } : {}),
+                })
               }
             />
-            {menu && <SharedMenu menu={menu} />}
-          </DropdownMenu>
-          <NewPlaylistDialog songs={songs} onClose={() => setSongs(null)} />
-          <EditPlaylistDialog page={editing} onClose={() => setEditing(null)} />
-          <DeletePlaylistDialog page={deleting} onClose={() => setDeleting(null)} />
-          <ShareDialog
-            url={sharing}
-            onClose={() => setSharing(null)}
-            onError={(error) => value.notify(errorMessage(error))}
-          />
-          <RadioBuilderDialog
-            seeds={radioSeeds}
-            signedIn={value.signedIn}
-            onClose={() => setRadioSeeds(null)}
-            onPlay={(tracks, cover, radio) =>
-              value.play(tracks, tracks[0]!.id, {
-                kind: "list",
-                title: cover?.title ?? "Mix",
-                radio,
-                ...(cover ? { thumbnails: cover.thumbnails } : {}),
-              })
-            }
-          />
-        </InteractionsContext.Provider>
+          </InteractionsContext.Provider>
+        </PinnedContext.Provider>
       </RatingOfContext.Provider>
     </OpenMenuContext.Provider>
   );
@@ -407,6 +418,21 @@ export function useDisliked(track: Track): boolean {
   return videoId !== null && ratingOf(videoId) === "dislike";
 }
 
+/** The pin beside a card's second line, when it is pinned. */
+export function PinnedMark({ item }: { item: TrackOrCard }) {
+  const pinned = useContext(PinnedContext);
+  if (pinned === null) throw new Error("pins read outside InteractionsProvider");
+  if (!pinned(item)) return null;
+  return (
+    <IconPinFilled
+      size={12}
+      role="img"
+      aria-label="Pinned"
+      className="shrink-0 text-muted-foreground"
+    />
+  );
+}
+
 /**
  * What a menu acts on. A collection is anything with a YouTube Music page of
  * its own; a folder is one of the local library's.
@@ -417,7 +443,8 @@ export type Subject =
    * `onRemoveFromPlaylist` on a row of one of your playlists.
    */
   | { kind: "song"; track: Track; onRemove?: () => void; onRemoveFromPlaylist?: () => void }
-  | { kind: "collection"; route: Route }
+  /** `card` is what it was opened from, when that was a card: it says whether it is pinned. */
+  | { kind: "collection"; route: Route; card?: BrowseCard }
   | { kind: "folder"; path: string };
 
 type AreaProps = React.HTMLAttributes<HTMLElement> & {
@@ -506,7 +533,7 @@ function Items({ subject }: { subject: Subject }) {
         />
       );
     case "collection":
-      return <CollectionItems route={subject.route} />;
+      return <CollectionItems route={subject.route} card={subject.card} />;
     case "folder":
       return <FolderItems path={subject.path} />;
   }
@@ -599,6 +626,7 @@ function SongItems({
       )}
       <GoToArtist artists={track.artists} />
       <ShareItem shared={videoId ? { kind: "song", videoId } : null} />
+      <PinItem item={{ kind: "track", track }} />
       {sourceOf(track.id) === "local" && (
         <>
           <DropdownMenuSeparator />
@@ -628,6 +656,26 @@ function ShareItem({ shared }: { shared: Shared | null }) {
   );
 }
 
+/** "Pin", which Home shows first. Only for what YouTube offers it on. */
+function PinItem({ item }: { item: TrackOrCard }) {
+  const x = useInteractions();
+  const pinned = x.pins.pinned(item);
+  if (pinned === null) return null;
+  return (
+    <DropdownMenuItem
+      onClick={reporting(x, async () => {
+        await x.pins.setPinned(item, !pinned);
+        if (pinned) x.notify("Unpinned");
+        // The sidebar lists what opens a page, which a song doesn't.
+        else x.notify(item.kind === "card" ? "Pinned to Home and the sidebar" : "Pinned to Home");
+      })}
+    >
+      {pinned ? <IconPinnedOff /> : <IconPin />}
+      {pinned ? "Unpin" : "Pin"}
+    </DropdownMenuItem>
+  );
+}
+
 /** Like and dislike, each undone by picking it again, as on the player bar. */
 function RatingItems({ videoId }: { videoId: VideoId }) {
   const x = useInteractions();
@@ -653,10 +701,11 @@ function RatingItems({ videoId }: { videoId: VideoId }) {
  * An album, playlist or artist. Its page loads when the menu opens, through
  * the same cache opening it would use, for its tracks and its saved state.
  */
-function CollectionItems({ route }: { route: Route }) {
+function CollectionItems({ route, card }: { route: Route; card: BrowseCard | undefined }) {
   const x = useInteractions();
   const state = useBrowse(route);
   const page = state.status === "ready" ? state.page : null;
+  const pinnable = card?.pin ? card : page && cardOf(page);
 
   /** Runs `action` once the page, every row included, is in. */
   const run = (action: (page: Page) => Promise<void> | void) => () => {
@@ -738,6 +787,7 @@ function CollectionItems({ route }: { route: Route }) {
         />
       )}
       <ShareItem shared={route} />
+      {pinnable && <PinItem item={{ kind: "card", card: pinnable }} />}
       {x.signedIn && page?.kind === "playlist" && page.page.editable && (
         <>
           <DropdownMenuSeparator />
@@ -999,6 +1049,19 @@ async function tracksOf(page: Page): Promise<{ tracks: Track[]; from?: PlayFrom 
       };
     }
   }
+}
+
+/** A page as the card Home would show for it. */
+function cardOf({ kind, page }: Page): BrowseCard {
+  const artist = kind === "artist";
+  return {
+    kind,
+    id: page.id,
+    title: artist ? page.name : page.title,
+    subtitle: artist ? null : page.subtitle,
+    thumbnails: artist && page.avatar.length > 0 ? page.avatar : page.thumbnails,
+    pin: page.pin,
+  };
 }
 
 /** The radio behind "Start radio", as YouTube Music's own buttons name it. */
